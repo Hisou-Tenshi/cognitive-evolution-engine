@@ -17,6 +17,11 @@ def _safe(value: object) -> str:
     return text if _SAFE_ID.fullmatch(text) else ""
 
 
+def _short_error(value: object) -> str:
+    """One-line, markdown-safe failure label; CLI output is already secret-redacted."""
+    return " ".join(str(value or "").split()).replace("`", "'")[:400]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kind", choices=["run", "feedback"], required=True)
@@ -33,15 +38,22 @@ def main(argv: list[str] | None = None) -> int:
         run_id = _safe(data.get("run_id"))
         mode = _safe(data.get("mode"))
         status = _safe(data.get("status"))
+        failed_stage = _safe(data.get("failed_stage"))
+        error_summary = _short_error(data.get("error_summary"))
         if args.format in {"both", "outputs"}:
             print(f"run_id={run_id}")
             print(f"status={status}")
             print(f"mode={mode}")
+            print(f"failed_stage={failed_stage}")
         if args.format in {"both", "summary"}:
             print("## Pipeline run\n")
             print(f"- Status: `{status or 'unknown'}`")
             print(f"- Run: `{run_id or 'unknown'}`")
             print(f"- Mode: `{mode or 'unknown'}`")
+            if failed_stage:
+                print(f"- Failed stage: `{failed_stage}`")
+            if error_summary:
+                print(f"- Failure: `{error_summary}`")
             print(
                 "- Private contexts, review history and audit files are stored only in the "
                 "private state repository."

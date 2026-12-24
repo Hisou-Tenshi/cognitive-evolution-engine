@@ -39,7 +39,11 @@ from cognitive_engine.core.config import (
     load_disciplines,
 )
 from cognitive_engine.core.context import context_to_json
-from cognitive_engine.core.errors import SchemaValidationError, StateTransitionError
+from cognitive_engine.core.errors import (
+    BudgetExceededError,
+    SchemaValidationError,
+    StateTransitionError,
+)
 from cognitive_engine.core.state import RunStore
 from cognitive_engine.feedback.store import FeedbackStore
 from cognitive_engine.knowledge.articles import ArticleStore
@@ -768,7 +772,18 @@ class DailyPipeline:
             self.settings.candidates.zpd_top_k, self.budget.stage_limit("zpd"), len(eligible)
         )
         bundle: dict[str, Any] = {}
+        diagnostics: dict[str, Any] = {
+            "eligible_count": len(eligible),
+            "requested_top_k": max_k,
+            "attempted": [],
+            "skipped": [],
+        }
         for cand in eligible[:max_k]:
+            if self.budget.stage_calls("zpd") >= self.budget.stage_limit("zpd"):
+                diagnostics["skipped"].append(
+                    {"candidate_id": cand.candidate_id, "reason": "stage_call_ceiling_reached"}
+                )
+                continue
             signals = [
                 signal_ratios_from_store(
                     ctx.profile_store,
@@ -786,18 +801,42 @@ class DailyPipeline:
                 if seed_ids
                 else {c.concept_id: c for c in self._anchor_concepts(ctx)}
             )
-            report, spec = ctx.zpd.assess(
-                cand,
-                signals=signals,
-                anchor_concepts=anchors,
-                subgraph_nodes=subgraph,
-                already_exposed_names=[c.canonical_name for c in anchors],
-            )
+            # ZPD enrichment is deliberately optional: every candidate already has a
+            # deterministic TeachingSpec fallback. A format repair that consumes the small
+            # 3-call stage clock, or an invalid reply after its bounded correction attempt,
+            # must not discard an otherwise valid topic. Hard token/cost/total-call ceilings
+            # do not carry ``stage`` and still propagate immediately.
+            try:
+                report, spec = ctx.zpd.assess(
+                    cand,
+                    signals=signals,
+                    anchor_concepts=anchors,
+                    subgraph_nodes=subgraph,
+                    already_exposed_names=[c.canonical_name for c in anchors],
+                )
+            except BudgetExceededError as exc:
+                if exc.stage != "zpd":
+                    raise
+                diagnostics["skipped"].append(
+                    {"candidate_id": cand.candidate_id, "reason": "stage_call_ceiling_reached"}
+                )
+                continue
+            except SchemaValidationError as exc:
+                diagnostics["skipped"].append(
+                    {
+                        "candidate_id": cand.candidate_id,
+                        "reason": "zpd_schema_invalid_after_bounded_correction",
+                        "detail": str(exc)[:240],
+                    }
+                )
+                continue
             bundle[cand.candidate_id] = {
                 "zpd_report": report.model_dump(mode="json"),
                 "teaching_spec": spec.model_dump(mode="json"),
             }
+            diagnostics["attempted"].append(cand.candidate_id)
         self._save_json_artifact(ctx.run_id, "zpd_bundle.json", bundle, paths)
+        self._save_json_artifact(ctx.run_id, "zpd_diagnostics.json", diagnostics, paths)
 
     # 6 ------------------------------------------------------------- select_plan
     def _write_selection_plan(

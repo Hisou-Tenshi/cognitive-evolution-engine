@@ -31,7 +31,7 @@ from tests.workflow_helpers import (
 
 from cognitive_engine.core.budget import default_per_stage_limits
 from cognitive_engine.core.config import Settings, load_disciplines, load_settings
-from cognitive_engine.core.errors import StateTransitionError
+from cognitive_engine.core.errors import BudgetExceededError, StateTransitionError
 from cognitive_engine.core.pipeline import DailyPipeline
 from cognitive_engine.feedback.store import FeedbackStore
 from cognitive_engine.knowledge.articles import ArticleStore
@@ -586,6 +586,71 @@ def test_zpd_in_zpd_false_and_opposite_profiles_do_not_change_selection(
     assert art1["teaching_spec"] != art2["teaching_spec"]
     assert art2["teaching_spec"]["plain_language_emphasis"] is True
     assert art2["teaching_spec"]["profile_confidence_band"] == "high"
+
+
+def test_zpd_stage_clock_falls_back_to_deterministic_specs(
+    settings: Settings,
+    public_repo_dir: Path,
+    private_state_dir: Path,
+    seeded_public,
+    monkeypatch,
+):
+    """A format-repair retry may consume the 3-call ZPD clock; that must not fail the run."""
+    from cognitive_engine.agents.zpd_assessor import ZPDAssessorAgent
+
+    router = MockRouter()
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+    real_assess = ZPDAssessorAgent.assess
+    seen: list[str] = []
+
+    def assess(self, cand, **kwargs):
+        seen.append(cand.candidate_id)
+        # Candidate 1 uses one call; candidate 2's bounded format repair consumes the last
+        # two calls and still ends at the stage ceiling. Candidate 3 must be skipped, not call.
+        self.budget.ledger.llm_calls_by_stage["zpd"] = 3 if len(seen) == 2 else len(seen)
+        if len(seen) == 2:
+            raise BudgetExceededError("Stage 'zpd' LLM call ceiling (3) reached", stage="zpd")
+        return real_assess(self, cand, **kwargs)
+
+    monkeypatch.setattr(ZPDAssessorAgent, "assess", assess)
+    out = pipe.run(target_date=DATE, dry_run=True)
+
+    assert out.status == RunStatus.COMPLETED
+    assert len(seen) == 2  # third top-k candidate never attempted after clock exhausted
+    artifacts = pipe.run_store.run_dir(out.run_id) / "artifacts"
+    bundle = json.loads((artifacts / "zpd_bundle.json").read_text("utf-8"))
+    diagnostics = json.loads((artifacts / "zpd_diagnostics.json").read_text("utf-8"))
+    assert list(bundle) == [seen[0]]
+    assert diagnostics["attempted"] == [seen[0]]
+    skipped = diagnostics["skipped"]
+    assert skipped[0]["candidate_id"] == seen[1]
+    assert len(skipped) == diagnostics["requested_top_k"] - len(bundle)
+    assert {item["reason"] for item in diagnostics["skipped"]} == {"stage_call_ceiling_reached"}
+    # The selected candidate still receives a complete article using a deterministic spec.
+    assert out.selected_candidate_id is not None
+    assert (artifacts / "staged_article.json").is_file()
+
+
+def test_zpd_does_not_swallow_non_stage_budget_cap(
+    settings: Settings,
+    public_repo_dir: Path,
+    private_state_dir: Path,
+    seeded_public,
+    monkeypatch,
+):
+    from cognitive_engine.agents.zpd_assessor import ZPDAssessorAgent
+
+    router = MockRouter()
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+
+    def assess(self, cand, **kwargs):
+        raise BudgetExceededError("Token budget exceeded: projected 500 > limit 400")
+
+    monkeypatch.setattr(ZPDAssessorAgent, "assess", assess)
+    out = pipe.run(target_date=DATE, dry_run=True)
+    assert out.status == RunStatus.FAILED
+    assert out.failed_stage == "zpd"
+    assert out.error_summary is not None and "Token budget exceeded" in out.error_summary
 
 
 def test_budget_exhaustion_stops_immediately_and_never_exceeds_limits(

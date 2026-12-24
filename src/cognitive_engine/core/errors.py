@@ -20,6 +20,12 @@ class FatalError(EngineError):
 class BudgetExceededError(EngineError):
     """A token, cost, call-count, or resource budget limit would be exceeded."""
 
+    def __init__(self, message: str, *, stage: str | None = None) -> None:
+        super().__init__(message)
+        # Only a call-clock (not token/cost/total) failure carries the fine-grained stage,
+        # so optional enrichment stages can stop prefetching without swallowing hard caps.
+        self.stage = stage
+
 
 class SchemaValidationError(EngineError):
     """Payload failed Pydantic or JSON Schema validation."""

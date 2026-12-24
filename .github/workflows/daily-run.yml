@@ -161,9 +161,16 @@ jobs:
           if [ -n "${{ steps.opts.outputs.target_date }}" ]; then
             args+=(--target-date "${{ steps.opts.outputs.target_date }}")
           fi
+          set +e
           cognitive-engine run "${args[@]}" --private-state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/run-output.json"
+          rc=$?
+          set -e
           python scripts/github_summary.py --kind run --file "$RUNNER_TEMP/run-output.json" --format outputs >> "$GITHUB_OUTPUT"
           python scripts/github_summary.py --kind run --file "$RUNNER_TEMP/run-output.json" --format summary >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "Pipeline CLI exited with status $rc; see the job summary for the failed stage and redacted error."
+            exit "$rc"
+          fi
 
       - name: Promote staged site into Pages horizons subpath
         if: steps.opts.outputs.dry_run == 'false'

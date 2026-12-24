@@ -82,7 +82,9 @@ class BudgetGuard:
     ) -> None:
         stage_max = self.stage_limit(stage)
         if self.stage_calls(stage) + 1 > stage_max:
-            raise BudgetExceededError(f"Stage '{stage}' LLM call ceiling ({stage_max}) reached")
+            raise BudgetExceededError(
+                f"Stage '{stage}' LLM call ceiling ({stage_max}) reached", stage=stage
+            )
 
         if self.ledger.total_llm_calls + 1 > self.limits.max_total_llm_calls:
             raise BudgetExceededError(
