@@ -1,0 +1,63 @@
+{
+  "$id": "https://cognitive-evolution-engine.local/schemas/exploration_state.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Persisted objective exploration statistics snapshot (no user profile data).",
+  "properties": {
+    "long_term_discipline_counts": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Long Term Discipline Counts",
+      "type": "object"
+    },
+    "long_term_discipline_shares": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Long Term Discipline Shares",
+      "type": "object"
+    },
+    "mode_shares": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Mode Shares",
+      "type": "object"
+    },
+    "recent_discipline_shares": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Recent Discipline Shares",
+      "type": "object"
+    },
+    "recent_window": {
+      "minimum": 1,
+      "title": "Recent Window",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "total_articles": {
+      "minimum": 0,
+      "title": "Total Articles",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at",
+    "total_articles",
+    "recent_window"
+  ],
+  "title": "ExplorationState",
+  "type": "object"
+}

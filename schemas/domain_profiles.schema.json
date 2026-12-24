@@ -1,0 +1,331 @@
+{
+  "$defs": {
+    "ConfidenceState": {
+      "enum": [
+        "sure",
+        "guessing",
+        "unknown_unreadable",
+        "unknown_unsolvable"
+      ],
+      "title": "ConfidenceState",
+      "type": "string"
+    },
+    "DimensionProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "alpha": {
+          "exclusiveMinimum": 0.0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "beta": {
+          "exclusiveMinimum": 0.0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "confidence": {
+          "exclusiveMaximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "evidence_count": {
+          "minimum": 0,
+          "title": "Evidence Count",
+          "type": "integer"
+        },
+        "evidence_weight": {
+          "minimum": 0.0,
+          "title": "Evidence Weight",
+          "type": "number"
+        },
+        "mean": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Mean",
+          "type": "number"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "mean",
+        "evidence_weight",
+        "confidence",
+        "evidence_count"
+      ],
+      "title": "DimensionProfile",
+      "type": "object"
+    },
+    "DimensionsMap": {
+      "additionalProperties": false,
+      "properties": {
+        "concept": {
+          "$ref": "#/$defs/DimensionProfile"
+        },
+        "mechanism": {
+          "$ref": "#/$defs/DimensionProfile"
+        },
+        "transfer": {
+          "$ref": "#/$defs/DimensionProfile"
+        }
+      },
+      "required": [
+        "concept",
+        "mechanism",
+        "transfer"
+      ],
+      "title": "DimensionsMap",
+      "type": "object"
+    },
+    "DomainProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence_overall": {
+          "exclusiveMaximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence Overall",
+          "type": "number"
+        },
+        "dimensions": {
+          "$ref": "#/$defs/DimensionsMap"
+        },
+        "discipline_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Discipline Id",
+          "type": "string"
+        },
+        "knowledge_gaps": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeGapEntry"
+          },
+          "maxItems": 20,
+          "title": "Knowledge Gaps",
+          "type": "array"
+        },
+        "mean_overall": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Mean Overall",
+          "type": "number"
+        },
+        "misconceptions": {
+          "items": {
+            "$ref": "#/$defs/MisconceptionEntry"
+          },
+          "maxItems": 20,
+          "title": "Misconceptions",
+          "type": "array"
+        },
+        "response_signals": {
+          "$ref": "#/$defs/ResponseSignals"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "discipline_id",
+        "updated_at",
+        "dimensions",
+        "mean_overall",
+        "confidence_overall"
+      ],
+      "title": "DomainProfile",
+      "type": "object"
+    },
+    "KnowledgeGapEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "question_id": {
+          "title": "Question Id",
+          "type": "string"
+        },
+        "recorded_at": {
+          "title": "Recorded At",
+          "type": "string"
+        },
+        "source_article_id": {
+          "title": "Source Article Id",
+          "type": "string"
+        },
+        "topic_hint": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Topic Hint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic_hint",
+        "source_article_id",
+        "question_id",
+        "recorded_at"
+      ],
+      "title": "KnowledgeGapEntry",
+      "type": "object"
+    },
+    "MisconceptionEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "last_question_id": {
+          "title": "Last Question Id",
+          "type": "string"
+        },
+        "last_seen_at": {
+          "title": "Last Seen At",
+          "type": "string"
+        },
+        "last_source_article_id": {
+          "title": "Last Source Article Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "count",
+        "last_source_article_id",
+        "last_question_id",
+        "last_seen_at"
+      ],
+      "title": "MisconceptionEntry",
+      "type": "object"
+    },
+    "PriorParams": {
+      "additionalProperties": false,
+      "properties": {
+        "alpha": {
+          "exclusiveMinimum": 0.0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "beta": {
+          "exclusiveMinimum": 0.0,
+          "title": "Beta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta"
+      ],
+      "title": "PriorParams",
+      "type": "object"
+    },
+    "ResponseSignals": {
+      "additionalProperties": false,
+      "properties": {
+        "guessing_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Guessing Count",
+          "type": "integer"
+        },
+        "recent_events": {
+          "items": {
+            "$ref": "#/$defs/SignalEvent"
+          },
+          "title": "Recent Events",
+          "type": "array"
+        },
+        "unreadable_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unreadable Count",
+          "type": "integer"
+        }
+      },
+      "title": "ResponseSignals",
+      "type": "object"
+    },
+    "SignalEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "article_id": {
+          "title": "Article Id",
+          "type": "string"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "confidence_state": {
+          "$ref": "#/$defs/ConfidenceState"
+        },
+        "is_correct": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Correct"
+        },
+        "question_id": {
+          "title": "Question Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confidence_state",
+        "is_correct",
+        "article_id",
+        "question_id",
+        "at"
+      ],
+      "title": "SignalEvent",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/domain_profiles.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "is_system_inference": {
+      "const": true,
+      "default": true,
+      "title": "Is System Inference",
+      "type": "boolean"
+    },
+    "prior": {
+      "$ref": "#/$defs/PriorParams"
+    },
+    "profiles": {
+      "additionalProperties": {
+        "$ref": "#/$defs/DomainProfile"
+      },
+      "title": "Profiles",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at",
+    "prior"
+  ],
+  "title": "DomainProfileStore",
+  "type": "object"
+}

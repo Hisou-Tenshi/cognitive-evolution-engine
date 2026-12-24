@@ -1,0 +1,101 @@
+{
+  "$defs": {
+    "Theory": {
+      "additionalProperties": false,
+      "properties": {
+        "article_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Article Ids",
+          "type": "array"
+        },
+        "canonical_name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Canonical Name",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 800,
+          "minLength": 5,
+          "title": "Description",
+          "type": "string"
+        },
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "related_concept_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Related Concept Ids",
+          "type": "array"
+        },
+        "theory_id": {
+          "pattern": "^thy_[0-9a-f]{12}$",
+          "title": "Theory Id",
+          "type": "string"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "theory_id",
+        "name",
+        "canonical_name",
+        "description",
+        "discipline_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Theory",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/theory_registry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "theories": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Theory"
+      },
+      "title": "Theories",
+      "type": "object"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at"
+  ],
+  "title": "TheoryRegistry",
+  "type": "object"
+}

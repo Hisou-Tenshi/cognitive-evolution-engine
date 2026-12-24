@@ -1,0 +1,79 @@
+{
+  "$defs": {
+    "Keyword": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "article_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Article Ids",
+          "type": "array"
+        },
+        "canonical": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Canonical",
+          "type": "string"
+        },
+        "created_from_article_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created From Article Id"
+        },
+        "keyword_id": {
+          "pattern": "^kw_[0-9a-f]{10}$",
+          "title": "Keyword Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "keyword_id",
+        "canonical"
+      ],
+      "title": "Keyword",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/keyword_registry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "keywords": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Keyword"
+      },
+      "title": "Keywords",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at"
+  ],
+  "title": "KeywordRegistry",
+  "type": "object"
+}

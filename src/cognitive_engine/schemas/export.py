@@ -8,6 +8,26 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 
 from cognitive_engine.core.config import Settings
+from cognitive_engine.schemas.article import Article, ArticleIndex
+from cognitive_engine.schemas.difficulty import TeachingSpec, ZPDReport
+from cognitive_engine.schemas.embedding import EmbeddingManifest
+from cognitive_engine.schemas.exploration import (
+    RecallPacket,
+    TopicCandidate,
+    TopicCandidatePool,
+)
+from cognitive_engine.schemas.feedback import (
+    DomainProfileStore,
+    FeedbackRecord,
+    FeedbackSubmission,
+)
+from cognitive_engine.schemas.knowledge import (
+    ConceptRegistry,
+    ExplorationState,
+    KeywordRegistry,
+    KnowledgeDelta,
+    TheoryRegistry,
+)
 from cognitive_engine.schemas.runtime import (
     BudgetLedger,
     RunState,
@@ -27,6 +47,22 @@ EXPORTED_MODELS: tuple[tuple[str, type[BaseModel]], ...] = (
     ("run_state_pointer.schema.json", RunStatePointer),
     ("stage_state.schema.json", StageState),
     ("budget_ledger.schema.json", BudgetLedger),
+    ("article.schema.json", Article),
+    ("article_index.schema.json", ArticleIndex),
+    ("concept_registry.schema.json", ConceptRegistry),
+    ("theory_registry.schema.json", TheoryRegistry),
+    ("keyword_registry.schema.json", KeywordRegistry),
+    ("knowledge_delta.schema.json", KnowledgeDelta),
+    ("exploration_state.schema.json", ExplorationState),
+    ("topic_candidate.schema.json", TopicCandidate),
+    ("topic_candidate_pool.schema.json", TopicCandidatePool),
+    ("teaching_spec.schema.json", TeachingSpec),
+    ("zpd_report.schema.json", ZPDReport),
+    ("embedding_manifest.schema.json", EmbeddingManifest),
+    ("recall_packet.schema.json", RecallPacket),
+    ("domain_profiles.schema.json", DomainProfileStore),
+    ("feedback_submission.schema.json", FeedbackSubmission),
+    ("feedback_record.schema.json", FeedbackRecord),
 )
 
 

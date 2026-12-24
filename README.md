@@ -7,12 +7,20 @@
 ## 当前开发进度（严格分阶段建设，未实现的功能不会声称已完成）
 
 - [x] **Phase 0 — 环境检查**：已确认 Python 3.13、uv、Git、GitHub CLI 与认证条件。
-- [x] **Phase 1 — 架构设计**：已完成并通过审阅（含客观题防蒙反馈与双仓隐私隔离 v1.1 修订）。详见 [`docs/architecture.md`](docs/architecture.md) 与 [`docs/data-schemas-draft.md`](docs/data-schemas-draft.md)。
-- [x] **Phase 2 — 项目骨架与基础设施**：项目打包配置、受控学科分类初稿、配置加载与校验、环境变量集中管理、预算守卫、运行状态机与原子 JSON 存储、有限重试、日志隐私脱敏、子进程安全封装、LLM/Embedding Provider 抽象与 OpenAI 兼容薄客户端、Mock LLM/Embedding、pytest/ruff 测试框架。
-- [ ] Phase 3 — 知识系统与确定性逻辑（学科分摊统计、选题权重公式、知识 Schema、Embedding 存储与相似度、客观题反馈更新算法）
-- [ ] Phase 4 — Agent 工作流与 Prompt（Explorer / Planner / ZPD / Researcher / Writer / Reviewer / Knowledge Updater 与 Context Assembly）
-- [ ] Phase 5 — 文章渲染与本地静态网站（Jinja2、本地 vendor KaTeX、5 类页面、本地只读 HTTP 服务器验证）
-- [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run，不配置 GitHub Pages；需单独授权）
+- [x] **Phase 1 — 架构设计**：已完成并通过审阅（含客观题防蒙反馈与双仓隐私隔离 v1.1 修订，以及 Phase 3 启动时的 v1.2 调整）。详见 [`docs/architecture.md`](docs/architecture.md) 与 [`docs/data-schemas-draft.md`](docs/data-schemas-draft.md)。
+- [x] **Phase 2 — 项目骨架与基础设施**：项目打包配置、受控学科分类初稿、配置加载与校验、环境变量集中管理、预算守卫、运行状态机与原子 JSON 存储、有限重试、日志隐私脱敏、子进程安全封装、LLM/Embedding Provider 抽象与 OpenAI 兼容薄客户端、Mock LLM/Embedding、pytest/ruff 测试框架（本地初始 commit `c077062`，未添加 remote、未 push）。
+- [x] **Phase 3 — 知识系统与确定性逻辑**（已完成，全部离线 Mock 测试，未调用真实 LLM/Embedding 付费接口）：
+  - 12 个受控大类与下属小类体系（`config/disciplines.yaml`）、标签父子归属强校验、关键词规范化与近义合并提议（`selection/taxonomy.py`, `selection/keywords.py`）。
+  - 多标签 `discipline_weights` 分数分摊守恒、长期/近期窗口覆盖统计、综合选题公式 `S(c)` 与模式赤字/欠覆盖/确定性新颖度计算、确定性排名与有界重规划取候选（`selection/coverage.py`, `selection/scoring.py`, `selection/policy.py`；AST 测试强制 `selection/` 禁读画像与反馈）。
+  - 知识记录 Schema、概念/理论/关键词注册表、先修 DAG 无环与词条全局唯一校验、先修关系方向转换、`KnowledgeDelta` 原子纯函数 Apply、种子化出题计划与选项确定性乱序、`ArticleStore`/`KnowledgeStore`、`ZPD` 代码包装 `TeachingSpec`（`knowledge/`、`schemas/`）。
+  - **FAISS + SQLite 向量索引**（`retrieval/`）：SQLite `embeddings.sqlite` 存 L2 归一化 float32 向量 BLOB 作为持久事实源，FAISS `IndexIDMap2(IndexFlatIP)` 每命名空间一文件做精确余弦 Top-K；支持 `text_hash` 增量缓存、模型/维度指纹防混算、`revision`/文件损坏自动从 SQLite 重建自愈、四命名空间 `RecallPacket` 召回与代码判重映射（幻觉重合 ID 剔除）。已安装依赖 `faiss-cpu>=1.11,<2`。
+  - **客观题反馈与防蒙画像更新**（`feedback/`）：单/多选纯代码判分、全量预检与伪造字段拒绝、四态 `confidence_state` 权重矩阵（`guessing` 权重恒 0、`unknown_unreadable` 不动 μ/C 只记晦涩信号、`unknown_unsolvable` 按 `0.5*base` 温和下调、多学科权重分摊与单篇封顶守恒、时间戳无关内容哈希幂等）、私有目录强制隔离与 `0o600` 权限落盘。
+  - **出题阶段预生成错题讲解（替代运行时 LLM 讲解）**：讲解素材在出题时一次性写入 `Option.note`、`Option.misconception`、`Question.explanation`；反馈后 `feedback/explain.py` 纯代码组装 `QuestionReviewBundle`（`build_pre_generated_review`），**零运行时 LLM 调用、不消耗额外 Token、不改画像**。原 `Mistake Explainer` Agent 与 `mistake_explainer.md` 已取消。
+  - **`.env` 自动加载与按阶段模型路由配置基础**（`core/config.py`）：`load_settings` 自动读取 `.env`（进程环境变量 > `.env` > `settings.yaml`；显式传 `environ` 则完全隔离 `.env` 与宿主环境）；`LLMStageOverride` 支持各阶段独立配置 `provider/base_url/model/temperature/api_key_env`，跨 host 强制要求独立 `api_key_env` 防 Key 误发。当前 `.env` 配置 DeepSeek（临时全覆盖 LLM）与 Qwen（Embedding），各阶段多供应商分工在 Phase 4 落地。
+  - 已导出 **22 个** Draft 2020-12 JSON Schema 至 `schemas/`。
+- [ ] Phase 4 — Agent 工作流与 Prompt（Explorer / Planner / ZPD / Researcher / Writer / Reviewer / Knowledge Updater 共 7 个核心角色与 Context Assembly；**按不同调用实现各自独立的供应商/模型分工**，待用户授权后开始）
+- [ ] Phase 5 — 文章渲染与本地静态网站（Jinja2、本地 vendor KaTeX、5 类页面、本地只读 HTTP 服务器验证、初始公开空数据 JSON 落盘）
+- [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run，不配置 GitHub Pages；需单独授权并确认后创建公开/私有远端仓库）
 - [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）
 
 ## 核心设计原则
@@ -24,41 +32,43 @@
 5. **防蒙对幻觉的客观题反馈**：单选/多选随机，用户可声明“拿不准（大概推断）”、“完全不会（看不懂题干）”或“完全不会（看懂但不会做）”。判分由代码完成；勾“拿不准”即使蒙对也不会提高能力画像数值。
 6. **双仓隐私隔离**：公开仓库只放代码与公开文章/知识数据；个人作答记录、理解画像与运行状态存放在独立**私有仓库**中（通过 `CE_PRIVATE_STATE_DIR` 指向公开仓外部的本地目录），日志经过多层脱敏过滤。
 
-## 本地开发快速开始（当前 Phase 2 可用功能）
+## 本地开发快速开始（当前 Phase 3 可用功能）
 
-环境要求：Python 3.13 与 [`uv`](https://github.com/astral-sh/uv)（或标准 `python3.13 -m venv`）。
+环境要求：Python 3.13（已安装 `faiss-cpu` 的虚拟环境，支持 macOS arm64/x86_64 与 Linux）。可使用 `uv` 或标准 `python3.13 -m venv`。
 
 ```bash
 cd /path/to/cognitive-evolution-engine
 
-# 1. 创建隔离虚拟环境并安装开发依赖（也可以用 pip install -e ".[dev]"）
+# 1. 创建隔离虚拟环境并安装开发依赖（也可以用 python3.13 -m venv .venv 后 pip install -e ".[dev]"）
 uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
+# 若增量安装单个新依赖：uv pip install --python .venv/bin/python "faiss-cpu>=1.11,<2"
 
-# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API）
+# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 86 passed、总覆盖率 92%）
 .venv/bin/python -m pytest --cov=cognitive_engine --cov-report=term-missing
 
 # 3. 代码风格与静态检查
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
 
-# 4. 校验配置（不会打印任何密钥）并导出当前已定义的 JSON Schema
-.venv/bin/python -m cognitive_engine.cli validate-config
-.venv/bin/python -m cognitive_engine.cli export-schemas --output-dir schemas
+# 4. 校验配置（不会打印任何密钥）并导出当前全部 JSON Schema（当前 22 个）
+.venv/bin/cognitive-engine validate-config
+.venv/bin/cognitive-engine export-schemas --output-dir schemas
 ```
 
-安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。
+安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。Agent 日更主流程、渲染与站点命令属于 Phase 4/5 范围，尚未开放，请勿把规划中命令当成已实现功能。
 
-## 配置与密钥管理
+## 配置、`.env` 与多模型分工基础
 
 - 非密结构化配置：`config/settings.yaml`；受控学科分类：`config/disciplines.yaml`（修改需人工审核）。
-- **环境变量集中声明**：`config/env.py` 是唯一环境变量注册表，包含非密覆盖映射（如 `LLM_MODEL`、`LLM_BASE_URL`、`CE_TIMEZONE` 等）与密钥变量名清单。业务代码不直接调用 `os.getenv`。
-- 本地开发：复制 `.env.example` 为 `.env`（`.env` 已被 `.gitignore` 忽略），使用 `uv run --env-file .env ...` 加载环境变量。
+- **环境变量集中声明**：`config/env.py` 是非密环境变量覆盖映射与常规密钥变量名的注册表；业务代码不直接调用 `os.getenv`。
+- **`.env` 自动加载**：复制 `.env.example` 为 `.env` 后，`load_settings()` 会自动解析并加载（无需手动 `source` 或 `uv run --env-file`）。优先级为 **进程环境变量 > `.env` > `settings.yaml`**；代码或测试中显式传入 `environ={...}` 时完全忽略 `.env` 与宿主环境，保证测试隔离。`.env` 已被 `.gitignore` 忽略。
+- **阶段级模型路由（为 Phase 4 多供应商分工准备）**：在 `llm.stage_overrides` 下为特定阶段（如 `writer`、`reviewer`）设置独立的 `provider`、`base_url`、`model`、`temperature`（可显式设为 `null` 表示调用时不传 temperature 参数）和 `api_key_env`（环境变量**名称**，如 `DEEPSEEK_API_KEY`，禁止在 YAML 中直接写明文 `api_key`）。若覆盖 `base_url` 导致域名 host 与默认不同，必须显式指定 `api_key_env` 且该环境变量已设置，否则抛 `ConfigError`，杜绝把默认 Key 发到另一家服务。
 - 密钥一律使用 Pydantic `SecretStr` 封装，序列化/日志/repr 均不输出明文，同时自动注册进日志脱敏过滤器。
 
 ## 私有状态目录约束
 
-个人反馈与运行状态存放于私有仓库。配置 `CE_PRIVATE_STATE_DIR` 时，路径解析后**必须位于公开仓库工作区之外**（否则加载配置时拒绝启动，防止隐私数据混入公开仓库）。Phase 2 已提供私有状态目录与运行状态的基础设施（`RunStore`、原子 JSON 写入、文件锁）；私有 Git 远端仓库将在 Phase 6 经确认后创建。
+个人反馈与运行状态存放于私有仓库/私有本地目录。配置 `CE_PRIVATE_STATE_DIR` 时，路径解析后**必须位于公开仓库工作区之外**（否则加载配置或写入反馈时拒绝执行，防止隐私数据混入公开仓库）。反馈记录与画像文件权限固定为 `0o600`。
 
 ## 许可证
 

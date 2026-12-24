@@ -44,3 +44,7 @@ class CommandExecutionError(EngineError):
         super().__init__(message)
         self.returncode = returncode
         self.redacted_stderr = redacted_stderr
+
+
+class EmbeddingIndexMismatchError(EngineError):
+    """Persisted FAISS/SQLite index model or dimension differs from configured provider."""

@@ -24,7 +24,11 @@ llm:
   max_retries: 2
   schema_parse_retries: 1
   supports_json_schema: true
-  stage_overrides: {}                    # e.g. writer: {model: "...", temperature: 0.6}
+  # Per-stage routing (Phase 4 multi-provider split): keys are stage names, values support
+  # provider / base_url / model / temperature (explicit null = omit param) / api_key_env (env VAR NAME, never raw key).
+  # Changing base_url host requires an explicit api_key_env so the default LLM key is never sent to another host.
+  stage_overrides: {}
+  # Example (Phase 4): stage_overrides: {writer: {provider: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-chat", api_key_env: "DEEPSEEK_API_KEY"}}
   pricing:
     input_per_million: null              # USD per 1M input tokens (null = token-only budget guard)
     output_per_million: null
@@ -100,6 +104,10 @@ feedback:
   max_weight_per_article: 2.0
   confidence_half_saturation: 5.0
   recent_signal_window: 20
+  unreadable_ratio_threshold: 0.3
+  guessing_ratio_threshold: 0.4
+  signal_min_samples: 5
+  low_confidence_band_ceiling: 0.2
 
 review:
   max_revision_rounds: 2

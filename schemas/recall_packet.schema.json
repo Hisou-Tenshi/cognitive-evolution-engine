@@ -1,0 +1,108 @@
+{
+  "$defs": {
+    "EmbeddingNamespace": {
+      "enum": [
+        "article_title",
+        "article_summary",
+        "concept_description",
+        "topic_description"
+      ],
+      "title": "EmbeddingNamespace",
+      "type": "string"
+    },
+    "SearchHit": {
+      "additionalProperties": false,
+      "properties": {
+        "article_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Article Id"
+        },
+        "entity_id": {
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "entity_type": {
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "namespace": {
+          "$ref": "#/$defs/EmbeddingNamespace"
+        },
+        "score": {
+          "maximum": 1.000001,
+          "minimum": -1.000001,
+          "title": "Score",
+          "type": "number"
+        },
+        "text_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Text Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "entity_type",
+        "entity_id",
+        "score",
+        "text_hash"
+      ],
+      "title": "SearchHit",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/recall_packet.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Aggregated retrieval result sent to LLM judge (retrieval NEVER deletes candidates).",
+  "properties": {
+    "candidate_id": {
+      "pattern": "^cand_[0-9a-f]{12}$",
+      "title": "Candidate Id",
+      "type": "string"
+    },
+    "hits_by_namespace": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/SearchHit"
+        },
+        "type": "array"
+      },
+      "title": "Hits By Namespace",
+      "type": "object"
+    },
+    "query_text_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Query Text Hash",
+      "type": "string"
+    },
+    "recalled_article_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Recalled Article Ids",
+      "type": "array"
+    },
+    "recalled_entity_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Recalled Entity Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "candidate_id",
+    "query_text_hash"
+  ],
+  "title": "RecallPacket",
+  "type": "object"
+}

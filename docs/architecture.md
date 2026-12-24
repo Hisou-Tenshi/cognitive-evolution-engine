@@ -1,9 +1,14 @@
-# Cognitive Evolution Engine — 架构设计文档（Phase 1 修订稿 v1.1）
+# Cognitive Evolution Engine — 架构设计文档（修订稿 v1.2）
 
-> 状态：已按用户第一轮审阅意见修订，待最终审阅确认（不含业务实现代码）
+> 状态：已确认并分阶段实现中（Phase 0~3 已完成，Phase 4 待授权）
 > 适用 Python 版本：3.13（锁定 `>=3.13,<3.14`）
 > 许可证：AGPL-3.0（公开仓库）
-> 关联文档：`docs/data-schemas-draft.md`（数据实体与 JSON Schema 初稿 v1.1）
+> 关联文档：`docs/data-schemas-draft.md`（数据实体与 JSON Schema v1.2）
+
+> **v1.2 变更要点（Phase 3 授权时确认的三项调整 + 配置加载增强）**：
+> 1. **向量数据库改为 FAISS + SQLite**：SQLite（`data/embeddings/embeddings.sqlite`）作为持久事实源保存 L2 归一化 float32 向量 BLOB 与元数据；每个命名空间一个 FAISS 文件（`IndexIDMap2(IndexFlatIP)`，精确内积即余弦相似度）；`manifest.json` 升级 `format_version=2`、`backend="faiss_sqlite"`，带 `revision` 一致性校验与损坏自动从 SQLite 重建自愈。原 `vectors/<namespace>.json` 六位小数浮点数组方案废弃。
+> 2. **取消运行时 `Mistake Explainer` LLM 调用与 `mistake_explainer.md` Prompt**：错题/作答讲解改为**出题阶段由 Writer 一次性预生成**（`Option.note`、`Option.misconception`、`Question.explanation`）并固化进公开 `Article`；反馈后由 `feedback/explain.py` **纯代码组装呈现**，零额外 LLM 调用。
+> 3. **`.env` 自动加载与按阶段独立模型路由（Phase 4 多供应商分工的配置基础）**：`load_settings()` 默认自动读取项目根 `.env`（优先级：进程环境变量 > `.env` > `settings.yaml`；显式传 `environ` 完全隔离 `.env`）。`llm.stage_overrides` 升级为 `LLMStageOverride`（支持 `provider`、`base_url`、`model`、`temperature`、`api_key_env` 五项；禁止直接写明文 `api_key`；覆盖 `base_url` 导致 host 变化时必须显式指定 `api_key_env`，防止把默认 Key 发给另一家主机）。当前 `.env` 使用 DeepSeek（OpenAI 兼容中转）作临时全覆盖 LLM、Qwen 作 Embedding；各 Agent 独立供应商/模型分工在 **Phase 4** 完整接入。
 
 ---
 
@@ -20,6 +25,9 @@
 | 用户反馈题型与防蒙机制 | **改用客观题（单选 / 多选随机）而非主观题，可多出题以降低回答成本；每题允许勾选“拿不准（大概推断）”或“完全不会（看不懂题干 / 看懂但不会做）”，防止乱猜蒙对造成能力幻觉** | 取代原“固定三道主观题 + LLM 判答案质量”设计：默认目标 **6 题**（代码校验范围 4~8 题，可配）；题型由代码按概率随机分配；**对错判定与画像更新全部由固定代码完成（默认反馈链路零 LLM 评分）**；引入四态 `confidence_state` 与差异化权重矩阵（见 §10），蒙对绝不涨掌握度 |
 | 选题与难度分离边界 | **同意** v1.0 边界方案 | ZPD 只产出 `TeachingSpec`（怎么教），不参与选题打分，不因难易淘汰候选；最多 1 次顺位重规划仅由“实质重复 / 标签非法 / 可靠来源不足”触发 |
 | 数学公式 KaTeX | **同意本地 vendor** | KaTeX 核心静态资源放入 `static/vendor/katex/`（附 MIT LICENSE），离线本地服务器完整渲染公式 |
+| 向量数据库（Phase 3 调整） | **FAISS + SQLite** | SQLite `embeddings.sqlite` 存向量 BLOB 与映射（持久事实源），FAISS `IndexIDMap2(IndexFlatIP)` 每命名空间一文件加速检索；损坏自动从 SQLite 重建 |
+| 错题讲解生成时机（Phase 3 调整） | **出题阶段预生成讲解，不额外调用 LLM 讲错题** | 取消 `Mistake Explainer` Agent 与运行时 `feedback explain` LLM 调用；Writer 出题时写齐 `note`/`misconception`/`explanation`，反馈后纯代码组装讲解 |
+| LLM 与 Embedding 模型配置（Phase 3 确认） | `.env` 已配 DeepSeek（临时全覆盖 LLM）与 Qwen（Embedding）；**Phase 4 按不同调用分别配置不同供应商/模型** | `load_settings` 自动加载 `.env`；`LLMStageOverride` 支持按阶段覆盖 `provider/base_url/model/temperature/api_key_env`，跨 host 强制独立 Key 环境变量 |
 
 ---
 
@@ -60,13 +68,13 @@
 | 任务顺序、预算、重试、异常与状态机 | 固定代码 | `core/` | DAG 编排、BudgetGuard 预检、有限重试、6 态状态机与事件日志 |
 | Researcher 检索式与资料综合 | **LLM** | `researcher.md`（第 1、3 步） | 步骤①出检索词，步骤③从代码抓取并核验的限量材料提炼 `ResearchDossier` |
 | 网页/论文检索执行与 URL/DOI 核验 | 固定代码 | `research/` | OpenAlex / Crossref 免费接口 + 受控抓取；Crossref 覆盖权威书目元数据防编造 |
-| 撰写科普文章与客观选择题 | **LLM** | `Writer`（`writer.md`） | 按代码给的 `question_plan`（题量、题型、能力维度）产出正文与客观题；不得编造来源 |
+| 撰写科普文章与客观选择题（含预生成解析） | **LLM** | `Writer`（`writer.md`） | 按代码给的 `question_plan`（题量、题型、能力维度）产出正文与客观题，**出题时一次性写好每个选项的 `note`/`misconception` 与整题 `explanation`**；不得编造来源 |
 | 审核文章、审核客观题质量与目标对齐 | **LLM** | `Reviewer`（`reviewer.md`） | 输出 `ReviewReport`；代码对严重问题与“文献综述化”有强制否决覆盖权 |
 | 文章与题目硬门禁（题量、题型、选项数、正误项约束、引用存在） | 固定代码 | `publishing/gates.py` | 单选必须 4 选 1 且仅 1 个正确项；多选 4~5 项且正确项 2~(N-1) 个（防全选投机）；选项文本不重复 |
 | 总结新文章带来的知识状态变化 | **LLM 提议 + 代码 Apply** | `Knowledge Updater` + `knowledge/apply.py` | LLM 出 `KnowledgeDelta`；代码做 ID 映射、去重、先修图无环检查后事务性落盘 |
 | **客观题判分（单/多选正误）** | **固定代码（不再交 LLM）** | `feedback/grading.py` | 直接对比用户 `selected_option_ids` 与 Article 存储的 `correct_option_ids`，**不相信前端传来的任何正误字段** |
 | **用户信心状态解释与画像权重更新** | **固定代码** | `feedback/update.py` | 按四态 `confidence_state` 权重矩阵执行 Beta 更新；`guessing` 与未作答与看不懂题干绝不增加掌握度（见 §10.3） |
-| **干扰项误区归因与错题讲解** | 误区记录：**固定代码**；错题讲解（可选）：**LLM** | `feedback/update.py`；可选 `Mistake Explainer`（`mistake_explainer.md`） | 选错某干扰项 → 代码直接取该项出题时撰写的通用 `note` 记入误区；用户主动请求错题讲解时 LLM 只输出讲解文字，**绝不改画像数值** |
+| **干扰项误区归因与错题讲解呈现** | **固定代码（讲解文本在出题时已由 Writer 预生成，反馈阶段零 LLM）** | `feedback/update.py` + `feedback/explain.py` | 选错某干扰项 → 代码取该项出题时撰写的 `misconception`/`note` 记入误区；用户提交反馈后代码直接拼装 `build_pre_generated_review`（含正确解析、所选干扰项误区、整题总结），**绝不改画像数值、不调 LLM** |
 | 日志隐私脱敏与双仓同步安全 | 固定代码 | `utils/logging.py`, `core/privacy.py`, `utils/subprocess_utils.py`, `core/state_sync.py` | 白名单日志 API + 敏感串动态过滤 + 子进程强制捕获输出过滤 + 私有仓白名单提交 |
 
 ---
@@ -101,7 +109,6 @@ flowchart TB
         WRI["Writer（含客观题，≤2 轮修订）"]
         REV["Reviewer"]
         KUP["Knowledge Updater（输出 Delta）"]
-        MEX["Mistake Explainer（可选讲解，不改画像）"]
     end
 
     subgraph Det["确定性领域服务"]
@@ -122,7 +129,7 @@ flowchart TB
         D_ART["data/articles/（客观文章记录，无个人答案）"]
         D_KNW["data/knowledge/（概念/理论/关键词/Delta）"]
         D_EXP["data/exploration/（覆盖/候选池/排除记录）"]
-        D_EBD["data/embeddings/（4 类向量缓存）"]
+        D_EBD["data/embeddings/（FAISS + SQLite 四命名空间索引）"]
         SITE["site/（静态 HTML + 本地 vendor KaTeX）"]
     end
 
@@ -158,7 +165,7 @@ flowchart TB
     CLI --> FDB
     FDB --> D_FDB
     STATE --> D_RUN
-    MEX -. "仅讲解文字，不回写数值" .-> USER
+    FDB -. "纯代码读取预生成解析组装错题讲解" .-> USER
 ```
 
 ### 3.2 每日主流程（严格有限执行）
@@ -234,8 +241,7 @@ CLI: python -m cognitive_engine feedback submit --file feedback.json
   │       - sure 未选任何选项（未作答）：完全跳过，零更新
   │       - sure 有作答：按判分结果正常权重更新 α/β，答错则记入对应干扰项通用误区说明
   ├─ 4. 单文件原子写私有目录 feedback/domain_profiles.json 与原始 FeedbackRecord
-  ├─ 5. 向用户输出本次客观判分摘要与（可选）解析；若需深度错题讲解，用户显式执行 `feedback explain`
-  │     （此时才调 LLM Mistake Explainer，只输出讲解文字，绝不改画像数值）
+  ├─ 5. 向用户输出本次客观判分摘要与出题时预生成的逐项解析/误区/整题总结（纯代码 `build_pre_generated_review` 组装，零 LLM 调用）
   └─ 6. 按配置将私有仓库 `feedback/` 提交并推送到远端私有仓（默认同步，可配 auto_push）
 ```
 
@@ -243,8 +249,8 @@ CLI: python -m cognitive_engine feedback submit --file feedback.json
 
 ## 4. 目录结构与模块职责
 
-调整说明（相对 v1.0）：
-- Prompt 目录用 **`mistake_explainer.md`** 取代 `feedback_assessor.md`（客观题判分不需要 LLM；仅在用户主动请求错题讲解时使用该可选 prompt）。
+调整说明（相对 v1.0 与 v1.1）：
+- 客观题判分完全由代码完成，不需要 `feedback_assessor.md`；v1.1 曾预留可选的 `mistake_explainer.md`，**v1.2 已按用户决定彻底取消运行时 Mistake Explainer LLM 调用与对应 Prompt/Agent**，讲解改由出题阶段预生成、反馈阶段代码组装。Prompt 目录仅保留 7 个核心工作流 Prompt（`explorer` / `planner` / `zpd_assessor` / `researcher` / `writer` / `reviewer` / `knowledge_updater`）。
 - `feedback/` 包新增 **`grading.py`**（纯代码客观判分）与 **`plan.py`**（或放在 `selection` 之外独立 `assessment/`？放 `feedback/plan.py` 或 `knowledge/question_plan.py`：题量与题型随机计划属于“出题教学目标”，放在 `knowledge/question_plan.py` 供 Writer 阶段调用；反馈目录保持纯反馈处理）。
 - 新增 **`core/privacy.py`**（日志敏感串注册表与白名单指标校验）与 **`core/state_sync.py`**（私有仓库同步与跨仓状态对账恢复）、**`utils/subprocess_utils.py`**（所有子进程统一 `capture_output` + 脱敏包装器）。
 - 持久化目录在**代码逻辑路径**与**物理根目录**上分离：
@@ -265,18 +271,17 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 │       ├── researcher.md
 │       ├── writer.md
 │       ├── reviewer.md
-│       ├── knowledge_updater.md
-│       └── mistake_explainer.md             # 可选错题讲解 prompt（不参与画像打分）
+│       └── knowledge_updater.md
 ├── data/                                    # 公开数据（仅客观事实与公开知识状态）
-│   ├── articles/                            # index.json + <article_id>.json（含客观题题干/选项/正误ID/解析）
+│   ├── articles/                            # index.json + <article_id>.json（含客观题题干/选项/正误ID/预生成解析）
 │   ├── knowledge/                           # concepts.json, theories.json, keywords.json, deltas/
 │   ├── exploration/                         # state.json, candidates.json
-│   └── embeddings/                          # manifest.json, vectors/<namespace>.json
-├── schemas/                                 # 导出的 JSON Schema 文件
+│   └── embeddings/                          # manifest.json, embeddings.sqlite, <namespace>.faiss（4 个）
+├── schemas/                                 # 代码导出的 JSON Schema 文件（当前 22 个）
 ├── docs/
 ├── src/cognitive_engine/
-│   ├── cli.py                               # run / build-site / serve / feedback(submit, explain, list) / validate / export-schemas
-│   ├── agents/                              # explorer, planner, zpd_assessor, researcher, writer, reviewer, knowledge_updater, mistake_explainer（+ base.py）
+│   ├── cli.py                               # run / build-site / serve / feedback(submit, review, list) / validate / export-schemas（Phase 4/5 补齐子命令）
+│   ├── agents/                              # explorer, planner, zpd_assessor, researcher, writer, reviewer, knowledge_updater（+ base.py，Phase 4 实现）
 │   ├── core/
 │   │   ├── config.py, pipeline.py, state.py, budget.py, context.py, retry.py, errors.py
 │   │   ├── privacy.py                       # PrivacyGuard：白名单日志指标、敏感串注册与替换、URL token 清洗
@@ -286,7 +291,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 │   ├── retrieval/                           # store.py, similarity.py, service.py, dedup.py
 │   ├── selection/                           # taxonomy.py, keywords.py, coverage.py, scoring.py, policy.py（禁引用 feedback）
 │   ├── knowledge/                           # store.py, graph.py, apply.py, zpd.py, question_plan.py（题型/维度随机计划）
-│   ├── feedback/                            # store.py（私有侧读写）, grading.py（客观判分）, service.py, update.py（权重矩阵与 Beta 更新）
+│   ├── feedback/                            # store.py（私有侧读写）, grading.py（客观判分）, explain.py（预生成讲解代码组装）, update.py（权重矩阵与 Beta 更新）
 │   ├── research/                            # search.py, fetch.py, verify.py, pipeline.py
 │   ├── publishing/                          # gates.py（含客观题硬门禁）, option_shuffle.py, markdown_render.py, renderer.py, linkcheck.py, atomic.py
 │   └── utils/                               # ids.py, time.py, text.py, logging.py（接 PrivacyGuard）, subprocess_utils.py
@@ -347,7 +352,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 | Writer | 选题元数据、LearningPlan、TeachingSpec（六维与先修桥接）、`question_plan`（题号、题型、目标维度）、ResearchDossier 与 `source_id` 白名单、客观题设计规范；（修订轮附）当前草稿与最新 ReviewReport | DomainProfile 原始数值与误区列表以外的个人数据（ZPD 已转成通用教学指令）、其他候选 | 篇幅预算内 |
 | Reviewer | 当前草稿全文（含客观题选项/正误/解析）、ResearchDossier、TeachingSpec 与 `question_plan`、审核规范 | 多轮前历史草稿流水账 | 单篇草稿 |
 | Knowledge Updater | 定稿正文与摘要、代码预匹配的已有 Concept Top-M、Keyword 近义候选对、已有 Theory 摘要 | DomainProfile、用户作答 | 已有概念 ≤ 40；近义关键词对 ≤ 30 |
-| Mistake Explainer（可选） | 单题题干、全部选项与解析、正确选项、用户所选选项与信心状态 | 其他文章与历史画像 | 单题小工作集 |
+| 错题讲解呈现（纯代码 `feedback/explain.py`，非 Agent） | 单题题干、全部选项 `note`/`misconception`、正确选项、整题 `explanation`、用户所选与信心状态 | 其他文章与历史画像 | 无 LLM 调用，零 Token 消耗 |
 
 所有 Context 仅保存在**私有仓** `runtime/runs/<run_id>/contexts/`（若 `settings.runtime.save_full_contexts` 为 true；默认 `true` 存私有仓，测试用临时私有目录），不写公开仓。LLM 调用均为独立无状态单轮 `messages`（修订轮组装“原始结构化输入 + 当前草稿 + 最新 ReviewReport”，不累积无限聊天数组）。
 
@@ -370,7 +375,8 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 | Writer | `write` / `revise` | `WriterContext`（含代码生成的 `question_plan`） | `DraftArticle`（title, summary, body_markdown, `core_concept_names`, `questions: list[DraftQuestion]`） | 初稿 1 + 修订 ≤ 2 ⇒ 硬顶 3 | `DraftQuestion` 的 `question_type`、`dimension` 必须与 `question_plan` 对应项完全一致（代码硬校验）；客观题结构门禁通过后送 Reviewer |
 | Reviewer | `review` | 草稿全文 + Dossier + TeachingSpec + `question_plan` | `ReviewReport`（verdict + 12 项检查 + issues + `questions_alignment` 对每道 `question_id` 对齐度评价） | 与草稿数 1:1，硬顶 3 | 代码交叉检查：任一 critical 或文献综述化 `strong` → 强制 verdict ≠ pass；只有最终 pass 才定稿 |
 | Knowledge Updater | `summarize` | 定稿正文、已有 Concept Top-M、Keyword 近义对、Theory 摘要 | `KnowledgeDelta`（新概念、映射、深化、理论、关系、`keyword_merges`、探索延伸线索、`covered_topic_statement`） | 1（硬顶 2） | 代码执行合并、ID 映射、先修无环检查后 Apply 到 staging |
-| Mistake Explainer（可选，不入日更） | `explain` | 单题题干/选项/正误/解析 + 用户所选与信心状态 | `MistakeExplanation`（`plain_explanation`, `why_my_choice_is_wrong`, `key_takeaway`） | 每次用户显式调用 ≤ 错题数且单次命令上限 5 次 | 结果只返回给终端/用户，**不写 `DomainProfile`** |
+
+> 注（v1.2）：原 `Mistake Explainer` Agent 已移除。Writer 在 `DraftArticle` 中通过每个 `DraftOption` 的 `note`/`misconception` 与 `DraftQuestion.explanation` 一次性产出全部讲解文本；反馈后由 `feedback/explain.py` 的 `build_pre_generated_review` 纯代码组装 `QuestionReviewBundle`（`explanation_source="pre_generated_at_question_time"`），只读不改画像。
 
 ### 6.1 客观题题目契约（`DraftQuestion` → 定稿 `Question`）
 
@@ -411,14 +417,23 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ---
 
-## 8. Embedding 检索方案（沿用已确认方案）
+## 8. Embedding 检索方案（v1.2：FAISS + SQLite，已实现于 `retrieval/`）
 
-- 四个独立命名空间文件：`article_title`、`article_summary`、`concept_description`、`topic_description`，对应实体与用途同 v1.0。
-- `manifest.json` 记录 `provider / model / dim / normalize=true / distance="cosine" / format_version=1`；模型或维度不一致拒绝混算，提示 `reindex-embeddings` 全量重建。
-- `text_hash`（SHA256）增量复用向量；L2 归一化后保留 6 位小数存 JSON，`numpy` 矩阵点积算余弦 Top-K；`VectorBackend` 接口预留未来二进制 `.npz` 扩展。
-- 去重：四库分别召回 Top-K（默认 5 / 5 / 8 / 5）→ 代码聚合为 RecallPacket → LLM 判 5 类（`fully_covered`, `deepen`, `new_case`, `related_new`, `brand_new`）→ 代码映射 `exclude` / `eligible`（`new_case` 受 `selection.allow_new_case_only=false` 默认规则控制）。**绝不凭 Embedding 阈值直接删除候选。**
-- ZPD 锚点召回：用候选 Topic 描述查 `concept_description`（Top-12）与 `article_summary`（Top-6），代码拉取先修闭包与后继概念构成子图交 ZPD Assessor；Embedding 相似度不作难度分。
-- Mock：确定性字符 n-gram 哈希向量，离线测试可复现语义近邻关系。
+- **四个独立命名空间**（每命名空间对应一个 FAISS 文件 `<namespace>.faiss`）：
+  - `article_title`（`entity_type="article"`，`entity_id=article_id`）
+  - `article_summary`（`entity_type="article"`，`entity_id=article_id`）
+  - `concept_description`（`entity_type="concept"`，`entity_id=concept_id`）
+  - `topic_description`（`entity_type="topic"`，`entity_id=topic_id` 或候选 ID，关联 `article_id`）
+- **双组件职责分工**：
+  - **SQLite `data/embeddings/embeddings.sqlite`（持久事实源）**：表 `meta(key, value)` 存 `provider/model/dim/revision/distance="cosine"/format_version="2"`；表 `vectors(namespace, entity_id, entity_type, article_id, text_hash, faiss_id, dim, vector_blob, updated_at)`，主键 `(namespace, entity_id)`、唯一约束 `(namespace, faiss_id)`，`vector_blob` 存 **L2 归一化 float32** 原始字节（不做 6 位小数截断）。开启 WAL、`synchronous=FULL`，写事务用 `BEGIN IMMEDIATE` + 目录文件锁 `.embeddings.lock`（锁文件加入 `.gitignore`）。
+  - **FAISS `<namespace>.faiss`**：类型统一为 `faiss.IndexIDMap2(faiss.IndexFlatIP(dim))`，支持任意非负 int64 `faiss_id` 与删除后留下的空洞；`search()` 用内积（IP）直接等价于余弦相似度。`upsert` 对同一 `(namespace, entity_id)` 复用原 `faiss_id` 更新，新条目单调递增分配 `faiss_id`。
+- **一致性与自愈**：`manifest.json` 记录 `provider / model / dim / normalize=true / distance="cosine" / backend="faiss_sqlite" / format_version=2 / revision / namespaces{count,entity_type,faiss_file}`，与 SQLite `meta.revision` 对齐。打开索引或执行查询前校验：若发现 `.faiss` 文件损坏、缺失、向量条数（`ntotal`）与 SQLite 不符、或 `manifest.revision` 与 SQLite `revision` 不一致（例如崩溃发生在 SQLite 提交后、manifest 写入前），**自动从 SQLite 事务内重建对应 `.faiss`（临时文件 + `os.replace`）并回写 `manifest.json`**，无需重调 Embedding API。
+- **模型/维度指纹隔离**：`provider`、`model` 或 `dim` 与已存索引不一致时抛 `EmbeddingIndexMismatchError`，**绝不混算不同模型的向量空间**，需全量重建索引目录。`RetrievalService` 也会校验传入 embedder 的模型与维度。
+- **增量缓存**：规范化文本的 SHA256 `text_hash` 未变化的实体跳过 `embedder.embed()` 调用，只有新增或文本变动的实体才调用 Embedding 接口；支持 `prune_except` 清理已下线文章向量。所有返回 Top-K 按 `(-score, entity_id)` 确定性排序（同分平局按 ID 字典序，跨进程可复现）。
+- **召回与判重解耦**：四库分别召回 Top-K（默认 `5 / 5 / 8 / 5`，可配）→ 代码聚合为 `RecallPacket` → LLM 判 5 类（`fully_covered`, `deepen`, `new_case`, `related_new`, `brand_new`）→ 代码 `apply_dedup_decisions` 映射 `status`：`fully_covered` → `excluded`；默认（`allow_new_case_only=false`）其余 4 类保留 `eligible`，`new_case` 附带角度约束。LLM 给出的 `overlapping_article_ids` 若不在代码召回集内（幻觉 ID）会被代码剔除。**绝不凭 Embedding 阈值直接删除候选。**
+  - `allow_new_case_only` 语义说明：当前代码实现为 `True` 时**仅保留 `new_case` 类候选**（`deepen`/`related_new`/`brand_new`/`fully_covered` 均排除），默认 `False` 时仅排除 `fully_covered`。
+- **ZPD 锚点召回**：用候选 Topic 描述查 `concept_description`（默认 Top-12，可配）与 `article_summary`（默认 Top-6，可配），供 `knowledge/graph.py` 拉取先修闭包与关系子图交 ZPD Assessor；Embedding 相似度不作难度分。
+- **Mock 测试**：`HashingMockEmbedding` 生成确定性字符哈希向量，全程离线复现向量检索、缓存与自愈逻辑，测试零真实 API 调用。
 
 ---
 
@@ -713,7 +728,14 @@ llm:
   timeout_seconds: 120
   max_retries: 2
   supports_json_schema: true
-  stage_overrides: {}                   # 如 writer.model / reviewer.model 独立模型
+  # 按阶段独立模型/供应商路由（Phase 3 配置层已实现，Phase 4 接入各 Agent）：
+  # 每项可含 provider / base_url / model / temperature（显式 null 表示省略该参数）/ api_key_env（环境变量名，禁止直接写 api_key）
+  # 若覆盖 base_url 导致 host 改变但未指定 api_key_env，resolve_stage_llm 抛 ConfigError 防跨站泄露默认 Key。
+  stage_overrides: {}
+  # 示例（Phase 4）：
+  # stage_overrides:
+  #   writer: {provider: "deepseek", base_url: "https://api.deepseek.com/v1", model: "deepseek-chat", api_key_env: "DEEPSEEK_API_KEY", temperature: null}
+  #   reviewer: {provider: "openai_compatible", base_url: "https://api.example.com/v1", model: "review-model", api_key_env: "REVIEW_API_KEY"}
   pricing: {input_per_million: null, output_per_million: null}
 
 embedding:
@@ -762,6 +784,10 @@ feedback:                               # 画像 Beta 更新参数（固定代�
   max_weight_per_article: 2.0
   confidence_half_saturation: 5.0
   recent_signal_window: 20              # 计算 guessing_ratio / unreadable_ratio 的近期反馈样本窗口
+  unreadable_ratio_threshold: 0.3       # 触发 plain_language_emphasis 的 unreadable_ratio 阈值
+  guessing_ratio_threshold: 0.4         # guessing 直觉不稳信号阈值
+  signal_min_samples: 5                 # 触发比率信号的最小近窗样本数
+  low_confidence_band_ceiling: 0.2      # confidence_overall < 此值判为 low 带并限制六维上限
 
 review:
   max_revision_rounds: 2
@@ -799,7 +825,8 @@ git:
   - 路径/仓库配置：`CE_PRIVATE_STATE_DIR`（私有状态目录）、`CE_PRIVATE_STATE_REPO`（远端私有仓名覆盖）。
   - 非密一般配置覆盖：`LLM_BASE_URL`、`LLM_MODEL`、`LLM_PROVIDER`、`EMBEDDING_BASE_URL`、`EMBEDDING_MODEL`、`EMBEDDING_DIM`、`CE_TIMEZONE`、`CE_MAX_COST_USD` 等（在 `env.py` 中用映射表 `{env_name: (yaml_dotted_path, caster)}` 集中声明，由 `core/config.py` 统一覆盖）。
   - 安全约束：`embedding` 默认不继承 `llm` 的 Key（防跨厂商发错密钥）；仅当 `embedding.inherit_llm_key: true` 且 `embedding.base_url` 与 `llm.base_url` 的 host 完全一致时才允许复用。
-  - 本地 `.env` 通过 `uv run --env-file .env ...` 加载（无需 `python-dotenv` 依赖），`.env` 在 `.gitignore` 中忽略，`.env.example` 提供模板。
+  - **本地 `.env` 自动加载（v1.2 已实现于 `core/config.py`）**：纯标准库 `parse_dotenv`（支持注释、`export ` 前缀、单/双引号值、行内注释、忽略非法键名），`load_settings` 默认 `load_dotenv=True` 自动读取仓库根 `.env`（也可传 `dotenv_path` 指定路径），合并优先级为 **进程 `os.environ` > `.env` > `settings.yaml`**；当显式传入 `environ=...`（如测试传 `environ={}`）时**完全不读取 `.env` 与宿主进程环境**，保证测试确定性隔离。无需 `python-dotenv` 依赖；`.env` 在 `.gitignore` 中忽略，`.env.example` 提供模板。
+  - 合并后的环境映射保存在 `Settings` 的 `PrivateAttr`（不参与序列化或 `repr`），供 `settings.resolve_stage_llm(stage)` 解析阶段级 `api_key_env` 使用；解析出的 `LLMSettings` 中 `api_key` 仍为 `SecretStr`。
 
 ---
 
@@ -807,8 +834,8 @@ git:
 
 构建后端 `hatchling`；Python `>=3.13,<3.14`。
 
-运行时直接依赖（9 个，无框架/ORM）：
-- `pydantic>=2.10,<3`、`jsonschema>=4.23,<5`、`PyYAML>=6.0,<7`、`Jinja2>=3.1,<4`、`httpx>=0.28,<1`、`numpy>=2.1,<3`、`markdown>=3.7,<4`、`pymdown-extensions>=10.14,<11`、`nh3>=0.2.21`。
+运行时直接依赖（10 个，无 Web 框架/ORM）：
+- `pydantic>=2.10,<3`、`jsonschema>=4.23,<5`、`PyYAML>=6.0,<7`、`Jinja2>=3.1,<4`、`httpx>=0.28,<1`、`numpy>=2.1,<3`、`markdown>=3.7,<4`、`pymdown-extensions>=10.14,<11`、`nh3>=0.2.21`、`faiss-cpu>=1.11,<2`（Phase 3 新增，向量精确内积检索；`requirements.txt` 与 `pyproject.toml` 保持同步并有测试校验）。
 （题目乱序、Beta 数学、判分、加权统计、随机种子全部用 Python 标准库 `math`/`random`/`hashlib` 完成，零额外依赖。）
 
 开发依赖（`dev` extra）：`pytest>=8.3,<9`、`pytest-cov>=6.0,<7`、`ruff>=0.9`。
@@ -868,8 +895,22 @@ git:
 3. ✅ 客观题（单/多随机、默认目标 6 题可配 4~8 题）+ 四态把握/不会标记（含“看不懂题干”与“看懂不会做”区分）防蒙对幻觉。
 4. ✅ KaTeX 本地 vendor。
 5. ✅ 公开与私有远端仓库均延迟到 Phase 6 经确认后创建。
+6. ✅ 默认出题参数：目标 **6 题**（硬校验 4~8 题），多选概率 **35%**，多选默认严格全对得分（代码支持可配 `multi_select_partial_credit` 漏选半分模式，默认关闭）。
+7. ✅ Phase 2 完成时本地 `git init` 并做**一次仅本地初始 commit**（不加 remote、不 push）。
 
-**仅余 3 个小默认值供你顺手确认（若不指定即按括号内默认值进入 Phase 2）**：
-- 默认出题参数：目标 **6 题**（硬校验允许 4~8 题），多选题概率 **35%**（其余单选），多选严格全对得分（不开部分分）。
-- 私有远端仓库建议名称：`cognitive-evolution-engine-state`（Private；Phase 6 建库前你可随时改名，代码里全部走配置不写死）。
-- Phase 2 本地 `git init` 与初始骨架提交：默认在 Phase 2 完成并通过测试后，执行 `git init` 并做**一次本地初始 commit**（不添加任何 remote、不推送远端），方便后续阶段查看 diff；如果你不希望 Phase 2 做本地 commit，请指明。
+## 21. Phase 3 已落地的确定性模块索引（v1.2）
+
+| 包 | 模块 | 职责与关键实现 |
+|---|---|---|
+| `selection/` | `taxonomy.py` | 受控学科/小类标签合法性、父子归属校验、`normalize_discipline_weights`（精确残差归一使总和严格 = 1）、`validate_article_tags` |
+| `selection/` | `keywords.py` | NFKC 规范化、别名映射、`keyword_jaccard`、字符 n-gram Jaccard、`suggest_keyword_merges`（只提议不自动合并） |
+| `selection/` | `coverage.py` | 多标签 `discipline_weights` 分数分摊守恒（`sum C(d) = N`）、`(publish_date, article_id)` 确定性排序与近期窗口、转 `ExplorationState` |
+| `selection/` | `scoring.py` | 唯一选题打分事实源：`S(c)`、`mode_deficit`、`discipline_undercoverage`、`deterministic_novelty`、LLM 分值越界拒绝 |
+| `selection/` | `policy.py` | `attach_scores`、`rank_eligible_candidates`（平局按 `candidate_id`）、`next_ranked_candidate`（支持 `excluded_ids` 供有界重规划跳过） |
+| `knowledge/` | `graph.py`, `apply.py`, `store.py` | 先修闭包 BFS / 无向 2 跳子图、`relation_from_proposal` 方向转换、`apply_knowledge_delta` 原子纯函数 Apply（悬空映射抛错不改原状态、不可解析关系端点跳过、先修环/词条冲突由 Registry 验证器拦截）、`KnowledgeStore` 文件锁与原子落盘 |
+| `knowledge/` | `question_plan.py` | 种子化 `question_plan`（三维保底+加权抽取+多选概率）、`finalize_draft_question`（硬门禁、`o1..oN` 规范化、按 `article_id:question_id` 种子确定性乱序且 `option_id` 不变） |
+| `knowledge/` | `articles.py`, `zpd.py` | `ArticleStore`（原子读写、`.articles.lock`、`verify_index_consistency`、`rebuild_index`）；`build_teaching_spec`（`confidence_overall < 0.2` 强制 `low` 带并限六维 ≤3；`unreadable_ratio` 信号驱动 `plain_language_emphasis`，允许读画像但与 `selection/` 隔离） |
+| `retrieval/` | `store.py`, `similarity.py`, `service.py`, `dedup.py` | FAISS+SQLite 索引与自愈（§8）、`RecallPacket` 四库召回、`apply_dedup_decisions`（幻觉重合 ID 剔除、代码状态映射） |
+| `feedback/` | `grading.py`, `update.py`, `store.py`, `explain.py` | 客观判分与全量预检（伪造字段/非法选项拒绝且零文件写入）、四态权重矩阵 Beta 更新与多学科权重封顶守恒、时间戳无关内容哈希幂等 `FeedbackStore`（权限 `0o600` + 私有目录边界强制）、`build_pre_generated_review`（零 LLM 讲解组装） |
+
+测试现状（Phase 3 收尾实测）：全量 pytest **86 passed**（全程离线 Mock，不调用真实 DeepSeek/Qwen 接口），总覆盖率 **92%**，`ruff check` 全绿；已导出 **22 个** JSON Schema 文件至 `schemas/` 并用 `Draft202012Validator` 校验。

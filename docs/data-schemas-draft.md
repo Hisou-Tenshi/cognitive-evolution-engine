@@ -1,8 +1,9 @@
-# Cognitive Evolution Engine — 数据实体与 JSON Schema 初稿（Phase 1 修订稿 v1.1）
+# Cognitive Evolution Engine — 数据实体与 JSON Schema（修订稿 v1.2）
 
-> 配套文档：`docs/architecture.md`（v1.1）
-> 本文档定义全部 11 个任务书指定实体、过程实体、**双仓持久化位置**、ID 规范与 JSON Schema 初稿。
+> 配套文档：`docs/architecture.md`（v1.2）
+> 本文档定义全部 11 个任务书指定实体、过程实体、**双仓持久化位置**与 ID 规范。
 > v1.1 变更要点：反馈由主观三题改为客观单/多选题（题量 4~8 可配，默认 6）+ 四态把握度 `confidence_state`；画像数值更新完全由代码判分与权重矩阵完成；画像、反馈记录与运行状态存于独立**私有仓库**，公开仓库仅存放客观文章与知识状态。
+> **v1.2 变更要点（Phase 3 落地）**：① 向量存储改为 **FAISS + SQLite**（`embeddings.sqlite` 存 L2 归一化 float32 BLOB + 4 个 `<namespace>.faiss` 文件，`EmbeddingManifest` 含 `backend="faiss_sqlite"` 与 `format_version=2`、`revision`）；② 取消 `MistakeExplanation` 运行时 LLM Schema/Agent，改为出题阶段预生成 `Option.note` / `Option.misconception` / `Question.explanation`，反馈后纯代码组装 `QuestionReviewBundle`（不导出为 LLM 输出 Schema）；③ 全部实体已在 `src/cognitive_engine/schemas/` 以 Pydantic v2 `StrictModel` 实现并通过代码导出 **22 个**权威 Draft 2020-12 JSON Schema 至 `schemas/*.schema.json`（`StrictModel` 统一 `extra="forbid", str_strip_whitespace=True`，并带跨字段 `model_validator` 约束）。
 
 ---
 
@@ -20,7 +21,7 @@
 | 字段 / 标识 | 格式与生成规则（全部由固定代码生成/清洗） | 示例 |
 |---|---|---|
 | `discipline_id` | 受控大类 ID，`^[a-z][a-z0-9_]{1,63}$` | `"physics"`, `"computer_information"` |
-| `subdiscipline_id` | 受控小类 ID（全局唯一），`^[a-z][a-z0-9_]{1,79}$` | `"statistical_mechanics"` |
+| `subdiscipline_id` | 受控小类 ID（全局唯一），`^[a-z][a-z0-9_]{1,79}$` | `"thermodynamics_statistical_physics"` |
 | `keyword_id` | `"kw_" + sha256(canonical_utf8)[:10]` | `"kw_8f21a09b3c"` |
 | `canonical` (关键词) | NFKC → 去首尾空白 → 折叠空白 → 英文小写 | `"information entropy"` |
 | `concept_id` | `"cpt_" + sha256(canonical_name)[:12]` | `"cpt_4a9e1f02b83d"` |
@@ -57,7 +58,8 @@
 | `<public>/data/exploration/state.json` | `ExplorationState` | 公开仓 | **公开侧交换集合** |
 | `<public>/data/exploration/candidates.json` | `TopicCandidatePool` | 公开仓 | **公开侧交换集合** |
 | `<public>/data/embeddings/manifest.json` | `EmbeddingManifest` | 公开仓 | **公开侧交换集合** |
-| `<public>/data/embeddings/vectors/<namespace>.json` | `EmbeddingVectorFile` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/embeddings/embeddings.sqlite` | SQLite（`meta` + `vectors` 表，存 float32 BLOB 向量） | 公开仓 | **公开侧交换集合**（SQLite 为事实源） |
+| `<public>/data/embeddings/<namespace>.faiss`（4 个） | FAISS `IndexIDMap2(IndexFlatIP)` 二进制索引 | 公开仓 | **公开侧交换集合**（损坏/漂移时自动从 SQLite 重建） |
 | `<public>/site/**` | 静态 HTML/CSS/JS/字体 | 公开仓 | **公开侧交换集合**（与 `data` 4 目录合计 5 个交换单元） |
 | `<private>/feedback/domain_profiles.json` | `DomainProfileStore` | **私有仓** | 单文件原子写（写 `.tmp` + `os.replace`），独立 Git 仓提交推送 |
 | `<private>/feedback/records/<feedback_id>.json` | `FeedbackRecord` | **私有仓** | 单文件原子写，独立 Git 仓提交推送 |
@@ -66,7 +68,7 @@
 | `<private>/runtime/runs/<run_id>/artifacts/*.json` | 各阶段 Schema | **私有仓** | 单文件原子写 |
 | `<private>/runtime/runs/<run_id>/events.jsonl` | JSONL 脱敏事件行 | **私有仓** | 追加写 |
 
-初始提交时，公开仓 `data/` 预置合法空 JSON（如 `{"schema_version": 1, "articles": []}` 等），私有仓骨架也预置空的 `domain_profiles.json` 使首次运行开箱即用。两仓通过公开 `Article.run_id` 做启动对账恢复（见架构文档 §12.2）。
+初始提交时，公开仓 `data/` 预置合法空 JSON（如 `{"schema_version": 1, "articles": []}` 等），私有仓骨架也预置空的 `domain_profiles.json` 使首次运行开箱即用（公开 `data/` 初始空 JSON 预置计划在 Phase 5 发布器联调或 Phase 6 建仓前统一落盘并跑 Schema 校验，Phase 3 暂不写入占位数据文件）。两仓通过公开 `Article.run_id` 做启动对账恢复（见架构文档 §12.2）。
 
 ---
 
@@ -158,7 +160,7 @@
 
 ### 4.5 Topic 与 4.11 TopicCandidate
 
-`Topic`（嵌入 `Article.topic`）：`topic_id`、`title`、`topic_description`（30~600 字）、`exploration_mode`、`primary_discipline_id`（=`discipline_ids[0]`）、`origin_candidate_id`、`selected_run_id`、`selection_score`（[0,1]）、`dedup_category`（`deepen`|`new_case`|`related_new`|`brand_new`）、`dedup_angle`（string）。
+`Topic`（嵌入 `Article.topic`）：`topic_id`、`title`、`topic_description`（30~600 字）、`exploration_mode`、`primary_discipline_id`（=`discipline_ids[0]`）、`origin_candidate_id`、`selected_run_id`、`selection_score`（[0,1]）、`dedup_category`（已发布文章仅允许非排除类：`deepen`|`new_case`|`related_new`|`brand_new`，代码类型 `PublishedDedupCategory`）、`dedup_angle`（string）。
 
 `TopicCandidate`（存公开 `<public>/data/exploration/candidates.json`）：
 `candidate_id`、`run_id`、`created_at`、`title`、`topic_description`、`discipline_ids`（1~4）、`subdiscipline_ids`、`primary_discipline_id`、`keywords`（3~8）、`slug_hint`、`exploration_mode`（`interdisciplinary` 时学科数 ≥ 2）、`llm_scores`（object|null：`knowledge_value`, `interdisciplinary_value`, `novelty_value` ∈ [0,1] + `reasons`）、`scoring_features`（object|null）、`exploration_score`（number|null）、`dedup_verdict`（object|null：`category`, `overlapping_article_ids`, `reason`, `angle`, `status: "eligible"|"excluded"`）、`status`（`proposed`|`eligible`|`excluded`|`selected`|`expired`）。
@@ -186,11 +188,18 @@
 
 ---
 
-### 4.9 Embedding
+### 4.9 Embedding（v1.2：FAISS + SQLite）
 
 存公开 `<public>/data/embeddings/`：
-- `manifest.json`（`EmbeddingManifest`）：`schema_version: 1`, `provider`, `model`, `dim`（int 1~8192）, `normalize: true`, `distance: "cosine"`, `format_version: 1`, `updated_at`, `namespaces`（4 个命名空间的文件名与计数）。
-- `vectors/<namespace>.json` 中每条 `Embedding`：`namespace`（`article_title`|`article_summary`|`concept_description`|`topic_description`）、`entity_type`（`article`|`concept`|`topic`，固定映射）、`entity_id`、`article_id`（string|null）、`text_hash`（64 hex SHA256）、`model`（须与 manifest 一致）、`vector`（长度 = `dim` 的 L2 归一化浮点数组，6 位小数）。
+- `manifest.json`（`EmbeddingManifest`，导出的 `embedding_manifest.schema.json`）：
+  - `schema_version: 1`、`provider`、`model`、`dim`（int 1~8192）、`normalize: true`（常量）、`distance: "cosine"`（常量）
+  - `backend: "faiss_sqlite"`（常量，v1.2 新增）、`format_version: 2`（常量，由 v1 升级为 2）、`revision`（int ≥ 0，每次 `upsert`/`remove`/`rebuild_faiss_from_sqlite` 递增，须与 SQLite `meta.revision` 相等）
+  - `updated_at`（UTC ISO 时间）、`namespaces`：精确包含 4 个键 `article_title` / `article_summary` / `concept_description` / `topic_description`，每项为 `NamespaceStat {count: int ≥ 0, entity_type: str, faiss_file: "<namespace>.faiss"}`。
+- `embeddings.sqlite`（持久事实源，二进制 SQLite 文件，不进 JSON Schema 导出）：
+  - `meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`：存 `provider/model/dim/revision/distance/format_version`。
+  - `vectors(namespace, entity_id, entity_type, article_id, text_hash, faiss_id, dim, vector_blob, updated_at)`：主键 `(namespace, entity_id)`，`UNIQUE(namespace, faiss_id)`；`text_hash` 为规范化文本的 64 位 SHA256 hex；`vector_blob` 为 L2 归一化 float32 小端字节序列（长度 `4*dim`）；`entity_type` 与命名空间固定映射：`article_title`/`article_summary` → `article`，`concept_description` → `concept`，`topic_description` → `topic`。
+- `<namespace>.faiss`（4 个二进制 FAISS 文件，各命名空间一份）：`IndexIDMap2(IndexFlatIP(dim))`，内部 `id` 等于 `vectors.faiss_id`。这些文件可随时从 `embeddings.sqlite` 重建；单文件损坏、丢失、`ntotal` 与 SQLite 计数不符或 `manifest.revision` 漂移时由代码自动重建并刷新 `manifest.json`。
+- 对外检索返回结构 `SearchHit`（嵌于 `recall_packet.schema.json` 等）：`namespace`、`entity_type`、`entity_id`、`article_id`（string|null）、`score`（float，余弦相似度，round 6 位）、`text_hash`。
 
 ---
 
@@ -283,7 +292,7 @@
 - `questions_alignment`：list[`{question_id: string(^q[1-8]$), aligned: bool, note}`]——**代码校验其 ID 集合与本文 `questions` 的 ID 集合完全一致**（不再固定 q1/q2/q3）
 - `summary`、`code_override_reason`（代码强制降级时写入）
 
-### 5.4 反馈相关 Schema（`FeedbackSubmission` / `FeedbackRecord` / `MistakeExplanation`）
+### 5.4 反馈相关 Schema（`FeedbackSubmission` / `FeedbackRecord` / 预生成讲解视图）
 
 **`FeedbackSubmission`**（用户从网页下载或 CLI 构造的输入文件，`format_version: 1`）：
 - `format_version`：整数常量 `1`
@@ -307,8 +316,18 @@
   - `skipped_reason`（string | null：如 `"unanswered_sure"`, `"guessing_zero_weight"`, `"unreadable_question_zero_mastery_weight"`）
 - `profile_updated`：bool
 
-**`MistakeExplanation`**（可选 LLM 讲解输出，**不进画像**）：
-`question_id`、`plain_explanation`（通俗讲解）、`why_my_choice_is_wrong`（针对用户所选干扰项的说明，若用户选对则解释为什么对）、`key_takeaway`（一句话总结）。只输出到终端或私有仓运行目录，不回写 `DomainProfile`。
+**错题/作答讲解呈现（v1.2：纯代码视图，非 LLM Schema、不落盘画像）**：
+- 原 `MistakeExplanation` LLM 输出 Schema 已取消。所有讲解素材在出题阶段随 `Article.questions` 一次性生成并公开存储：`Option.note`（4~300 字选项解析）、`Option.misconception`（干扰项通用误区 ≤120 字，正确项为 null）、`Question.explanation`（20~500 字整题原理总结）。
+- 反馈提交后（或用户显式查看解析时），`feedback/explain.py` 的 `build_pre_generated_review(article, record_or_results=None)` 纯代码返回 `list[QuestionReviewBundle]`（传入 `FeedbackRecord` / 结果列表时只返回被作答题目；传 `None` 返回全篇所有题目的解析）：
+  - 每题一个 `QuestionReviewBundle`：`question_id`、`question`、`question_type`、`dimension`、`confidence_state`（string|null）、`is_correct`（bool|null）、`selected_option_ids`（有效选项）、`correct_option_ids`、`correct_option_texts`、`options: list[OptionReview]`（每项 `{option_id, text, note, is_correct_option, user_selected, misconception}`）、`explanation`（整题预生成解析）、`wrong_choice_notes`（用户错选选项的解析汇总）、`misconceptions_hit`（用户错选命中的通用误区短语列表）、`explanation_source`（固定 `"pre_generated_at_question_time"`）；
+  - **零 LLM 调用、不回写 `DomainProfile`、不含额外 Token 成本**。
+
+### 5.4b Phase 3 新增其他已导出 Schema（代码为准）
+
+- `QuestionPlanItem`（嵌于出题计划）：`question_id`（`q1`~`q8`）、`question_type`、`dimension`。
+- `DraftOption` / `DraftQuestion`：Writer LLM 输出草稿结构；代码经 `finalize_draft_question` 校验 `question_type`/`dimension` 与 `question_plan` 一致、重写 `option_id` 为 `o1..oN`、按 `article_id:question_id` SHA256 种子确定性乱序 `options`（`option_id` 不变），产出正式 `Question`。
+- `KnowledgeDelta` 子模型：`NewConceptProposal`（`name`, `description` 30~500 字, `aliases`, `discipline_ids`, `suggested_prerequisite_names`）、`ConceptMapping`（`mentioned_name`, `existing_concept_id`）、`DeepenedConcept`（`concept_id`, `note`）、`TheoryProposal`、`RelationProposal`（`relation_type`（枚举 `ProposalRelationType`）含 `prerequisite_of`，由代码转方向）、`KeywordMergeProposal`（`alias_keyword`, `canonical_keyword`）。`KnowledgeDelta.future_exploration_leads` 长度 2~4，`covered_topic_statement` 30~200 字。
+- `EmbeddingManifest` / `RecallPacket` / `TopicCandidatePool` / `ExplorationState` / `TeachingSpec` / `ZPDReport`：均已在 `schemas/` 目录导出对应 `*.schema.json` 并通过 `Draft202012Validator.check_schema` 与实例校验测试。
 
 ### 5.5 RunState 与 BudgetLedger
 
@@ -326,6 +345,8 @@
 ---
 
 ## 6. JSON Schema 初稿（Draft 2020-12 核心示例）
+
+> **v1.2 提示**：本节保留 Phase 1 设计期的手写 JSON Schema 节选用于说明字段结构；**权威、机器可执行且与代码严格同步的 Schema 文件位于仓库根 `schemas/*.schema.json`（共 22 个）**，由 `cognitive-engine export-schemas --output-dir schemas` 直接从 Pydantic v2 模型生成，测试同时用 Pydantic 与 `jsonschema` `Draft202012Validator` 双向验证真实实例。
 
 ### 6.1 Article JSON Schema（含客观题 Option / Question 定义）
 

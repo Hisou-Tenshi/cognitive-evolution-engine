@@ -1,0 +1,132 @@
+{
+  "$defs": {
+    "BridgePrereq": {
+      "additionalProperties": false,
+      "properties": {
+        "bridge_hint": {
+          "maxLength": 300,
+          "minLength": 2,
+          "title": "Bridge Hint",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "why_needed": {
+          "minLength": 2,
+          "title": "Why Needed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "why_needed",
+        "bridge_hint"
+      ],
+      "title": "BridgePrereq",
+      "type": "object"
+    },
+    "ConfidenceBand": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "ConfidenceBand",
+      "type": "string"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/teaching_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "case_complexity": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Case Complexity",
+      "type": "integer"
+    },
+    "concept_intro_rate": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Concept Intro Rate",
+      "type": "integer"
+    },
+    "derivation_depth": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Derivation Depth",
+      "type": "integer"
+    },
+    "formalism_level": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Formalism Level",
+      "type": "integer"
+    },
+    "interdisciplinary_extension_depth": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Interdisciplinary Extension Depth",
+      "type": "integer"
+    },
+    "intuition_anchors": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Intuition Anchors",
+      "type": "array"
+    },
+    "max_new_concepts": {
+      "maximum": 10,
+      "minimum": 3,
+      "title": "Max New Concepts",
+      "type": "integer"
+    },
+    "misconceptions_to_preempt": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Misconceptions To Preempt",
+      "type": "array"
+    },
+    "plain_language_emphasis": {
+      "default": false,
+      "title": "Plain Language Emphasis",
+      "type": "boolean"
+    },
+    "prereq_explanation_depth": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Prereq Explanation Depth",
+      "type": "integer"
+    },
+    "prerequisites_to_bridge": {
+      "items": {
+        "$ref": "#/$defs/BridgePrereq"
+      },
+      "maxItems": 12,
+      "title": "Prerequisites To Bridge",
+      "type": "array"
+    },
+    "profile_confidence_band": {
+      "$ref": "#/$defs/ConfidenceBand"
+    }
+  },
+  "required": [
+    "concept_intro_rate",
+    "prereq_explanation_depth",
+    "derivation_depth",
+    "formalism_level",
+    "case_complexity",
+    "interdisciplinary_extension_depth",
+    "max_new_concepts",
+    "profile_confidence_band"
+  ],
+  "title": "TeachingSpec",
+  "type": "object"
+}

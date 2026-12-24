@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "AbilityDimension": {
+      "enum": [
+        "concept",
+        "mechanism",
+        "transfer"
+      ],
+      "title": "AbilityDimension",
+      "type": "string"
+    },
+    "ConfidenceState": {
+      "enum": [
+        "sure",
+        "guessing",
+        "unknown_unreadable",
+        "unknown_unsolvable"
+      ],
+      "title": "ConfidenceState",
+      "type": "string"
+    },
+    "FeedbackItemResult": {
+      "additionalProperties": false,
+      "properties": {
+        "applied_to_profile": {
+          "title": "Applied To Profile",
+          "type": "boolean"
+        },
+        "confidence_state": {
+          "$ref": "#/$defs/ConfidenceState"
+        },
+        "dimension": {
+          "$ref": "#/$defs/AbilityDimension"
+        },
+        "effective_selected_option_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Effective Selected Option Ids",
+          "type": "array"
+        },
+        "is_correct": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Correct"
+        },
+        "per_discipline_weights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Per Discipline Weights",
+          "type": "object"
+        },
+        "question_id": {
+          "pattern": "^q[1-8]$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "selected_option_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Selected Option Ids",
+          "type": "array"
+        },
+        "skipped_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skipped Reason"
+        },
+        "weight_applied": {
+          "minimum": 0.0,
+          "title": "Weight Applied",
+          "type": "number"
+        }
+      },
+      "required": [
+        "question_id",
+        "dimension",
+        "confidence_state",
+        "selected_option_ids",
+        "effective_selected_option_ids",
+        "is_correct",
+        "weight_applied",
+        "per_discipline_weights",
+        "applied_to_profile"
+      ],
+      "title": "FeedbackItemResult",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/feedback_record.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "article_id": {
+      "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Article Id",
+      "type": "string"
+    },
+    "feedback_id": {
+      "pattern": "^fb_[0-9a-f]{16}$",
+      "title": "Feedback Id",
+      "type": "string"
+    },
+    "profile_updated": {
+      "title": "Profile Updated",
+      "type": "boolean"
+    },
+    "received_at": {
+      "title": "Received At",
+      "type": "string"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/FeedbackItemResult"
+      },
+      "title": "Results",
+      "type": "array"
+    },
+    "source": {
+      "enum": [
+        "web_export",
+        "cli"
+      ],
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "feedback_id",
+    "article_id",
+    "received_at",
+    "source",
+    "results",
+    "profile_updated"
+  ],
+  "title": "FeedbackRecord",
+  "type": "object"
+}

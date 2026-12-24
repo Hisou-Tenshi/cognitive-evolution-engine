@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -11,7 +12,15 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationError,
+    model_validator,
+)
 
 from cognitive_engine.core.errors import ConfigError, PrivacyViolationError
 from cognitive_engine.schemas.taxonomy import DisciplinesFile
@@ -70,6 +79,32 @@ class PricingSettings(SettingsModel):
     output_per_million: float | None = Field(default=None, ge=0)
 
 
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,127}$")
+
+
+class LLMStageOverride(SettingsModel):
+    """Per-stage model/provider routing override.
+
+    Never carries a raw API key: use ``api_key_env`` to name an environment variable.
+    """
+
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    api_key_env: str | None = None
+
+    @model_validator(mode="after")
+    def _check_api_key_env(self) -> LLMStageOverride:
+        if self.api_key_env is not None and not _ENV_VAR_NAME_RE.match(self.api_key_env):
+            raise ValueError("api_key_env must be an UPPERCASE environment variable name")
+        if self.base_url is not None:
+            parsed = urlparse(self.base_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                raise ValueError("stage override base_url must be a valid http(s) URL")
+        return self
+
+
 class LLMSettings(SettingsModel):
     provider: str = "openai_compatible"
     base_url: str = "https://api.openai.com/v1"
@@ -80,19 +115,64 @@ class LLMSettings(SettingsModel):
     max_retries: int = Field(default=2, ge=0, le=5)
     schema_parse_retries: int = Field(default=1, ge=0, le=3)
     supports_json_schema: bool = True
-    stage_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    stage_overrides: dict[str, LLMStageOverride] = Field(default_factory=dict)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
     api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
 
+    def _override(self, stage: str) -> LLMStageOverride | None:
+        return self.stage_overrides.get(stage)
+
     def stage_params(self, stage: str) -> tuple[str, float | None]:
+        override = self._override(stage)
         model = self.model
         temperature = self.temperature
-        override = self.stage_overrides.get(stage, {})
-        if override.get("model"):
-            model = str(override["model"])
-        if "temperature" in override:
-            temperature = override["temperature"]
+        if override is not None:
+            if override.model:
+                model = override.model
+            if "temperature" in override.model_fields_set:
+                temperature = override.temperature
         return model, temperature
+
+    def resolve_for_stage(
+        self, stage: str, environ: Mapping[str, str] | None = None
+    ) -> LLMSettings:
+        """Return a new LLMSettings with per-stage provider/base_url/model/key resolved."""
+        override = self._override(stage)
+        if override is None:
+            return self.model_copy(deep=True)
+
+        base_url = override.base_url or self.base_url
+        base_host = urlparse(self.base_url).hostname
+        target_host = urlparse(base_url).hostname
+        if target_host != base_host and not override.api_key_env:
+            raise ConfigError(
+                f"LLM stage override for '{stage}' changes base_url host; "
+                "set api_key_env explicitly to avoid sending the default key to another host"
+            )
+
+        api_key = self.api_key
+        if override.api_key_env:
+            env = os.environ if environ is None else environ
+            raw_key = (env.get(override.api_key_env) or "").strip()
+            if not raw_key:
+                raise ConfigError(
+                    f"LLM stage override for '{stage}' requires environment variable "
+                    f"{override.api_key_env} to be set (value never logged)"
+                )
+            api_key = SecretStr(raw_key)
+
+        return self.model_copy(
+            deep=True,
+            update={
+                "provider": override.provider or self.provider,
+                "base_url": base_url,
+                "model": override.model or self.model,
+                "temperature": override.temperature
+                if "temperature" in override.model_fields_set
+                else self.temperature,
+                "api_key": api_key,
+            },
+        )
 
 
 class EmbeddingSettings(SettingsModel):
@@ -184,6 +264,10 @@ class FeedbackSettings(SettingsModel):
     max_weight_per_article: float = Field(default=2.0, gt=0)
     confidence_half_saturation: float = Field(default=5.0, gt=0)
     recent_signal_window: int = Field(default=20, ge=5, le=500)
+    unreadable_ratio_threshold: float = Field(default=0.3, ge=0.0, le=1.0)
+    guessing_ratio_threshold: float = Field(default=0.4, ge=0.0, le=1.0)
+    signal_min_samples: int = Field(default=5, ge=1, le=500)
+    low_confidence_band_ceiling: float = Field(default=0.2, gt=0.0, lt=1.0)
 
     @model_validator(mode="after")
     def _check_feedback(self) -> FeedbackSettings:
@@ -263,6 +347,11 @@ class Settings(SettingsModel):
     research: ResearchSettings = Field(default_factory=ResearchSettings)
     site: SiteSettings = Field(default_factory=SiteSettings)
     git: GitSettings = Field(default_factory=GitSettings)
+    _environ: dict[str, str] = PrivateAttr(default_factory=dict)
+
+    def resolve_stage_llm(self, stage: str) -> LLMSettings:
+        """Resolve stage-specific LLM settings using the environment captured at load time."""
+        return self.llm.resolve_for_stage(stage, self._environ)
 
     @model_validator(mode="after")
     def _check_cross_section_rules(self) -> Settings:
@@ -354,6 +443,40 @@ def assert_private_state_outside_public(
     return private_resolved
 
 
+def parse_dotenv(text: str) -> dict[str, str]:
+    """Parse KEY=VALUE lines with stdlib only (supports quotes and optional 'export ')."""
+    result: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not _ENV_VAR_NAME_RE.match(key):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        else:
+            # Strip trailing unquoted inline comment introduced by whitespace + '#'.
+            hash_idx = value.find(" #")
+            if hash_idx != -1:
+                value = value[:hash_idx].rstrip()
+        result[key] = value
+    return result
+
+
+def load_dotenv_values(path: str | Path) -> dict[str, str]:
+    dotenv_file = Path(path)
+    if not dotenv_file.is_file():
+        return {}
+    return parse_dotenv(dotenv_file.read_text(encoding="utf-8"))
+
+
 def load_settings(
     *,
     config_dir: str | Path | None = None,
@@ -361,6 +484,8 @@ def load_settings(
     overrides: dict[str, Any] | None = None,
     require_private_state_dir: bool = False,
     allow_inside_public_with_git_exclusion: bool = False,
+    load_dotenv: bool = True,
+    dotenv_path: str | Path | None = None,
 ) -> Settings:
     config_path = Path(config_dir) if config_dir is not None else _default_repo_root() / "config"
     settings_file = config_path / "settings.yaml"
@@ -382,7 +507,18 @@ def load_settings(
             )
 
     env_module = _load_env_module(config_path)
-    env_map: Mapping[str, str] = os.environ if environ is None else environ
+    if environ is not None:
+        # Explicit mapping always wins and never mixes in process env or .env (test isolation).
+        env_map: Mapping[str, str] = environ
+    else:
+        dotenv_values: dict[str, str] = {}
+        if load_dotenv:
+            dotenv_file = (
+                Path(dotenv_path) if dotenv_path is not None else config_path.parent / ".env"
+            )
+            dotenv_values = load_dotenv_values(dotenv_file)
+        # Process environment variables take precedence over .env entries.
+        env_map = {**dotenv_values, **os.environ}
 
     for env_name, (dotted_path, caster_name) in env_module.ENV_OVERRIDES.items():
         raw_value = env_map.get(env_name)
@@ -422,6 +558,7 @@ def load_settings(
             f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()[:10]
         )
         raise ConfigError(f"settings.yaml validation failed: {messages}") from exc
+    settings._environ = {str(k): str(v) for k, v in env_map.items()}
 
     if settings.private_state.dir:
         assert_private_state_outside_public(

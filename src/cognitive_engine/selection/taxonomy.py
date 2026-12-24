@@ -1,0 +1,114 @@
+"""Controlled Discipline/Subdiscipline validation and fractional weight normalization."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from cognitive_engine.schemas.article import Article, ArticleSummary
+from cognitive_engine.schemas.common import ExplorationMode
+from cognitive_engine.schemas.taxonomy import DisciplinesFile
+
+
+class Taxonomy:
+    """Immutable lookup wrapper around the validated controlled disciplines file."""
+
+    def __init__(self, file: DisciplinesFile) -> None:
+        self.file = file
+        self._discipline_ids: tuple[str, ...] = tuple(file.discipline_ids())
+        self._discipline_set = frozenset(self._discipline_ids)
+        self._sub_parent: dict[str, str] = {
+            sub.subdiscipline_id: disc.discipline_id
+            for disc in file.disciplines
+            for sub in disc.subdisciplines
+        }
+        self._target_shares = dict(file.effective_target_shares())
+
+    def discipline_ids(self) -> list[str]:
+        return list(self._discipline_ids)
+
+    def has_discipline(self, discipline_id: str) -> bool:
+        return discipline_id in self._discipline_set
+
+    def has_subdiscipline(self, subdiscipline_id: str) -> bool:
+        return subdiscipline_id in self._sub_parent
+
+    def parent_of(self, subdiscipline_id: str) -> str:
+        if subdiscipline_id not in self._sub_parent:
+            raise ValueError(f"Unknown subdiscipline_id: {subdiscipline_id}")
+        return self._sub_parent[subdiscipline_id]
+
+    def target_shares(self) -> dict[str, float]:
+        return dict(self._target_shares)
+
+    def validate_tags(
+        self,
+        discipline_ids: list[str] | tuple[str, ...],
+        subdiscipline_ids: list[str] | tuple[str, ...] = (),
+        exploration_mode: ExplorationMode | str | None = None,
+    ) -> None:
+        if not (1 <= len(discipline_ids) <= 4):
+            raise ValueError("discipline_ids length must be between 1 and 4")
+        if len(set(discipline_ids)) != len(discipline_ids):
+            raise ValueError("discipline_ids must be unique")
+        unknown = [d for d in discipline_ids if d not in self._discipline_set]
+        if unknown:
+            raise ValueError(f"Unknown controlled discipline_ids: {unknown}")
+
+        if len(subdiscipline_ids) != len(set(subdiscipline_ids)):
+            raise ValueError("subdiscipline_ids must be unique")
+        if len(subdiscipline_ids) > 8:
+            raise ValueError("subdiscipline_ids cannot exceed 8")
+        for sub_id in subdiscipline_ids:
+            if sub_id not in self._sub_parent:
+                raise ValueError(f"Unknown controlled subdiscipline_id: {sub_id}")
+            if self._sub_parent[sub_id] not in discipline_ids:
+                raise ValueError(
+                    f"Subdiscipline '{sub_id}' parent '{self._sub_parent[sub_id]}' "
+                    f"not in article discipline_ids {list(discipline_ids)}"
+                )
+
+        if exploration_mode is not None:
+            mode = ExplorationMode(exploration_mode)
+            if mode == ExplorationMode.INTERDISCIPLINARY and len(discipline_ids) < 2:
+                raise ValueError("interdisciplinary mode requires at least 2 discipline_ids")
+
+    def normalize_discipline_weights(
+        self,
+        discipline_ids: list[str] | tuple[str, ...],
+        weights: Mapping[str, float] | None = None,
+    ) -> dict[str, float]:
+        self.validate_tags(discipline_ids)
+        keys = list(discipline_ids)
+        if weights is None:
+            # Equal fractional shares with exact residual on last key so sum == 1.0.
+            k = len(keys)
+            result: dict[str, float] = {}
+            acc = 0.0
+            for d in keys[:-1]:
+                w = round(1.0 / k, 12)
+                result[d] = w
+                acc += w
+            result[keys[-1]] = round(1.0 - acc, 12)
+            return result
+
+        if set(weights) != set(keys):
+            raise ValueError("weights keys must equal discipline_ids")
+        values = {d: float(weights[d]) for d in keys}
+        if any(v <= 0.0 for v in values.values()):
+            raise ValueError("discipline weights must be strictly positive")
+        total = sum(values.values())
+        if total <= 0.0:
+            raise ValueError("discipline weights sum must be positive")
+        norm = {d: v / total for d, v in values.items()}
+        residual = 1.0 - sum(list(norm.values())[:-1])
+        norm[keys[-1]] = residual
+        return norm
+
+    def validate_article_tags(self, article: Article | ArticleSummary) -> None:
+        self.validate_tags(
+            article.discipline_ids,
+            article.subdiscipline_ids,
+            article.exploration_mode,
+        )
+        if set(article.discipline_weights) != set(article.discipline_ids):
+            raise ValueError("article discipline_weights keys must match discipline_ids")

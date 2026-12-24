@@ -1,0 +1,269 @@
+{
+  "$defs": {
+    "ConceptMapping": {
+      "additionalProperties": false,
+      "properties": {
+        "existing_concept_id": {
+          "pattern": "^cpt_[0-9a-f]{12}$",
+          "title": "Existing Concept Id",
+          "type": "string"
+        },
+        "mentioned_name": {
+          "minLength": 1,
+          "title": "Mentioned Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mentioned_name",
+        "existing_concept_id"
+      ],
+      "title": "ConceptMapping",
+      "type": "object"
+    },
+    "DeepenedConcept": {
+      "additionalProperties": false,
+      "properties": {
+        "concept_id": {
+          "pattern": "^cpt_[0-9a-f]{12}$",
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 1000,
+          "minLength": 5,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "concept_id",
+        "note"
+      ],
+      "title": "DeepenedConcept",
+      "type": "object"
+    },
+    "KeywordMergeProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "alias_keyword": {
+          "minLength": 1,
+          "title": "Alias Keyword",
+          "type": "string"
+        },
+        "canonical_keyword": {
+          "minLength": 1,
+          "title": "Canonical Keyword",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alias_keyword",
+        "canonical_keyword"
+      ],
+      "title": "KeywordMergeProposal",
+      "type": "object"
+    },
+    "NewConceptProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "description": {
+          "maxLength": 500,
+          "minLength": 30,
+          "title": "Description",
+          "type": "string"
+        },
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "suggested_prerequisite_names": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Suggested Prerequisite Names",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "discipline_ids"
+      ],
+      "title": "NewConceptProposal",
+      "type": "object"
+    },
+    "ProposalRelationType": {
+      "enum": [
+        "prerequisite_of",
+        "part_of",
+        "related_to",
+        "contrasts_with",
+        "applies_to"
+      ],
+      "title": "ProposalRelationType",
+      "type": "string"
+    },
+    "RelationProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "object_concept_name": {
+          "minLength": 1,
+          "title": "Object Concept Name",
+          "type": "string"
+        },
+        "rationale": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "relation_type": {
+          "$ref": "#/$defs/ProposalRelationType"
+        },
+        "subject_concept_name": {
+          "minLength": 1,
+          "title": "Subject Concept Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject_concept_name",
+        "relation_type",
+        "object_concept_name"
+      ],
+      "title": "RelationProposal",
+      "type": "object"
+    },
+    "TheoryProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 800,
+          "minLength": 5,
+          "title": "Description",
+          "type": "string"
+        },
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "related_concept_names": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Related Concept Names",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "discipline_ids"
+      ],
+      "title": "TheoryProposal",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/knowledge_delta.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "concept_mappings": {
+      "items": {
+        "$ref": "#/$defs/ConceptMapping"
+      },
+      "title": "Concept Mappings",
+      "type": "array"
+    },
+    "covered_theories": {
+      "items": {
+        "$ref": "#/$defs/TheoryProposal"
+      },
+      "maxItems": 6,
+      "title": "Covered Theories",
+      "type": "array"
+    },
+    "covered_topic_statement": {
+      "maxLength": 200,
+      "minLength": 30,
+      "title": "Covered Topic Statement",
+      "type": "string"
+    },
+    "deepened_concepts": {
+      "items": {
+        "$ref": "#/$defs/DeepenedConcept"
+      },
+      "title": "Deepened Concepts",
+      "type": "array"
+    },
+    "future_exploration_leads": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 2,
+      "title": "Future Exploration Leads",
+      "type": "array"
+    },
+    "keyword_merges": {
+      "items": {
+        "$ref": "#/$defs/KeywordMergeProposal"
+      },
+      "maxItems": 30,
+      "title": "Keyword Merges",
+      "type": "array"
+    },
+    "new_concepts": {
+      "items": {
+        "$ref": "#/$defs/NewConceptProposal"
+      },
+      "maxItems": 10,
+      "title": "New Concepts",
+      "type": "array"
+    },
+    "new_relations": {
+      "items": {
+        "$ref": "#/$defs/RelationProposal"
+      },
+      "maxItems": 20,
+      "title": "New Relations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "covered_topic_statement",
+    "future_exploration_leads"
+  ],
+  "title": "KnowledgeDelta",
+  "type": "object"
+}

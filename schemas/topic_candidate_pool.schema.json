@@ -1,0 +1,279 @@
+{
+  "$defs": {
+    "CandidateStatus": {
+      "enum": [
+        "proposed",
+        "eligible",
+        "excluded",
+        "selected",
+        "expired"
+      ],
+      "title": "CandidateStatus",
+      "type": "string"
+    },
+    "DedupCategory": {
+      "enum": [
+        "fully_covered",
+        "deepen",
+        "new_case",
+        "related_new",
+        "brand_new"
+      ],
+      "title": "DedupCategory",
+      "type": "string"
+    },
+    "DedupVerdict": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "default": "",
+          "title": "Angle",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/DedupCategory"
+        },
+        "overlapping_article_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Overlapping Article Ids",
+          "type": "array"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/VerdictStatus"
+        }
+      },
+      "required": [
+        "category",
+        "status"
+      ],
+      "title": "DedupVerdict",
+      "type": "object"
+    },
+    "ExplorationMode": {
+      "enum": [
+        "deepening",
+        "adjacent",
+        "interdisciplinary",
+        "frontier"
+      ],
+      "title": "ExplorationMode",
+      "type": "string"
+    },
+    "LLMCandidateScores": {
+      "additionalProperties": false,
+      "properties": {
+        "interdisciplinary_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Interdisciplinary Value",
+          "type": "number"
+        },
+        "knowledge_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Knowledge Value",
+          "type": "number"
+        },
+        "novelty_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Novelty Value",
+          "type": "number"
+        },
+        "reasons": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Reasons",
+          "type": "string"
+        }
+      },
+      "required": [
+        "knowledge_value",
+        "interdisciplinary_value",
+        "novelty_value"
+      ],
+      "title": "LLMCandidateScores",
+      "type": "object"
+    },
+    "TopicCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "pattern": "^cand_[0-9a-f]{12}$",
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "dedup_verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DedupVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "exploration_mode": {
+          "$ref": "#/$defs/ExplorationMode"
+        },
+        "exploration_score": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exploration Score"
+        },
+        "keywords": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 3,
+          "title": "Keywords",
+          "type": "array"
+        },
+        "llm_scores": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LLMCandidateScores"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "primary_discipline_id": {
+          "title": "Primary Discipline Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{6}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scoring_features": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scoring Features"
+        },
+        "slug_hint": {
+          "pattern": "^[a-z0-9-]*$",
+          "title": "Slug Hint",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CandidateStatus",
+          "default": "proposed"
+        },
+        "subdiscipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Subdiscipline Ids",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        },
+        "topic_description": {
+          "maxLength": 600,
+          "minLength": 30,
+          "title": "Topic Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "run_id",
+        "created_at",
+        "title",
+        "topic_description",
+        "discipline_ids",
+        "primary_discipline_id",
+        "keywords",
+        "slug_hint",
+        "exploration_mode"
+      ],
+      "title": "TopicCandidate",
+      "type": "object"
+    },
+    "VerdictStatus": {
+      "enum": [
+        "eligible",
+        "excluded"
+      ],
+      "title": "VerdictStatus",
+      "type": "string"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/topic_candidate_pool.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/TopicCandidate"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at"
+  ],
+  "title": "TopicCandidatePool",
+  "type": "object"
+}

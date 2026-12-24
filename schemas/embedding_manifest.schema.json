@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "NamespaceStat": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "entity_type": {
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "faiss_file": {
+          "pattern": "^[a-z_]+\\.faiss$",
+          "title": "Faiss File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "entity_type",
+        "faiss_file"
+      ],
+      "title": "NamespaceStat",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/embedding_manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "const": "faiss_sqlite",
+      "default": "faiss_sqlite",
+      "title": "Backend",
+      "type": "string"
+    },
+    "dim": {
+      "maximum": 8192,
+      "minimum": 1,
+      "title": "Dim",
+      "type": "integer"
+    },
+    "distance": {
+      "const": "cosine",
+      "default": "cosine",
+      "title": "Distance",
+      "type": "string"
+    },
+    "format_version": {
+      "const": 2,
+      "default": 2,
+      "title": "Format Version",
+      "type": "integer"
+    },
+    "model": {
+      "minLength": 1,
+      "title": "Model",
+      "type": "string"
+    },
+    "namespaces": {
+      "additionalProperties": {
+        "$ref": "#/$defs/NamespaceStat"
+      },
+      "title": "Namespaces",
+      "type": "object"
+    },
+    "normalize": {
+      "const": true,
+      "default": true,
+      "title": "Normalize",
+      "type": "boolean"
+    },
+    "provider": {
+      "minLength": 1,
+      "title": "Provider",
+      "type": "string"
+    },
+    "revision": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "provider",
+    "model",
+    "dim",
+    "updated_at",
+    "namespaces"
+  ],
+  "title": "EmbeddingManifest",
+  "type": "object"
+}

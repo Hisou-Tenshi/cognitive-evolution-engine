@@ -1,0 +1,113 @@
+"""Private-state feedback persistence with atomic writes, FileLock and idempotency.
+
+NEVER writes into the public repository: ``private_state_dir`` is verified to resolve
+outside ``public_repo_root`` on initialization (including symlink traversal).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Literal
+
+from cognitive_engine.core.config import FeedbackSettings, assert_private_state_outside_public
+from cognitive_engine.core.errors import SchemaValidationError
+from cognitive_engine.feedback.grading import validate_submission_against_article
+from cognitive_engine.feedback.update import (
+    apply_feedback_to_profile_store,
+    compute_feedback_id,
+    make_empty_domain_profile_store,
+)
+from cognitive_engine.schemas.article import Article
+from cognitive_engine.schemas.feedback import (
+    DomainProfileStore,
+    FeedbackRecord,
+    FeedbackSubmission,
+)
+from cognitive_engine.utils.jsonio import atomic_write_json, read_json
+from cognitive_engine.utils.locking import FileLock
+from cognitive_engine.utils.time import utc_now_iso
+
+_FB_ID_RE = re.compile(r"^fb_[0-9a-f]{16}$")
+
+
+class FeedbackStore:
+    """Stores ``feedback/domain_profiles.json`` and ``feedback/records/<fb_id>.json``."""
+
+    def __init__(
+        self,
+        private_state_dir: str | Path,
+        public_repo_root: str | Path,
+        *,
+        allow_inside_public_with_git_exclusion: bool = False,
+    ) -> None:
+        resolved = assert_private_state_outside_public(
+            private_state_dir,
+            public_repo_root,
+            allow_inside_public_with_git_exclusion=(allow_inside_public_with_git_exclusion),
+        )
+        self.base_dir = resolved
+        self.feedback_dir = resolved / "feedback"
+        self.profiles_path = self.feedback_dir / "domain_profiles.json"
+        self.records_dir = self.feedback_dir / "records"
+        self.lock_path = self.feedback_dir / ".feedback.lock"
+
+    def load_profiles(self, settings: FeedbackSettings) -> DomainProfileStore:
+        if not self.profiles_path.is_file():
+            return make_empty_domain_profile_store(settings)
+        try:
+            return DomainProfileStore.model_validate(read_json(self.profiles_path))
+        except Exception as exc:
+            raise SchemaValidationError(f"Invalid domain_profiles.json: {exc}") from exc
+
+    def load_record(self, feedback_id: str) -> FeedbackRecord | None:
+        if not _FB_ID_RE.match(feedback_id):
+            raise ValueError(f"Invalid feedback_id format: {feedback_id}")
+        path = self.records_dir / f"{feedback_id}.json"
+        if not path.is_file():
+            return None
+        return FeedbackRecord.model_validate(read_json(path))
+
+    def list_record_ids(self) -> list[str]:
+        if not self.records_dir.is_dir():
+            return []
+        return sorted(p.stem for p in self.records_dir.glob("*.json") if _FB_ID_RE.match(p.stem))
+
+    def submit(
+        self,
+        submission: FeedbackSubmission,
+        article: Article,
+        settings: FeedbackSettings,
+        *,
+        source: Literal["web_export", "cli"] = "web_export",
+        partial_credit: bool = False,
+        now_iso: str | None = None,
+    ) -> tuple[FeedbackRecord, bool]:
+        """Persist feedback and update DomainProfile atomically.
+
+        Returns ``(record, applied_new)``. When an identical ``feedback_id`` was already
+        recorded, returns ``(existing_record, False)`` and leaves ``domain_profiles.json``
+        byte-for-byte unchanged (content-hash idempotency, no timestamp in hash).
+        """
+        # Validate before touching filesystem (invalid submissions create zero files).
+        validate_submission_against_article(submission, article)
+        fb_id = compute_feedback_id(article.article_id, submission.responses)
+
+        with FileLock(self.lock_path):
+            existing = self.load_record(fb_id)
+            if existing is not None:
+                return existing, False
+
+            store = self.load_profiles(settings)
+            next_store, record = apply_feedback_to_profile_store(
+                store,
+                article,
+                submission,
+                settings,
+                source=source,
+                partial_credit=partial_credit,
+                now_iso=now_iso or utc_now_iso(),
+            )
+            atomic_write_json(self.profiles_path, next_store, private=True)
+            atomic_write_json(self.records_dir / f"{fb_id}.json", record, private=True)
+            return record, True

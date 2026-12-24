@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from cognitive_engine.schemas.base import StrictModel
 from cognitive_engine.schemas.common import RunStatus, StageStatus
-
-
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
 class GitSyncStatus(StrictModel):

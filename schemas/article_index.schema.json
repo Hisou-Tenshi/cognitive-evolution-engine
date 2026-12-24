@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "ArticleSummary": {
+      "additionalProperties": false,
+      "description": "Lightweight public index entry (no body/sources), used for coverage & reconciliation.",
+      "properties": {
+        "article_id": {
+          "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "title": "Article Id",
+          "type": "string"
+        },
+        "concept_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Concept Ids",
+          "type": "array"
+        },
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "discipline_weights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Discipline Weights",
+          "type": "object"
+        },
+        "exploration_mode": {
+          "$ref": "#/$defs/ExplorationMode"
+        },
+        "keywords": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 3,
+          "title": "Keywords",
+          "type": "array"
+        },
+        "publish_date": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "title": "Publish Date",
+          "type": "string"
+        },
+        "published_at": {
+          "title": "Published At",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{6}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "slug": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "title": "Slug",
+          "type": "string"
+        },
+        "subdiscipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Subdiscipline Ids",
+          "type": "array"
+        },
+        "summary": {
+          "maxLength": 400,
+          "minLength": 80,
+          "title": "Summary",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "topic_id": {
+          "pattern": "^cand_[0-9a-f]{12}$",
+          "title": "Topic Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "article_id",
+        "title",
+        "slug",
+        "summary",
+        "published_at",
+        "publish_date",
+        "discipline_ids",
+        "discipline_weights",
+        "keywords",
+        "topic_id",
+        "exploration_mode",
+        "run_id"
+      ],
+      "title": "ArticleSummary",
+      "type": "object"
+    },
+    "ExplorationMode": {
+      "enum": [
+        "deepening",
+        "adjacent",
+        "interdisciplinary",
+        "frontier"
+      ],
+      "title": "ExplorationMode",
+      "type": "string"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/article_index.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "articles": {
+      "items": {
+        "$ref": "#/$defs/ArticleSummary"
+      },
+      "title": "Articles",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at"
+  ],
+  "title": "ArticleIndex",
+  "type": "object"
+}

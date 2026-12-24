@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "BridgePrereq": {
+      "additionalProperties": false,
+      "properties": {
+        "bridge_hint": {
+          "maxLength": 300,
+          "minLength": 2,
+          "title": "Bridge Hint",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "why_needed": {
+          "minLength": 2,
+          "title": "Why Needed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "why_needed",
+        "bridge_hint"
+      ],
+      "title": "BridgePrereq",
+      "type": "object"
+    },
+    "TeachingDimensions": {
+      "additionalProperties": false,
+      "description": "Six integer dimensions in [1, 5]; 1 on prereq_explanation_depth = explain most fully.",
+      "properties": {
+        "case_complexity": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Case Complexity",
+          "type": "integer"
+        },
+        "concept_intro_rate": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Concept Intro Rate",
+          "type": "integer"
+        },
+        "derivation_depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Derivation Depth",
+          "type": "integer"
+        },
+        "formalism_level": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Formalism Level",
+          "type": "integer"
+        },
+        "interdisciplinary_extension_depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Interdisciplinary Extension Depth",
+          "type": "integer"
+        },
+        "prereq_explanation_depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Prereq Explanation Depth",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "concept_intro_rate",
+        "prereq_explanation_depth",
+        "derivation_depth",
+        "formalism_level",
+        "case_complexity",
+        "interdisciplinary_extension_depth"
+      ],
+      "title": "TeachingDimensions",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/zpd_report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "LLM ZPD assessment proposal (Phase 4); code wraps it into a TeachingSpec.",
+  "properties": {
+    "in_zpd": {
+      "title": "In Zpd",
+      "type": "boolean"
+    },
+    "intuition_anchors": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Intuition Anchors",
+      "type": "array"
+    },
+    "new_concept_budget": {
+      "maximum": 10,
+      "minimum": 1,
+      "title": "New Concept Budget",
+      "type": "integer"
+    },
+    "prerequisites_mastered": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Prerequisites Mastered",
+      "type": "array"
+    },
+    "prerequisites_to_bridge": {
+      "items": {
+        "$ref": "#/$defs/BridgePrereq"
+      },
+      "maxItems": 12,
+      "title": "Prerequisites To Bridge",
+      "type": "array"
+    },
+    "rationale": {
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "scaffold_suggestions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Scaffold Suggestions",
+      "type": "array"
+    },
+    "teaching_dimensions": {
+      "$ref": "#/$defs/TeachingDimensions"
+    }
+  },
+  "required": [
+    "in_zpd",
+    "rationale",
+    "new_concept_budget",
+    "teaching_dimensions"
+  ],
+  "title": "ZPDReport",
+  "type": "object"
+}

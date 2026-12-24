@@ -1,0 +1,195 @@
+{
+  "$defs": {
+    "Concept": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "article_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Article Ids",
+          "type": "array"
+        },
+        "canonical_name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Canonical Name",
+          "type": "string"
+        },
+        "concept_id": {
+          "pattern": "^cpt_[0-9a-f]{12}$",
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "deepening_notes": {
+          "items": {
+            "$ref": "#/$defs/DeepeningNote"
+          },
+          "title": "Deepening Notes",
+          "type": "array"
+        },
+        "description": {
+          "maxLength": 500,
+          "minLength": 30,
+          "title": "Description",
+          "type": "string"
+        },
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "first_seen_at": {
+          "title": "First Seen At",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "relations": {
+          "items": {
+            "$ref": "#/$defs/ConceptRelation"
+          },
+          "title": "Relations",
+          "type": "array"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "concept_id",
+        "name",
+        "canonical_name",
+        "description",
+        "discipline_ids",
+        "first_seen_at",
+        "updated_at"
+      ],
+      "title": "Concept",
+      "type": "object"
+    },
+    "ConceptRelation": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Note",
+          "type": "string"
+        },
+        "relation_type": {
+          "$ref": "#/$defs/RelationType"
+        },
+        "source_article_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Article Id"
+        },
+        "target_concept_id": {
+          "pattern": "^cpt_[0-9a-f]{12}$",
+          "title": "Target Concept Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_concept_id",
+        "relation_type",
+        "created_at"
+      ],
+      "title": "ConceptRelation",
+      "type": "object"
+    },
+    "DeepeningNote": {
+      "additionalProperties": false,
+      "properties": {
+        "added_at": {
+          "title": "Added At",
+          "type": "string"
+        },
+        "article_id": {
+          "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "title": "Article Id",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "article_id",
+        "note",
+        "added_at"
+      ],
+      "title": "DeepeningNote",
+      "type": "object"
+    },
+    "RelationType": {
+      "enum": [
+        "requires_prerequisite",
+        "part_of",
+        "related_to",
+        "contrasts_with",
+        "applies_to"
+      ],
+      "title": "RelationType",
+      "type": "string"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/concept_registry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "concepts": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Concept"
+      },
+      "title": "Concepts",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at"
+  ],
+  "title": "ConceptRegistry",
+  "type": "object"
+}

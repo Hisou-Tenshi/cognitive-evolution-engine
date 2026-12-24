@@ -203,6 +203,20 @@
           "title": "Confidence Half Saturation",
           "type": "number"
         },
+        "guessing_ratio_threshold": {
+          "default": 0.4,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Guessing Ratio Threshold",
+          "type": "number"
+        },
+        "low_confidence_band_ceiling": {
+          "default": 0.2,
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Low Confidence Band Ceiling",
+          "type": "number"
+        },
         "max_weight_per_article": {
           "default": 2.0,
           "exclusiveMinimum": 0,
@@ -234,11 +248,25 @@
           "title": "Recent Signal Window",
           "type": "integer"
         },
+        "signal_min_samples": {
+          "default": 5,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Signal Min Samples",
+          "type": "integer"
+        },
         "unknown_unsolvable_weight_factor": {
           "default": 0.5,
           "exclusiveMinimum": 0,
           "maximum": 1.0,
           "title": "Unknown Unsolvable Weight Factor",
+          "type": "number"
+        },
+        "unreadable_ratio_threshold": {
+          "default": 0.3,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Unreadable Ratio Threshold",
           "type": "number"
         }
       },
@@ -320,8 +348,7 @@
         },
         "stage_overrides": {
           "additionalProperties": {
-            "additionalProperties": true,
-            "type": "object"
+            "$ref": "#/$defs/LLMStageOverride"
           },
           "title": "Stage Overrides",
           "type": "object"
@@ -353,6 +380,76 @@
         }
       },
       "title": "LLMSettings",
+      "type": "object"
+    },
+    "LLMStageOverride": {
+      "additionalProperties": false,
+      "description": "Per-stage model/provider routing override.\n\nNever carries a raw API key: use ``api_key_env`` to name an environment variable.",
+      "properties": {
+        "api_key_env": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Env"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Url"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature"
+        }
+      },
+      "title": "LLMStageOverride",
       "type": "object"
     },
     "PlannerSettings": {

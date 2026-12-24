@@ -22,6 +22,10 @@ htmlcov/
 .staging/
 .backup/
 .publish.lock
+data/**/*.lock
+data/**/*.sqlite-wal
+data/**/*.sqlite-shm
+*.faiss.tmp
 
 # Private state directories (MUST live outside this public repo in normal use)
 .private-state/

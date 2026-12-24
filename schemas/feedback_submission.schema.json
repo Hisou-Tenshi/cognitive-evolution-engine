@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "ConfidenceState": {
+      "enum": [
+        "sure",
+        "guessing",
+        "unknown_unreadable",
+        "unknown_unsolvable"
+      ],
+      "title": "ConfidenceState",
+      "type": "string"
+    },
+    "FeedbackResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence_state": {
+          "$ref": "#/$defs/ConfidenceState"
+        },
+        "question_id": {
+          "pattern": "^q[1-8]$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "selected_option_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Selected Option Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "question_id",
+        "confidence_state"
+      ],
+      "title": "FeedbackResponse",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/feedback_submission.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Web export / CLI input. extra='forbid' rejects any injected is_correct or score.",
+  "properties": {
+    "article_id": {
+      "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Article Id",
+      "type": "string"
+    },
+    "exported_at": {
+      "title": "Exported At",
+      "type": "string"
+    },
+    "format_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Format Version",
+      "type": "integer"
+    },
+    "responses": {
+      "items": {
+        "$ref": "#/$defs/FeedbackResponse"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Responses",
+      "type": "array"
+    }
+  },
+  "required": [
+    "article_id",
+    "exported_at",
+    "responses"
+  ],
+  "title": "FeedbackSubmission",
+  "type": "object"
+}
