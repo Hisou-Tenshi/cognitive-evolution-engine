@@ -945,10 +945,10 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 | （Researcher 纯代码步骤） | 无 LLM | `collect_materials` | —（0 LLM） | 0 | 检索+核验+预算切片；不足时不产出 LLM 材料包 |
 | `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 3 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正 |
 | `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` | `writer` | 3 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
-| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 3 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason` |
+| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 4 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；第 4 次调用仅用于格式/契约修复，不增加审核轮次 |
 | `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 2 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
 
-默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 **29** < `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。`explorer_hints` 与 `research_synthesize` 各留 3 次上限，为真实模型的 Provider 内部 Schema 修复与 Agent 外层契约重试留出余量。
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 **30** = `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。`explorer_hints`、`research_synthesize` 各留 3 次上限，`reviewer` 留 4 次上限，为真实模型的 Provider 内部 Schema 修复与 Agent 外层契约重试留出余量。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
 
 ### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
 

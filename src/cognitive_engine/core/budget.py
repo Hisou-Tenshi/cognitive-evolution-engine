@@ -36,7 +36,7 @@ def default_per_stage_limits() -> dict[str, int]:
 
     Call keys match the ``stage`` argument passed to ``complete_structured`` so BudgetGuard
     pre-checks and usage records are never double-counted by the Agent wrapper.
-    Worst-case sum of ceilings is 29 (< default max_total_llm_calls=30); typical passing run
+    Worst-case sum of ceilings is 30 (== default max_total_llm_calls=30); typical passing run
     uses ~13 LLM calls (format repair retries included via pre-checks).
     """
     return {
@@ -49,7 +49,10 @@ def default_per_stage_limits() -> dict[str, int]:
         "research_plan": 2,  # initial + <=1 on replan
         "research_synthesize": 3,  # initial + <=1 contract repair + <=1 replan
         "writer": 3,  # initial draft + <=2 revisions
-        "reviewer": 3,  # <=3 reviews for <=3 drafts
+        # <=3 reviews for <=3 drafts + one schema/contract repair. The reviewer is the
+        # final quality gate: a malformed third report must not discard a completed article
+        # after two expensive revision rounds. The global call/token/cost caps still apply.
+        "reviewer": 4,
         "knowledge_updater": 2,
     }
 

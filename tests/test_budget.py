@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from cognitive_engine.core.budget import BudgetGuard, BudgetLimits
+from cognitive_engine.core.budget import BudgetGuard, BudgetLimits, default_per_stage_limits
 from cognitive_engine.core.config import PricingSettings
 from cognitive_engine.core.errors import BudgetExceededError
 from cognitive_engine.schemas.runtime import BudgetLedger
@@ -18,6 +18,15 @@ def make_guard(**kwargs) -> BudgetGuard:
         max_pages_fetched=kwargs.get("max_pages_fetched", 4),
     )
     return BudgetGuard(limits=limits, pricing=kwargs.get("pricing"))
+
+
+def test_default_stage_ceilings_leave_reviewer_repair_slot_within_total() -> None:
+    limits = default_per_stage_limits()
+    assert limits["writer"] == 3
+    # Three review rounds (initial + two revisions) plus one schema/contract repair.
+    assert limits["reviewer"] == 4
+    # Per-stage ceilings partition, never enlarge, the global default call budget.
+    assert sum(limits.values()) == 30
 
 
 def test_stage_and_total_call_ceilings() -> None:
