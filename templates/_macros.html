@@ -1,0 +1,79 @@
+{% macro article_card(article, site, taxonomy_names) -%}
+<article class="card" data-article-card data-search="{{ article.title }} {{ article.summary }} {{ article.keywords|join(' ') }}" data-disciplines="{{ article.discipline_ids|join(' ') }}">
+  <h3><a href="{{ article.url }}">{{ article.title }}</a></h3>
+  <div class="meta-row">
+    <time datetime="{{ article.publish_date }}">{{ article.publish_date }}</time>
+    <span class="badge">{{ article.mode_label }}</span>
+  </div>
+  <p>{{ article.summary }}</p>
+  <div class="meta-row">
+    {% for did in article.discipline_ids %}
+    <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
+    {% endfor %}
+  </div>
+</article>
+{%- endmacro %}
+
+{% macro discipline_coverage_bars(disciplines_meta, site) -%}
+<ul class="coverage-bars" aria-label="长期学科覆盖占比">
+  {% for d in disciplines_meta %}
+  <li class="coverage-row">
+    <a href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a>
+    <span class="coverage-track" aria-hidden="true"><span class="coverage-fill" style="width: {{ d.bar_width }}%"></span></span>
+    <span class="muted">{{ "%.1f"|format(d.long_share * 100) }}%（{{ "%.2f"|format(d.long_count) }} 篇）</span>
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro quiz_item(q, article_id) -%}
+<fieldset class="quiz-item" data-question-id="{{ q.question_id }}">
+  <legend>第 {{ q.number }} 题 · {{ q.type_label }} · {{ q.dimension_label }}</legend>
+  <p class="quiz-question">{{ q.question }}</p>
+  <div class="quiz-options">
+    {% for opt in q.options %}
+    <label class="quiz-option">
+      <input type="{{ 'checkbox' if q.is_multiple else 'radio' }}" name="answer-{{ q.question_id }}" value="{{ opt.option_id }}" data-role="option">
+      <span class="quiz-option-text"><strong>{{ opt.letter }}.</strong> {{ opt.text }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="confidence-group" role="radiogroup" aria-label="第 {{ q.number }} 题把握程度">
+    <span class="confidence-title">这道题的把握程度：</span>
+    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="sure" data-role="confidence" checked> 正常作答</label>
+    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="guessing" data-role="confidence"> 拿不准（大概推断）</label>
+    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unreadable" data-role="confidence"> 完全不会 · 看不懂题干</label>
+    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unsolvable" data-role="confidence"> 完全不会 · 看懂但不会做</label>
+  </div>
+  <details class="answer-analysis">
+    <summary>查看答案与逐项解析</summary>
+    <p class="correct-answer">正确答案：{{ q.correct_letters|join('、') }}</p>
+    <ul class="option-note-list">
+      {% for opt in q.options %}
+      <li>
+        <strong>{{ opt.letter }}. {{ opt.text }}</strong>{% if opt.is_correct %}（正确）{% endif %} — {{ opt.note }}
+        {% if opt.misconception %}<br><span class="misconception">常见误区：{{ opt.misconception }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <p><strong>整题解析：</strong>{{ q.explanation }}</p>
+  </details>
+</fieldset>
+{%- endmacro %}
+
+{% macro source_item(src, index) -%}
+<li id="source-{{ src.source_id }}">
+  <span>[{{ index }}] {{ src.title }}</span>
+  <span class="source-meta">
+    {% if src.authors %}{{ src.authors|join(', ') }} · {% endif %}
+    {% if src.published_year %}{{ src.published_year }} · {% endif %}
+    {% if src.container_title %}{{ src.container_title }} · {% endif %}
+    {{ src.kind_label }} · {{ src.access_label }}
+    {% if src.verified_doi %} · DOI 已核验{% elif src.url_reachable %} · 链接可访问{% endif %}
+  </span>
+  <span class="source-meta">
+    <a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">访问来源</a>
+    {% if src.doi_url %} · <a href="{{ src.doi_url }}" rel="noopener noreferrer" target="_blank">DOI: {{ src.doi }}</a>{% endif %}
+  </span>
+</li>
+{%- endmacro %}

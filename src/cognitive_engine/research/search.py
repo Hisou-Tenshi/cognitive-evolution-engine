@@ -7,8 +7,9 @@ response bodies) and handled by ``ResearchCollector`` (failover to alternate pro
 
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 import httpx
@@ -25,6 +26,7 @@ from cognitive_engine.schemas.common import (
 
 _OPENALEX_URL = "https://api.openalex.org/works"
 _CROSSREF_URL = "https://api.crossref.org/works"
+_TAVILY_URL = "https://api.tavily.com/search"
 _USER_AGENT = (
     "CognitiveEvolutionEngine/0.4 (https://github.com/Hisou-Tenshi/cognitive-evolution-engine)"
 )
@@ -319,3 +321,219 @@ class StaticSearchProvider:
             for it in items[: max(0, int(limit))]
         ]
         return out
+
+def _web_candidate(
+    item: dict, category: SourceCategory, provider_name: str
+) -> SearchResultCandidate | None:
+    """Parse a general web-search hit into SearchResultCandidate with SSRF URL validation."""
+    title = str(item.get("title") or "").strip()
+    url = str(item.get("url") or "").strip()
+    if len(title) < 4 or not url or not is_safe_public_url(url):
+        return None
+    raw_content = item.get("content") or item.get("snippet") or item.get("text") or ""
+    abstract = re.sub(r"\s+", " ", _html_text(str(raw_content))).strip()[:20000]
+    return SearchResultCandidate(
+        title=title[:500],
+        url=url,
+        doi=None,
+        authors=[],
+        published_year=None,
+        container_title=None,
+        source_kind=SourceKind.WEB_ARTICLE,
+        access_level=(
+            AccessLevel.ABSTRACT_AND_METADATA if abstract else AccessLevel.LANDING_PAGE
+        ),
+        source_category=category,
+        abstract=abstract,
+        search_provider=provider_name,
+    )
+
+
+class TavilySearchProvider:
+    """General web search via Tavily (reserved interface).
+
+    Only instantiated by ``build_search_providers`` when ``research.web_search_provider ==
+    "tavily"`` AND the ``TAVILY_API_KEY`` environment variable is non-empty, so the pipeline
+    keeps working with scholarly providers when Tavily is not yet configured. Covers domains
+    that OpenAlex/Crossref do not index (web articles, engineering/industry explainers, etc.).
+    """
+
+    def __init__(
+        self,
+        client: httpx.Client,
+        api_key: str,
+        *,
+        timeout: float = 15.0,
+        search_depth: str = "basic",
+    ) -> None:
+        if not api_key.strip():
+            raise ValueError("Tavily api_key must be non-empty")
+        self._client = client
+        self._api_key = api_key
+        self.timeout = timeout
+        self.search_depth = search_depth
+
+    def search(
+        self, query: str, limit: int, *, category: SourceCategory
+    ) -> list[SearchResultCandidate]:
+        payload: dict[str, object] = {
+            "query": query,
+            "max_results": max(1, min(int(limit), 20)),
+            "search_depth": self.search_depth,
+            "include_answer": False,
+            "include_raw_content": False,
+        }
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            resp = self._client.post(
+                _TAVILY_URL, json=payload, headers=headers, timeout=self.timeout
+            )
+        except httpx.HTTPError as exc:
+            raise RetryableError("Tavily search transport error") from exc
+        if resp.status_code != 200:
+            raise RetryableError(f"Tavily search HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise RetryableError("Tavily search non-JSON response") from exc
+        results = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(results, list):
+            return []
+        out: list[SearchResultCandidate] = []
+        for item in results:
+            if isinstance(item, dict):
+                parsed = _web_candidate(item, category, "tavily")
+                if parsed is not None:
+                    out.append(parsed)
+        return out
+
+
+class DeepSeekSearchProvider:
+    """Reserved FINAL general-search fallback: DeepSeek built-in paid search.
+
+    Disabled by default (``research.deepseek_search_enabled=false``). When configured with an
+    endpoint URL (plus model/API key env), it is appended LAST in the provider chain so it is
+    only consulted when scholarly providers (OpenAlex/Crossref) and optional Tavily failed or
+    returned too few hits.
+
+    HTTP contract (configurable endpoint): POST ``endpoint_url`` with ``Authorization: Bearer
+    <key>`` and JSON body ``{"query": str, "max_results": int, "model": str}``; response JSON
+    contains a ``results`` list (or ``data`` list) of objects with ``title``, ``url`` and
+    optional ``content``/``snippet``/``score``. Adjust only configuration if the paid search
+    endpoint contract differs when enabled.
+    """
+
+    def __init__(
+        self,
+        client: httpx.Client,
+        api_key: str,
+        endpoint_url: str,
+        *,
+        model: str = "",
+        timeout: float = 15.0,
+    ) -> None:
+        if not api_key.strip():
+            raise ValueError("DeepSeek search api_key must be non-empty")
+        if not endpoint_url.startswith(("http://", "https://")):
+            raise ValueError("DeepSeek search endpoint_url must be an http(s) URL")
+        self._client = client
+        self._api_key = api_key
+        self.endpoint_url = endpoint_url
+        self.model = model
+        self.timeout = timeout
+
+    def search(
+        self, query: str, limit: int, *, category: SourceCategory
+    ) -> list[SearchResultCandidate]:
+        payload: dict[str, object] = {
+            "query": query,
+            "max_results": max(1, min(int(limit), 20)),
+        }
+        if self.model:
+            payload["model"] = self.model
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": _USER_AGENT,
+        }
+        try:
+            resp = self._client.post(
+                self.endpoint_url, json=payload, headers=headers, timeout=self.timeout
+            )
+        except httpx.HTTPError as exc:
+            raise RetryableError("DeepSeek search transport error") from exc
+        if resp.status_code != 200:
+            raise RetryableError(f"DeepSeek search HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise RetryableError("DeepSeek search non-JSON response") from exc
+        if not isinstance(data, dict):
+            return []
+        results = data.get("results")
+        if results is None:
+            results = data.get("data")
+        if not isinstance(results, list):
+            return []
+        out: list[SearchResultCandidate] = []
+        for item in results:
+            if isinstance(item, dict):
+                parsed = _web_candidate(item, category, "deepseek_search")
+                if parsed is not None:
+                    out.append(parsed)
+        return out
+
+
+def build_search_providers(
+    settings: object,
+    client: httpx.Client,
+    environ: Mapping[str, str] | None = None,
+) -> list[SearchProvider]:
+    """Build the ordered search chain: scholarly -> Tavily (optional) -> DeepSeek search.
+
+    ``settings`` is a ``ResearchSettings`` instance (typed loosely to avoid a circular import).
+    Missing optional keys simply omit the optional providers so a run never fails just because
+    a supplementary provider is not configured yet.
+    """
+    env = os.environ if environ is None else environ
+    providers: list[SearchProvider] = [
+        OpenAlexSearchProvider(
+            client,
+            timeout=getattr(settings, "fetch_timeout_seconds", 15.0),
+            mailto=getattr(settings, "crossref_mailto", ""),
+        ),
+        CrossrefSearchProvider(
+            client,
+            timeout=getattr(settings, "fetch_timeout_seconds", 15.0),
+            mailto=getattr(settings, "crossref_mailto", ""),
+        ),
+    ]
+    if getattr(settings, "web_search_provider", "none") == "tavily":
+        tavily_key = (env.get("TAVILY_API_KEY") or "").strip()
+        if tavily_key:
+            providers.append(
+                TavilySearchProvider(
+                    client,
+                    tavily_key,
+                    timeout=getattr(settings, "fetch_timeout_seconds", 15.0),
+                    search_depth=getattr(settings, "tavily_search_depth", "basic"),
+                )
+            )
+    if getattr(settings, "deepseek_search_enabled", False):
+        endpoint = (getattr(settings, "deepseek_search_endpoint_url", "") or "").strip()
+        key_env = getattr(settings, "deepseek_search_api_key_env", "LLM_API_KEY")
+        ds_key = (env.get(key_env) or "").strip()
+        if endpoint and ds_key:
+            providers.append(
+                DeepSeekSearchProvider(
+                    client,
+                    ds_key,
+                    endpoint,
+                    model=getattr(settings, "deepseek_search_model", ""),
+                    timeout=getattr(settings, "fetch_timeout_seconds", 15.0),
+                )
+            )
+    return providers

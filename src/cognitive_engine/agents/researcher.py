@@ -134,6 +134,7 @@ class ResearcherAgent(AgentStage):
             self.budget,
             search_providers=self._search_providers,
             http_client=self._http_client,
+            environ=self.settings._environ,
         )
         try:
             return collector.collect(plan)

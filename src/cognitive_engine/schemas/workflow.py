@@ -6,9 +6,9 @@ Deterministic IDs, code verification, cross-field checks and budgets are applied
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from cognitive_engine.schemas.article import DraftQuestion
 from cognitive_engine.schemas.base import StrictModel
@@ -87,6 +87,39 @@ class SourcedPoint(StrictModel):
     source_ids: list[str] = Field(default_factory=list, max_length=5)
 
 
+
+
+def _coerce_str_items(value: Any) -> Any:
+    """Normalize LLM-provided list[str] items: objects/numbers become plain strings.
+
+    Real OpenAI-compatible models sometimes return structured objects where a schema declares
+    ``list[str]`` (e.g. ``{"analogy": "...", "boundary": "..."}``). Joining their scalar values
+    preserves the content without weakening required-field or source-id validation.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        out: list[str] = []
+        for item in value:
+            if isinstance(item, str):
+                if item.strip():
+                    out.append(item)
+            elif isinstance(item, dict):
+                parts = [
+                    str(v).strip()
+                    for v in item.values()
+                    if isinstance(v, (str, int, float)) and str(v).strip()
+                ]
+                if parts:
+                    out.append("；".join(parts))
+            elif isinstance(item, (int, float, bool)):
+                out.append(str(item))
+        return out
+    return value
+
+
 class ResearchDossier(StrictModel):
     """Researcher step 3 LLM evidence synthesis over code-verified sources only."""
 
@@ -102,6 +135,17 @@ class ResearchDossier(StrictModel):
     common_misconceptions: list[str] = Field(default_factory=list, max_length=6)
     foundational_source_ids: list[str] = Field(default_factory=list, max_length=12)
     evidence_source_ids: list[str] = Field(default_factory=list, max_length=12)
+
+    @field_validator(
+        "intuitive_analogies",
+        "controversies",
+        "boundary_conditions",
+        "common_misconceptions",
+        mode="before",
+    )
+    @classmethod
+    def _normalize_str_lists(cls, value: Any) -> Any:
+        return _coerce_str_items(value)
 
 
 class DraftArticle(StrictModel):

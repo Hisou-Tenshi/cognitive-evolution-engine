@@ -132,6 +132,12 @@ class LLMSettings(SettingsModel):
     max_retries: int = Field(default=2, ge=0, le=5)
     schema_parse_retries: int = Field(default=1, ge=0, le=3)
     supports_json_schema: bool = True
+    # When True, the base ``llm`` config (e.g. DeepSeek) is the final fallback for every
+    # stage: unset stage overrides already resolve to it, and stage overrides that are
+    # misconfigured (ConfigError) or fail at runtime (FatalError / retries exhausted /
+    # schema validation exhausted) automatically retry once against the base llm config.
+    # BudgetExceededError never falls back (hard cap always wins).
+    fallback_to_default: bool = True
     stage_overrides: dict[str, LLMStageOverride] = Field(default_factory=dict)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
     api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
@@ -218,6 +224,10 @@ class EmbeddingSettings(SettingsModel):
     base_url: str = "http://127.0.0.1:11434/v1"
     model: str = ""
     dim: int = Field(default=1024, gt=0, le=8192)
+    # When True, send ``dimensions: dim`` in /embeddings requests (e.g. Qwen text-embedding
+    # accepts explicit dimensions such as 1536/2048/2560; verified against the real API).
+    # Default False keeps compatibility with OpenAI-compatible servers that reject unknown fields.
+    send_dimensions: bool = False
     batch_size: int = Field(default=32, gt=0, le=256)
     timeout_seconds: float = Field(default=60.0, gt=0)
     max_retries: int = Field(default=2, ge=0, le=5)
@@ -331,6 +341,13 @@ class ReviewSettings(SettingsModel):
 
 class ResearchSettings(SettingsModel):
     web_search_provider: Literal["none", "tavily", "brave"] = "none"
+    tavily_search_depth: Literal["basic", "advanced"] = "basic"
+    # Reserved final general-search fallback: DeepSeek built-in paid search (disabled by default;
+    # enable after configuring the endpoint URL/model/API key env). Appended LAST in search chain.
+    deepseek_search_enabled: bool = False
+    deepseek_search_endpoint_url: str = ""
+    deepseek_search_model: str = ""
+    deepseek_search_api_key_env: str = "LLM_API_KEY"
     max_search_queries: int = Field(default=8, ge=1, le=50)
     max_run_search_queries: int = Field(default=24, ge=1, le=500)
     max_results_per_query: int = Field(default=8, ge=1, le=50)
@@ -339,6 +356,7 @@ class ResearchSettings(SettingsModel):
     max_kept_sources: int = Field(default=12, ge=1, le=50)
     min_verified_sources: int = Field(default=4, ge=1, le=50)
     min_foundational_sources: int = Field(default=1, ge=0, le=50)
+    min_evidence_sources: int = Field(default=1, ge=0, le=50)
     max_chars_per_source: int = Field(default=8000, ge=500)
     max_total_material_chars: int = Field(default=60000, ge=2000)
     fetch_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
@@ -349,12 +367,28 @@ class ResearchSettings(SettingsModel):
     def _check_research(self) -> ResearchSettings:
         if self.min_foundational_sources > self.min_verified_sources:
             raise ValueError("min_foundational_sources must be <= min_verified_sources")
+        if self.min_evidence_sources > self.min_verified_sources:
+            raise ValueError("min_evidence_sources must be <= min_verified_sources")
+        if self.min_foundational_sources + self.min_evidence_sources > self.min_verified_sources:
+            raise ValueError(
+                "min_foundational_sources + min_evidence_sources must be <= min_verified_sources"
+            )
         if self.min_verified_sources > self.max_kept_sources:
             raise ValueError("min_verified_sources must be <= max_kept_sources")
         if self.max_run_search_queries < self.max_search_queries:
             raise ValueError("max_run_search_queries must be >= max_search_queries")
         if self.max_run_pages_fetched < self.max_pages_to_fetch:
             raise ValueError("max_run_pages_fetched must be >= max_pages_to_fetch")
+        if self.deepseek_search_enabled and not self.deepseek_search_endpoint_url.strip():
+            raise ValueError(
+                "deepseek_search_enabled requires deepseek_search_endpoint_url to be set"
+            )
+        if self.deepseek_search_endpoint_url.strip():
+            parsed = urlparse(self.deepseek_search_endpoint_url.strip())
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                raise ValueError("deepseek_search_endpoint_url must be a valid http(s) URL")
+        if not _ENV_VAR_NAME_RE.match(self.deepseek_search_api_key_env):
+            raise ValueError("deepseek_search_api_key_env must be an UPPERCASE env var name")
         return self
 
 

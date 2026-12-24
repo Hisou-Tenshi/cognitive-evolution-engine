@@ -6,7 +6,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from cognitive_engine.cli import main
+from cognitive_engine.cli import _repo_root, main
 from cognitive_engine.schemas.export import export_json_schemas
 from cognitive_engine.schemas.runtime import RunState
 
@@ -100,3 +100,7 @@ def test_cli_privacy_boundary_and_error_paths(tmp_path: Path, public_repo_dir, c
     )
     err = capsys.readouterr().err
     assert "outside the public repository" in err
+
+
+def test_cli_repo_root_points_to_repository_root(repo_root: Path) -> None:
+    assert _repo_root().resolve() == repo_root.resolve()

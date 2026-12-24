@@ -21,3 +21,5 @@
 - `intuition_anchors`：直觉类比、生活现象或物理图景锚点。
 - `scaffold_suggestions`：具体教学脚手架建议。
 - `prerequisites_mastered`：判断读者大概率已经掌握、无需重复细讲的概念名称。
+
+> 通用输出纪律：只输出 `ZPDReport` Schema 定义的字段，严禁添加未定义字段。

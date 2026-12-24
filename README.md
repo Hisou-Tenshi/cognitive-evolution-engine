@@ -27,7 +27,14 @@
   - `DailyPipeline`（`core/pipeline.py`）10 阶段有限 DAG：Dry Run 暂存向量索引（临时目录用完即删）、公开 `data/` 与正式画像零写入；Phase 4 阶段 `publish` 显式标 `SKIPPED`（只产私有 staging 产物，HTML 渲染与公开发布在 Phase 5）；支持继承累计预算账本的断点恢复 `resume`。
   - 已导出 **31 个** Draft 2020-12 JSON Schema 至 `schemas/`；全量测试 **109 passed**（总覆盖率 91%，ruff 全绿）。
   - 真实接口实测备注：DeepSeek（`deepseek-v4.1-flash`）`json_schema` 可用，Explorer 3 候选真实冒烟 1 次调用 / 5,371 Token 成功；Qwen Embedding（`qwen3.7-text-embedding`）真实返回维度为 **1024**（本地 `.env` `EMBEDDING_DIM` 已修正为 1024）。
-- [ ] Phase 5 — 文章渲染与本地静态网站（Jinja2、本地 vendor KaTeX、5 类页面、本地只读 HTTP 服务器验证、初始公开空数据 JSON 落盘）
+- [x] **Phase 5 — 文章渲染与本地静态网站**（已完成；含真实接口 Dry Run 预实测）：
+  - Jinja2 模板（`templates/`）：首页、文章列表（年/月分组 + 本地筛选）、文章详情（正文/公式/引用角标/核心概念/分基础与证据两组参考资料/客观检验题区含四态把握度交互与折叠解析/反馈 JSON 导出/上一篇下一篇）、学科总览与 12 个学科详情、知识索引（概念/理论/关键词）、关于页与 404。
+  - 本地 vendor **KaTeX 0.19.1**（CSS/JS/auto-render/字体/MIT LICENSE，离线可用）；Markdown + `pymdownx.arithmatex` + `nh3` 白名单消毒；书籍式排版、移动端响应式、`prefers-color-scheme` 深色与 ≥44px 触控热区。
+  - 发布层（`publishing/`）：全站内部链接检查、公开树隐私扫描、发布前数据硬门禁、公开 5 目录（`data/articles`、`data/knowledge`、`data/exploration`、`data/embeddings`、`site`）两步 rename 原子提交 + Journal 回滚 + 崩溃恢复；Dry Run 仅渲染私有 `dry_run_preview/site/` 且公开零写入。
+  - CLI：`run`（默认离线 Mock Dry Run；`--dry-run --live-llm` 真实接口隔离 Dry Run；`--no-dry-run` 原子发布）、`build-site`、`serve`（`127.0.0.1` 只读）、`feedback submit/list/review`。
+  - 初始公开 `data/` 空 JSON 已落盘；全量测试 **124 passed**、总覆盖率 90%、ruff 全绿。
+  - **真实接口 Dry Run 预实测成功**（`run --dry-run --live-llm`，DeepSeek + Qwen + 真实检索）：18 次 LLM 调用、242,209 Token、约 23 分钟，产出 5,169 字文章（6 题、12 个核验来源、1 轮修订后审稿 pass）与 109 文件私有预览站点；公开 `data/` 与正式画像零写入。预实测中修复了推理模型输出上限（`max_output_tokens` 默认 32768）、JSON 控制字符宽容解析、多余字段安全剥离、证据来源抓页配额与 `min_evidence_sources` 等问题。
+  - 增强：DeepSeek 基础 `llm` 配置作为**全阶段最终兜底**（`llm.fallback_to_default`，阶段配置缺失或专属模型失败自动回退，预算耗尽绝不回退）；预留 **Tavily** 通用搜索接口（配置 `TAVILY_API_KEY` 后启用）与 **DeepSeek 付费搜索**最终兜底配置占位（默认关闭）；Qwen Embedding 支持可选显式 `dimensions`（实测 1536/2048/2560 可用，默认保持 1024）。
 - [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run，不配置 GitHub Pages；需单独授权并确认后创建公开/私有远端仓库）
 - [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）
 
@@ -52,7 +59,7 @@ uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 # 若增量安装单个新依赖：uv pip install --python .venv/bin/python "faiss-cpu>=1.11,<2"
 
-# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 109 passed、总覆盖率 91%）
+# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 124 passed、总覆盖率 90%）
 .venv/bin/python -m pytest --cov=cognitive_engine --cov-report=term-missing
 
 # 3. 代码风格与静态检查
@@ -64,7 +71,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/cognitive-engine export-schemas --output-dir schemas
 ```
 
-安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。`DailyPipeline`（Agent 日更有限 DAG）已在 Python API 中实现并通过 Mock 端到端测试，但尚未挂载到 CLI；HTML 渲染、站点构建与原子发布属于 Phase 5 范围，尚未开放。
+安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。已开放 CLI 命令：`cognitive-engine run`（默认离线 Mock Dry Run）、`cognitive-engine build-site`、`cognitive-engine serve`、`cognitive-engine feedback submit --file ...`。发布默认 Dry Run 隔离，只有显式 `--no-dry-run` 才会原子写入公开目录。
 
 ## 配置、`.env` 与多模型分工基础
 

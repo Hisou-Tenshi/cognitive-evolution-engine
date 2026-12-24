@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import article_card %}
+{% block title %}文章列表 · {{ site.title }}{% endblock %}
+{% block content %}
+<h1>文章列表</h1>
+<p class="muted">按发布时间倒序（年/月分组）。下方筛选仅使用本地脚本，不发起任何网络请求；禁用脚本时仍可完整阅读全部文章。</p>
+
+<div class="filter-bar">
+  <label for="filter-keyword" class="muted">关键词筛选</label>
+  <input id="filter-keyword" type="search" placeholder="输入标题、摘要或关键词…" autocomplete="off">
+  <label for="filter-discipline" class="muted">学科筛选</label>
+  <select id="filter-discipline">
+    <option value="">全部学科</option>
+    {% for d in disciplines_meta %}
+    <option value="{{ d.id }}">{{ d.name }}</option>
+    {% endfor %}
+  </select>
+  <span id="filter-count" class="muted" aria-live="polite"></span>
+</div>
+
+{% if year_groups %}
+  {% for group in year_groups %}
+  <section class="year-group" data-year-group>
+    <h2>{{ group.year }} 年</h2>
+    <div class="card-grid">
+      {% for a in group.articles %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+{% else %}
+  <p class="empty-state">还没有已发布文章。</p>
+{% endif %}
+{% endblock %}

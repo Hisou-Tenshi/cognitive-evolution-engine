@@ -208,14 +208,12 @@ def seeded_public(public_repo_dir: Path, settings: Settings, taxonomy_file=None)
     art_store.write_articles_and_index([base_art])
 
     ks = KnowledgeStore(data_dir)
-    concepts = ks.load_concepts()
-    c0 = __import__("tests.factories", fromlist=["make_concept"]).make_concept(
-        "Information entropy", 0
-    )
-    concepts.concepts[c0.concept_id] = c0
     from cognitive_engine.schemas.knowledge import ConceptRegistry
 
-    concepts = ConceptRegistry(updated_at=utc_now_iso(), concepts=concepts.concepts)
+    # Baseline article references concept hash of "信息熵"; keep registry/reverse links consistent.
+    c0 = __import__("tests.factories", fromlist=["make_concept"]).make_concept("信息熵", 0)
+    c0 = c0.model_copy(update={"article_ids": ["20261220-baseline-entropy"]})
+    concepts = ConceptRegistry(updated_at=utc_now_iso(), concepts={c0.concept_id: c0})
     ks.save_all(concepts, ks.load_theories(), ks.load_keywords())
 
     # Seed public embeddings cache using same HashingMockEmbedding fingerprint as pipeline.
@@ -356,7 +354,7 @@ def test_happy_path_dry_run_exact_calls_and_zero_public_write(
     )
 
 
-def test_non_dry_run_still_no_public_publish_in_phase4_and_daily_skip_guard(
+def test_non_dry_run_publishes_atomically_and_daily_skip_guard(
     settings: Settings,
     public_repo_dir: Path,
     private_state_dir: Path,
@@ -366,24 +364,44 @@ def test_non_dry_run_still_no_public_publish_in_phase4_and_daily_skip_guard(
     router = MockRouter()
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
     out = pipe.run(target_date=DATE, dry_run=False)
-    assert out.status == RunStatus.COMPLETED and out.published is False
-    assert snapshot_tree(public_repo_dir) == pub_before
-    # Only baseline date exists; target date (DATE) was NOT published to public index.
-    assert ArticleStore(public_repo_dir / "data").published_dates() == {"2026-12-20"}
+    assert out.status == RunStatus.COMPLETED
+    assert out.published is True
+    assert out.publish_stage_status == StageStatus.COMPLETED
+    assert out.selected_article_id is not None
 
-    # Simulate already-published date: non-dry run returns SKIPPED with 0 LLM calls.
+    # Public data now includes the new article and rebuilt site; baseline untouched otherwise.
     art_store = ArticleStore(public_repo_dir / "data")
-    art_store.write_articles_and_index(
-        [make_article(article_id=f"{DATE.replace('-', '')}-already", publish_date=DATE)]
+    assert art_store.published_dates() == {"2026-12-20", DATE}
+    index_ids = {a.article_id for a in art_store.load_index().articles}
+    assert out.selected_article_id in index_ids
+    site_dir = public_repo_dir / "site"
+    assert (site_dir / "index.html").is_file()
+    assert (site_dir / "articles" / out.selected_article_id / "index.html").is_file()
+    assert (site_dir / "static" / "vendor" / "katex" / "katex.min.css").is_file()
+    assert not (public_repo_dir / ".staging").exists() or not any(
+        (public_repo_dir / ".staging").iterdir()
     )
-    pub_after_seed = snapshot_tree(public_repo_dir)
+    assert not (public_repo_dir / ".backup").exists() or not any(
+        (public_repo_dir / ".backup").iterdir()
+    )
+    receipt = json.loads(
+        (pipe.run_store.run_dir(out.run_id) / "artifacts" / "publish_receipt.json").read_text(
+            "utf-8"
+        )
+    )
+    assert receipt["status"] == "completed" and receipt["staging_cleaned"] is True
+    # Baseline public file still present and untouched in content.
+    assert (public_repo_dir / "data" / "articles" / "20261220-baseline-entropy.json").is_file()
+
+    # Already-published date: second non-dry run returns SKIPPED with 0 LLM calls and no writes.
+    pub_after_publish = snapshot_tree(public_repo_dir)
     r2 = MockRouter()
     pipe2 = make_pipeline(settings, public_repo_dir, private_state_dir, r2)
     out2 = pipe2.run(target_date=DATE, dry_run=False)
     assert out2.status == RunStatus.SKIPPED
     assert out2.skipped_reason == "already_published_for_date"
     assert r2.stage_calls == {}
-    assert snapshot_tree(public_repo_dir) == pub_after_seed
+    assert snapshot_tree(public_repo_dir) == pub_after_publish
 
 
 def test_hard_gate_and_llm_two_revision_rounds_then_pass(

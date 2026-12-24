@@ -13,3 +13,5 @@
 6. `keyword_merges`：只从输入 `keyword_merge_candidates` 中挑选你确认语义等价的 `(candidate, existing)`，填 `alias_keyword=candidate`、`canonical_keyword=existing`。不确定就不合并（代码不会仅凭相似度自动合并）。
 7. `covered_topic_statement`：**30~200 字**，精确概括本文已经讲透的主题范围（用于后续防重复与知识覆盖追踪）。
 8. `future_exploration_leads`：**2~4 条**，每条是值得未来独立成文的自然延伸问题或开放方向（不要与本文重复）。
+
+> 通用输出纪律：只输出 `KnowledgeDelta` Schema 定义的字段，严禁添加未定义字段。

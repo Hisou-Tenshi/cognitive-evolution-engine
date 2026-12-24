@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import article_card, discipline_coverage_bars %}
+{% block content %}
+<section class="hero">
+  <h1>{{ site.title }}</h1>
+  <p class="lead">每天围绕一个值得理解的新主题，用解释型中文文章讲清原理、机制与因果关系。这里不是打卡，也不是考试：阅读与反馈都完全自愿，答错不会“记仇”，反馈只用来调整后续文章的讲解深度。</p>
+</section>
+
+{% if latest %}
+<section aria-labelledby="latest-heading">
+  <h2 id="latest-heading">最新文章</h2>
+  <article class="card">
+    <h3><a href="{{ latest.url }}">{{ latest.title }}</a></h3>
+    <div class="meta-row">
+      <time datetime="{{ latest.publish_date }}">{{ latest.publish_date }}</time>
+      <span class="badge">{{ latest.mode_label }}</span>
+      {% for did in latest.discipline_ids %}
+      <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
+      {% endfor %}
+    </div>
+    <p>{{ latest.summary }}</p>
+    <p><a href="{{ latest.url }}">阅读全文 →</a></p>
+  </article>
+</section>
+
+{% if recent %}
+<section aria-labelledby="recent-heading">
+  <h2 id="recent-heading">最近文章</h2>
+  <div class="card-grid">
+    {% for a in recent %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+{% else %}
+<section class="empty-state">
+  <h2>还没有已发布文章</h2>
+  <p>系统正在准备第一篇文章。发布后，这里会出现最新文章与最近 6 篇文章卡片。</p>
+</section>
+{% endif %}
+
+<section aria-labelledby="coverage-heading">
+  <h2 id="coverage-heading">学科覆盖概览</h2>
+  <p class="muted">共 {{ total_articles }} 篇文章；多学科交叉文章按权重分摊计入长期与近期窗口覆盖。</p>
+  {{ discipline_coverage_bars(disciplines_meta, site) }}
+</section>
+{% endblock %}

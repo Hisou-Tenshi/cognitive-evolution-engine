@@ -29,3 +29,5 @@
 - `research_focus`：3~8 个互不重复的研究重点，每条 4~120 字。
 - `causal_chain_sketch`：0~500 字因果链条草图。
 - 严格服从 `teaching_spec` 的六维深度与 `plain_language_emphasis`，**绝不**修改候选的学科标签、关键词或 `exploration_mode`。
+
+> 通用输出纪律：只输出当前子任务对应模型的顶层字段（如 `assessments` / `decisions` 或 `LearningPlan` 字段），严禁混入其他子任务字段或 Schema 未定义的额外字段。

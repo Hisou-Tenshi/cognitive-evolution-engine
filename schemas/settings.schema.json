@@ -178,6 +178,11 @@
           "title": "Provider",
           "type": "string"
         },
+        "send_dimensions": {
+          "default": false,
+          "title": "Send Dimensions",
+          "type": "boolean"
+        },
         "timeout_seconds": {
           "default": 60.0,
           "exclusiveMinimum": 0,
@@ -311,6 +316,11 @@
           "default": "https://api.openai.com/v1",
           "title": "Base Url",
           "type": "string"
+        },
+        "fallback_to_default": {
+          "default": true,
+          "title": "Fallback To Default",
+          "type": "boolean"
         },
         "max_output_tokens": {
           "default": 8192,
@@ -564,6 +574,26 @@
           "title": "Crossref Mailto",
           "type": "string"
         },
+        "deepseek_search_api_key_env": {
+          "default": "LLM_API_KEY",
+          "title": "Deepseek Search Api Key Env",
+          "type": "string"
+        },
+        "deepseek_search_enabled": {
+          "default": false,
+          "title": "Deepseek Search Enabled",
+          "type": "boolean"
+        },
+        "deepseek_search_endpoint_url": {
+          "default": "",
+          "title": "Deepseek Search Endpoint Url",
+          "type": "string"
+        },
+        "deepseek_search_model": {
+          "default": "",
+          "title": "Deepseek Search Model",
+          "type": "string"
+        },
         "fetch_timeout_seconds": {
           "default": 15.0,
           "exclusiveMinimum": 0,
@@ -625,6 +655,13 @@
           "title": "Max Total Material Chars",
           "type": "integer"
         },
+        "min_evidence_sources": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Min Evidence Sources",
+          "type": "integer"
+        },
         "min_foundational_sources": {
           "default": 1,
           "maximum": 50,
@@ -638,6 +675,15 @@
           "minimum": 1,
           "title": "Min Verified Sources",
           "type": "integer"
+        },
+        "tavily_search_depth": {
+          "default": "basic",
+          "enum": [
+            "basic",
+            "advanced"
+          ],
+          "title": "Tavily Search Depth",
+          "type": "string"
         },
         "web_search_provider": {
           "default": "none",

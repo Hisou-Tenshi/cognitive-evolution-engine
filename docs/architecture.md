@@ -277,7 +277,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 │   ├── knowledge/                           # concepts.json, theories.json, keywords.json, deltas/
 │   ├── exploration/                         # state.json, candidates.json
 │   └── embeddings/                          # manifest.json, embeddings.sqlite, <namespace>.faiss（4 个）
-├── schemas/                                 # 代码导出的 JSON Schema 文件（当前 22 个）
+├── schemas/                                 # 代码导出的 JSON Schema 文件（当前 31 个）
 ├── docs/
 ├── src/cognitive_engine/
 │   ├── cli.py                               # run / build-site / serve / feedback(submit, review, list) / validate / export-schemas（Phase 4/5 补齐子命令）
@@ -552,7 +552,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ### 12.3 预算限制与有限重试（BudgetGuard）
 
-沿用 v1.0 指标：`max_total_llm_calls = 30`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 27，详见 §22）、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP 重试 ≤ 2 次（仅超时与 429/5xx，指数退避封顶 20s，`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。401/403/404、预算耗尽、审核超轮（默认 `abort`）均立即终止不重试。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+沿用 v1.0 指标：`max_total_llm_calls = 30`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 27，详见 §22）、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP 重试 ≤ 2 次（仅超时与 429/5xx，指数退避封顶 20s，`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。401/403/404、预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
 
 ### 12.4 Dry Run 模式（与私有仓零副作用兼容）
 
@@ -724,10 +724,11 @@ llm:
   base_url: "https://api.openai.com/v1"
   model: ""                             # 用户配置或环境变量 LLM_MODEL
   temperature: 0.4                      # 可设 null 兼容推理模型
-  max_output_tokens: 8192
+  max_output_tokens: 32768             # 推理模型（如 deepseek-v4.1-flash）思考 token 计入上限，8192 会截断长文输出
   timeout_seconds: 120
   max_retries: 2
   supports_json_schema: true
+  fallback_to_default: true            # 基础 llm（DeepSeek）作为全阶段最终兜底
   # 按阶段独立模型/供应商路由（Phase 3 配置层已实现，Phase 4 接入各 Agent）：
   # 每项可含 provider / base_url / model / temperature（显式 null 表示省略该参数）/ api_key_env（环境变量名，禁止直接写 api_key）
   # 若覆盖 base_url 导致 host 改变但未指定 api_key_env，resolve_stage_llm 抛 ConfigError 防跨站泄露默认 Key。
@@ -743,6 +744,7 @@ embedding:
   base_url: "http://127.0.0.1:11434/v1"
   model: ""
   dim: 1024
+  send_dimensions: false               # 设为 true 时在 /embeddings 请求中显式传 dimensions=dim（Qwen 实测支持 1536/2048/2560）
   batch_size: 32
   timeout_seconds: 60
   max_retries: 2
@@ -796,13 +798,21 @@ review:
   max_article_chars: 12000
 
 research:
-  web_search_provider: "none"
-  max_search_queries: 8
+  web_search_provider: "none"          # none | tavily（预留，配置 TAVILY_API_KEY 后启用）| brave（预留未实现）
+  tavily_search_depth: "basic"         # basic | advanced
+  deepseek_search_enabled: false       # 最终通用搜索兜底：DeepSeek 付费搜索（默认关闭，配置端点/模型/Key 后启用）
+  deepseek_search_endpoint_url: ""
+  deepseek_search_model: ""
+  deepseek_search_api_key_env: "LLM_API_KEY"
+  max_search_queries: 8                # 单轮查询上限
+  max_run_search_queries: 24           # 运行级（含重规划）累计查询硬顶
   max_results_per_query: 8
-  max_pages_to_fetch: 15
+  max_pages_to_fetch: 15               # 单轮抓页上限
+  max_run_pages_fetched: 45            # 运行级（含重规划）累计抓页硬顶
   max_kept_sources: 12
   min_verified_sources: 4
   min_foundational_sources: 1
+  min_evidence_sources: 1
   max_chars_per_source: 8000
   max_total_material_chars: 60000
   fetch_timeout_seconds: 15
@@ -925,7 +935,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 | Agent 类（模块） | Prompt 文件 / 小节 | 方法 | LLM 调用键（`stage=`） | 硬顶 | 代码收尾与门禁 |
 |---|---|---|---|---|---|
-| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 2 | 清洗非法学科/小类与非法 mode 键 |
+| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 3 | 清洗非法学科/小类与非法 mode 键 |
 | `ExplorerAgent` | `explorer.md` / `explorer_candidates` | `generate_candidates` | `explorer_candidates` | 4 | 学科/模式校验、关键词 3~8 归一、frontier 非冷门降级 adjacent、slug/ID 兜底；不足 `min_valid_count` 最多补 2 次（`allow_supplement=False` 时不补） |
 | `PlannerAgent`（`planner.py`） | `planner.md` / `value_assess` | `assess_candidates`（每批 ≤15） | `value_assess` | 2 | post_validator 强校验候选 ID 集合无遗漏/多余/重复 |
 | `PlannerAgent` | `planner.md` / `dedup_judge` | `judge_duplicates` | `dedup_judge` | 2 | 核对候选 ID 集合；`overlapping_article_ids` 过滤到召回白名单 |
@@ -933,12 +943,12 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 | `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 2 | 输出 Schema 校验；不改选题标签/权重 |
 | `ResearcherAgent`（`researcher.py`） | `researcher.md` / `research_plan` | `plan_research` | `research_plan` | 2 | 查询清洗补齐；域名/seed_urls 经 `is_safe_public_url` SSRF 清洗 |
 | （Researcher 纯代码步骤） | 无 LLM | `collect_materials` | —（0 LLM） | 0 | 检索+核验+预算切片；不足时不产出 LLM 材料包 |
-| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 2 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正 |
+| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 3 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正 |
 | `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` | `writer` | 3 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
 | `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 3 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason` |
 | `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 2 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
 
-默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 27 < `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 **29** < `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。`explorer_hints` 与 `research_synthesize` 各留 3 次上限，为真实模型的 Provider 内部 Schema 修复与 Agent 外层契约重试留出余量。
 
 ### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
 
@@ -947,7 +957,16 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - `LLMStageOverride` 支持 `provider`、`base_url`、`model`、`temperature`（含显式 `null`）、`api_key_env`、`max_output_tokens`。
 - 返回副本 `stage_overrides={}` 防二次叠加；修改 `base_url` 导致 host 变化时必须显式指定 `api_key_env` 且对应环境变量已设置，否则抛 `ConfigError`（绝不把默认 Key 发往第三方 host）。
 
+**全阶段最终兜底（DeepSeek-as-final-fallback，Phase 5 增强）**：`llm.fallback_to_default`（默认 `true`，环境变量 `LLM_FALLBACK_TO_DEFAULT` 可覆盖）。基础 `llm` 配置（`.env` 中 DeepSeek）作为所有阶段的最终兜底：
+1. 未配置 `stage_overrides` 的阶段本就解析到基础 `llm`；
+2. 阶段覆盖配置无法解析（`ConfigError`，如 `api_key_env` 未设置或跨 host 未声明 key）时，直接改用基础 `llm` 执行；
+3. 阶段专属模型运行失败（`FatalError`（401/403/404 等）、`RetryableError` 重试耗尽、Schema/契约校验耗尽 `SchemaValidationError`、客户端 `ConfigError`）时，自动回退到基础 `llm` 并执行其独立的有界尝试循环（最多 2 次外层契约尝试 + 1 次可重试重试）；回退记录写入 `AgentStage.fallback_log`（`from_model/to_model/reason`）与 `call_log[].fallback`；
+4. **`BudgetExceededError` 永不回退**（预算硬顶优先），回退尝试仍受同一阶段/全局硬顶约束；
+5. 仅当阶段有效端点 `(provider, base_url, model)` 与基础 `llm` 不同时才会触发回退，避免同端点重复调用。
+
 ### 22.3 预算记账唯一入口与重试优先级（重要不变量）
+
+- **真实模型输出容错（Phase 5 增强）**：`OpenAICompatibleLLMProvider` 在 Pydantic 校验失败且**所有错误均为 `extra_forbidden`**（模型多输出未知字段）时，递归剥离未声明字段后重新校验；若仍缺必填字段或类型错误则照常失败（绝不掩盖真实契约错误）。`ResearchDossier` 的 `list[str]` 字段（`intuitive_analogies`/`controversies`/`boundary_conditions`/`common_misconceptions`）在进入模型前将对象/标量项安全拼成字符串（例如 `{"analogy":"...","boundary":"..."}` → `"...；..."`），对应 Prompt 也明确要求纯字符串数组。
 
 - `OpenAICompatibleLLMProvider.complete_structured` 在每次 HTTP 200 响应后、JSON 解析前调用 `budget.pre_check_llm`（尝试前）与 `budget.record_llm_usage`（响应后）；`ScriptedMockLLM` 绑定 `budget` 时同样只在成功响应后记 `record_llm_usage`（Schema 失败前不记成功用量，但已预检额度）。
 - `AgentStage` **绝不自行重复调用 `record_llm_usage`**；注入的 `client_factory` 返回对象若有 `budget` 属性会被绑定到运行级 `self.budget`。因此同一 Run 内多次尝试与外层 Schema 重试的用量不会重复或漏记。
@@ -961,15 +980,19 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 ### 22.5 Researcher 检索、核验与预算分层（`research/`）
 
 - **检索源顺序与实测**：默认 `OpenAlexSearchProvider` 在前、`CrossrefSearchProvider` 兜底（前者 `RetryableError` 时自动 failover）。真实网络实测 Crossref `/works` 返回 HTTP **429**、OpenAlex `/works` 返回 **200**，故 OpenAlex 优先能显著减少无谓 429 退避。
+- **通用搜索预留与最终兜底（Phase 5 新增）**：`research/search.py::build_search_providers` 构建检索链 **OpenAlex → Crossref → Tavily（可选通用搜索）→ DeepSeek 付费搜索（最终通用搜索兜底）**：
+  - `TavilySearchProvider`：已实现真实 HTTP 调用（`POST https://api.tavily.com/search`，Bearer `TAVILY_API_KEY`）；仅在 `research.web_search_provider: "tavily"` 且 `TAVILY_API_KEY` 非空时加入检索链，未配置时自动跳过不报错，用于覆盖 OpenAlex/Crossref 未收录的工程/科普/行业领域。`tavily_search_depth` 支持 `basic|advanced`。
+  - `DeepSeekSearchProvider`：最终通用搜索兜底，默认关闭（`research.deepseek_search_enabled: false`）；配置 `deepseek_search_endpoint_url`、`deepseek_search_model` 与 `deepseek_search_api_key_env`（默认 `LLM_API_KEY`）后追加在检索链最后。当前配置的 DeepSeek 中转 `/models` 仅暴露 `deepseek-v4.1-flash`/`deepseek-v4-pro`，尚无付费搜索端点，因此保持配置占位与 Provider 接口（HTTP 契约见类 docstring），待启用时按实际端点调整配置即可。
+  - 缺失可选 Key/端点时只是不加入该 Provider，不会导致整条检索失败。
 - **核验**：DOI 经 OpenAlex 标题核验、Crossref DOI 兜底（标题相似度 ≥0.35 判 `verified_doi`），未通过 DOI 核验的候选仍需网页可达；SSRF 防护拦截内网 IP、`localhost`、非 http(s)、userinfo URL；`seed_url` 占位标题会被真实网页 `<title>` 替换。
-- **单轮 vs 运行级预算分离**：`research.max_search_queries=8`（单轮查询上限）与 `max_pages_to_fetch=15`（单轮抓页上限）只约束单次 `collect`；运行级 `BudgetLedger` 使用 `max_run_search_queries=24`、`max_run_pages_fetched=45` 作为整个 Run（含顺位重规划）累计硬顶。每次 `collect` 按剩余运行预算切片 `queries` 与 `to_verify`，预算耗尽时返回 `sufficient=False` 而不抛穿账本。材料不足时顺位选取下一个 `rank_eligible_candidates` 未尝试候选（计入 `replan_count ≤ max_replan`），不调 `research_synthesize`。
+- **单轮 vs 运行级预算分离**：`research.max_search_queries=8`（单轮查询上限）与 `max_pages_to_fetch=15`（单轮抓页上限）只约束单次 `collect`；运行级 `BudgetLedger` 使用 `max_run_search_queries=24`、`max_run_pages_fetched=45` 作为整个 Run（含顺位重规划）累计硬顶。抓页配额在基础来源与证据来源之间公平分配（至少为基础来源保留 `min_foundational_sources`、为证据来源预留约 1/3 页面槽位），避免真实检索中基础来源结果充足时饿死证据来源；`sufficient` 需同时满足 `min_verified_sources`、`min_foundational_sources` 与 `min_evidence_sources`（默认 1）。每次 `collect` 按剩余运行预算切片 `queries` 与 `to_verify`，预算耗尽时返回 `sufficient=False` 而不抛穿账本。材料不足时顺位选取下一个 `rank_eligible_candidates` 未尝试候选（计入 `replan_count ≤ max_replan`），不调 `research_synthesize`。
 
 ### 22.6 `DailyPipeline`（`core/pipeline.py`）有限编排与 Phase 4 边界
 
 - **10 个阶段**：`explore → candidates → score → dedup → zpd → select_plan → research → write_review → knowledge_update → publish`（`DAILY_STAGE_NAMES`）。普通字段更新（`replan_count`、`revision_count`、`selected_*`、`budget`）用 `_patch_fields` 直写 `state.json`，避免非法的同状态转换（`RUNNING→RUNNING`）。
 - **判重/来源重规划**：判重全排除且 `replan_count < max_replan` 时重生成 1 次（`allow_supplement=False`）并补做 `value_assess`+打分+判重；仍全排除则 FAILED。
 - **Write-Review 闭环**：先跑 `check_draft_hard_gates`——失败则纯代码合成 `verdict="revise"` 报告（**不调 Reviewer LLM**）；硬门禁过才调 Reviewer。修订轮数 `< review.max_revision_rounds`（默认 2）时 `writer.revise`，超轮抛 `_PipelineAbort` 并按 `review.on_exhausted` 置 `FAILED`（`abort`）或 `AWAITING_APPROVAL`（`awaiting_approval`）。
-- **Phase 4 发布边界**：`knowledge_update` 只在**内存**中应用 KnowledgeDelta，把 `staged_article.json`、`staged_concepts.json`、`staged_theories.json`、`staged_keywords.json`、`delta_archive.json` 写入私有 `runtime/runs/<run_id>/artifacts/`；`publish` 阶段写 `publish_deferred.json` 并显式置为 **`StageStatus.SKIPPED`**（HTML 渲染与公开 5 目录原子发布留待 Phase 5）。Run 最终以 `COMPLETED` 结束，`outcome.published == False`。
+- **Phase 4/5 发布边界**：`knowledge_update` 只在**内存**中应用 KnowledgeDelta，把 `staged_article.json`、`staged_concepts.json`、`staged_theories.json`、`staged_keywords.json`、`delta_archive.json` 写入私有 `runtime/runs/<run_id>/artifacts/`。Phase 5 起：Dry Run 在 `publish` 阶段渲染私有预览 `runtime/runs/<run_id>/dry_run_preview/site/`、写 `publish_deferred.json` 并保持 `publish=SKIPPED`（公开零写入、`outcome.published=False`）；非 Dry Run 在 `publish` 阶段执行门禁 + 公开 5 目录原子发布，`publish=COMPLETED` 且 `outcome.published=True`（详见 §23）。
 - **零公开写入与 Dry Run**：向量索引在系统临时目录 `ce_p4_staging_*` 建 staging `EmbeddingIndex`（仅当公开 `data/embeddings` manifest 的 model+dim 与当前 embedder 完全一致时复制缓存，退出时关闭连接并删除目录）；公开 `data/`、知识库与正式 `domain_profiles.json` **零写入**（测试做逐文件哈希字节级验证）。非 dry 新运行若目标日期已存在于公开 `published_dates()`，直接以 `SKIPPED`（`skipped_reason="already_published_for_date"`）结束且 0 LLM 调用。
 - **断点恢复**：`pipe.resume(run_id, from_stage=...)` 继承 `state.json` 中的累计 `BudgetLedger`（重启不能刷预算）；恢复点之前的已完成阶段保持 `attempts` 不重新执行；`RUNNING`/`AWAITING_APPROVAL` 先合法转 `FAILED` 再 `PENDING`；终态 `COMPLETED`/`SKIPPED` 拒绝 `from_stage` 重置（抛 `StateTransitionError`）。失败摘要经 `_redact` 脱敏密钥。
 
@@ -981,3 +1004,55 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
   - DeepSeek 中转（model `deepseek-v4.1-flash`）：支持 `json_schema`；`ExplorerAgent.generate_candidates`（3 候选）真实冒烟一次成功：**1 次 LLM 调用、5,371 Token、耗时 26.40s**，返回 3 个合法候选（astronomy_space frontier、earth_environment+life_sciences interdisciplinary、chemistry deepening）。
   - Qwen Embedding（`qwen3.7-text-embedding`）：真实返回向量维度为 **1024**（原 `.env` 误填 2560，已把本地 `.env` 的 `EMBEDDING_DIM` 改为 `1024` 并保持 `0o600` 权限，`.env.example` 默认即为 1024）；Provider 与 FAISS+SQLite 检索链路验证正常（自检索 L2 距离 ≈ 1.0 余弦内积）。
   - 未打印任何 API Key，异常信息均做脱敏处理；远端公开/私有仓库仍未创建（按原计划留待 Phase 6）。本地私有目录 `/Users/page/Documents/GitHub/cognitive-evolution-engine-state` 已建目录结构、空画像并完成本地 `git init` + 初始 commit（`e898e30`，无 remote、未 push）。
+
+---
+
+## 23. Phase 5 已落地的静态网站与发布模块索引（代码为准）
+
+### 23.1 页面、模板与本地前端资源
+
+- **模板**（`templates/`）：`base.html`（语义化布局、skip link、viewport、本地 KaTeX/CSS/JS 引用）、`_macros.html`（文章卡片、覆盖条、客观题 `fieldset`、来源条目）、`index.html`（首页：系统介绍、最新文章主卡片、最近 6 篇卡片、长期学科覆盖概览条）、`articles_index.html`（文章列表：按年分组、原生 JS 关键词/学科筛选，无 JS 可读）、`article.html`（文章详情：标题/日期/学科标签/摘要/正文/阅读目标/核心概念/分基础与证据两组参考资料/客观检验题区/反馈导出/上一篇下一篇）、`disciplines_index.html`（学科总览）、`discipline.html`（学科详情：长期/近期等效篇数占比、目标占比、相关文章、跨学科关联、下属小类）、`knowledge.html`（概念/理论/关键词索引）、`about.html`、`404.html`。
+- **客观题与反馈交互（零网络请求）**：每题 `<fieldset class="quiz-item" data-question-id="qN">`，单选 `radio` / 多选 `checkbox`（按 `options` 顺序标 A/B/C/D/E），四态把握度互斥 `radio`（默认 `sure`：`sure`/`guessing`/`unknown_unreadable`/`unknown_unsolvable`），切到 `unknown_*` 时自动清空并禁用选项；折叠 `<details class="answer-analysis">` 展示正确答案、逐项 `note`、干扰项 `misconception` 与整题 `explanation`；“下载反馈 JSON”/“复制反馈 JSON” 纯本地 `Blob` + 剪贴板（带 `textarea` 降级），导出结构严格符合 `FeedbackSubmission`（`format_version: 1`, `article_id`, `exported_at`, `responses[{question_id, confidence_state, selected_option_ids}]`），无任何 `fetch(`/`XMLHttpRequest`（测试静态断言）。
+- **样式**（`static/css/style.css`）：书籍式阅读排版（内容栏 `--content-width: 44rem`、`line-height: 1.8`、中文衬线/黑体系统字体栈、暖纸浅色 + `prefers-color-scheme: dark` 深色）、移动端 `@media (max-width: 640px)` 流式布局、触控热区 ≥44px、代码/表格横向滚动、`focus-visible` 与 `prefers-reduced-motion`。
+- **公式**：`static/vendor/katex/` 本地 vendor **KaTeX 0.19.1**（`katex.min.css`、`katex.min.js`、`contrib/auto-render.min.js`、全套 `fonts/` 与 MIT `LICENSE`，共 64 文件约 1.38MB，离线可用）；Markdown 经 `pymdownx.arithmatex`（`generic: true`）输出 `\(...\)`/`\[...\]` 由本地 auto-render 渲染。
+
+### 23.2 发布模块（`publishing/`）
+
+| 模块 | 职责 |
+|---|---|
+| `markdown_render.py` | `[^src_...]` 引用转为 `<sup class="cite"><a href="#source-src_...">[n]</a></sup>`；`markdown`（`extra/toc/sane_lists`）+ `arithmatex`；`nh3` 白名单消毒（禁 script/事件属性/javascript:，外链加 `rel="noopener noreferrer"`） |
+| `renderer.py` | `SiteRenderer.render(public_data_dir, output_dir)`：加载公开文章/概念/理论/关键词，`compute_coverage` 统计，渲染首页/文章列表/每篇文章/12 个学科详情/知识索引/关于/404，复制 `static/`，执行内部链接检查；输出 `SiteBuildResult` |
+| `linkcheck.py` | 纯本地 HTML 解析检查全站内部 `href`/`src` 与 `#fragment`，支持 `site.base_path`，返回断链列表 / `assert_no_broken_links` |
+| `privacy_scan.py` | 扫描公开树文本文件是否含已注册密钥值、私有状态路径或 token 形态（`sk-`/`ghp_`/`github_pat_`/`tvly-`） |
+| `atomic.py` | `AtomicPublisher`：公开 5 目录（`data/articles`、`data/knowledge`、`data/exploration`、`data/embeddings`、`site`）两步 rename（`official→.backup/<run_id>`、`.staging/<run_id>→official`）+ `journal.jsonl`（O_APPEND+fsync）+ manifest `committing/completed/rolled_back` + 失败逆序回滚 + `recover_if_needed()` 启动恢复；锁文件 `<repo>/.publish.lock` |
+| `publication.py` | 发布门禁 `validate_public_data_gates`（Schema/受控学科/权重和 1/长度 2200~12000/无模板占位/引用白名单/来源核验/客观题结构与维度覆盖/概念·理论·关键词双向引用一致）；`build_staging_publication` 在 `.staging/<run_id>/` 合并 staged 文章与知识库、重建 `exploration` 状态、同步 staging 向量索引（Embedding 网络调用在拿锁前完成）、渲染 staging `site/`、运行 linkcheck/首页最新文章/隐私扫描门禁；`publish_run` 原子提交；`build_dry_run_preview` 仅在私有 `runtime/runs/<run_id>/dry_run_preview/` 构建预览（公开零写入） |
+| `server.py` | `make_server(site_dir, host="127.0.0.1", port=...)`：`ThreadingHTTPServer` + 只读 Handler（仅 GET/HEAD；POST/PUT/DELETE/PATCH 返回 405；拒绝非 `127.0.0.1` 绑定） |
+
+### 23.3 CLI、离线 Mock、初始公开数据与本地验证
+
+- **CLI（`cli.py`）**：
+  - `run`：默认 `--dry-run` 纯离线 Mock（`providers/offline.py::OfflineMockRouter` + `HashingMockEmbedding` + 离线搜索/HTTP，零外部调用），输出私有预览；`--dry-run --live-llm` 使用真实配置的 LLM/Embedding/检索但隔离输出；`--no-dry-run` 真实运行并原子发布。输出 JSON 摘要（不含私有绝对路径，仅给相对 `preview_site_relpath`），经 `PrivacyGuard` 脱敏。
+  - `build-site`：校验公开数据门禁后从公开 `data/` 渲染站点到 `--output-dir`（默认 `site/`）。
+  - `serve`：在 `127.0.0.1` 提供只读静态站点（默认 `--port 8000`）。
+  - `feedback submit --file` / `feedback list` / `feedback review --article-id`：复用 Phase 3 判分/权重/预生成讲解/私有存储模块，提交反馈并输出客观判分与预生成解析（幂等）。
+- **离线 Mock 复用**：Phase 4 测试辅助中的 Mock 构造与离线检索/HTTP 已抽到 `providers/offline.py`（`tests/workflow_helpers.py` 薄重导出），CLI 默认离线 Dry Run 与测试共用同一实现。
+- **初始公开数据**：`data/` 已落盘合法空 JSON（`articles/index.json`、`knowledge/{concepts,theories,keywords}.json`、`exploration/{state,candidates}.json`，`data/embeddings/` 空目录 `.gitkeep`），空数据可直接 `build-site` 生成空站点且无断链。
+- **本地验证脚本**：`scripts/verify_local_site.py` 起临时端口只读服务器，检查 5 类页面 + 本地 KaTeX/CSS/JS 资源 HTTP 200、文章页含 `quiz-root`、全站零断链。
+
+### 23.4 测试与质量现状（Phase 5 收尾实测）
+
+- 新增 `tests/test_site_phase5.py`（7 项）：Markdown/公式/引用/消毒、5 类页面 + 客观题 DOM + 移动端/阅读体验 CSS 不变量 + JS 零网络、空数据构建、linkcheck/隐私扫描检出、原子发布成功/回滚/崩溃恢复、CLI 离线 Dry Run 预览 + `build-site` + 本地只读服务器（GET 200 / POST 405）、`feedback submit/list/review` 幂等。
+- 全量测试：**124 passed**（含 Phase 0~4 回归与 `-W error::ResourceWarning` 零未关闭句柄告警），`ruff check` 全绿，总覆盖率 **90%**；JSON Schema 仍为 **31 个**（`settings.schema.json` 已同步新增字段：`llm.fallback_to_default`、`embedding.send_dimensions`、`research.tavily_search_depth`、`research.deepseek_search_*`、`research.min_evidence_sources`、`research.max_run_*`）。
+- **Qwen Embedding 维度实测**：通过真实接口显式传 `dimensions` 实测 `1536 / 2048 / 2560` 均返回对应维度（模型默认仍为 1024）；新增 `embedding.send_dimensions`（默认 `false`，对应 `EMBEDDING_SEND_DIMENSIONS=true`）按需透传 `dimensions: dim`；切换更高维度需重建向量索引（manifest 指纹会阻止混用）。
+- **真实接口 Dry Run 预实测（`cognitive-engine run --dry-run --live-llm --target-date 2026-12-24`）**：**成功完成**（run_id `20261224T085311Z-9fcc1c`，耗时约 23 分 09 秒）：
+  - 结果：`status=completed`、`dry_run=true`、`published=false`、`publish=skipped`；**18 次 LLM 调用、242,209 Token**（≤ 400,000 硬顶）、8 次搜索查询、15 次页面抓取、`revision_count=1`、`replan_count=0`；各阶段调用均未超 `default_per_stage_limits()`。
+  - 成品文章：`20261224-high-dimension-concentration-random-matrices`《测度集中与随机矩阵普适性：高维几何为何让距离直觉失效，并界定推断的相变边界》，正文 **5,169 字**、**6 道客观题**（concept/mechanism/transfer 全覆盖）、**12 个已核验来源（7 基础 + 5 证据）**、正文 12 处 `[^src_...]` 引用、8 个概念、最终审稿 `pass`（1 轮修订后）。
+  - 隔离验证：公开仓 `data/` 10 个文件 SHA256 全部不变，未生成 `site/`、`.staging/`、`.backup/`、`.publish.lock`；正式 `feedback/domain_profiles.json` 未改动；所有非 `zpd` Context 均不含 `profile_summary`；预览站点渲染在私有 `runtime/runs/<run_id>/dry_run_preview/site/`（109 个文件、19 个页面），经 `scripts/verify_local_site.py` 本地只读服务器验证 5 类页面 + 文章详情 + 本地 KaTeX/CSS/JS 均 HTTP 200 且全站零断链。
+  - **预实测发现并修复的真实模型兼容问题**（均已补回归测试）：
+    1. `cli.py::_repo_root()` 曾误用 `parents[3]`（应 `parents[2]`），导致默认公开仓根解析为仓库父目录、私有目录被误判在公开仓内；已修正并加回归断言。
+    2. 真实模型为 `ExplorationHints` 多输出 `candidates` 字段：Prompt 拆清子任务 A/B 顶层字段；Provider 仅在**全部校验错误均为 `extra_forbidden`** 时递归剥离未声明字段后重校验（不掩盖缺字段/类型错误）。
+    3. `ResearchDossier` 的 `list[str]` 字段被模型返回为对象数组：Prompt 明确字符串数组 + `field_validator` 将对象/标量项安全拼接为字符串。
+    4. 真实检索单查询返回较多结果时基础来源占满 15 个抓页槽位、证据来源被饿死：抓页配额改为按类别公平分配（证据约 1/3 槽位），并新增 `min_evidence_sources=1` 纳入 `sufficient` 判定。
+    5. 推理模型 `deepseek-v4.1-flash` 的思考 token 计入 `max_tokens`，8192 时 `finish_reason=length` 且 `content` 为空（writer 必然失败）：`llm.max_output_tokens` 默认 YAML 提升为 32768；Provider 对 `finish_reason=length` 的截断 JSON 快速抛明确 `FatalError`（不再做无意义格式重试）。
+    6. 真实模型在 JSON 字符串内输出裸换行/控制字符：Provider 改用 `json.loads(..., strict=False)` 宽容解析（仍严格校验 Schema）。
+    7. `explorer_hints` 与 `research_synthesize` 阶段硬顶由 2 提升为 3（11 键总和 29 < 30），为 Provider 内部修复与 Agent 外层契约重试留余量。

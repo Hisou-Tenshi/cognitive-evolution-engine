@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ site.title }}{% endblock %}</title>
+  <meta name="description" content="{% block description %}{{ site.description }}{% endblock %}">
+  <link rel="stylesheet" href="{{ site.root }}/static/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="{{ site.root }}/static/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="site-brand" href="{{ site.root }}/">{{ site.title }}</a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="{{ site.root }}/"{% if nav_current == "home" %} aria-current="page"{% endif %}>首页</a>
+        <a href="{{ site.root }}/articles/"{% if nav_current == "articles" %} aria-current="page"{% endif %}>文章</a>
+        <a href="{{ site.root }}/disciplines/"{% if nav_current == "disciplines" %} aria-current="page"{% endif %}>学科</a>
+        <a href="{{ site.root }}/knowledge/"{% if nav_current == "knowledge" %} aria-current="page"{% endif %}>知识索引</a>
+        <a href="{{ site.root }}/about/"{% if nav_current == "about" %} aria-current="page"{% endif %}>关于</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="site-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <p>探索而非考试：每日围绕原理、机制与因果关系的解释型阅读，反馈完全自愿。</p>
+      <p>本站为静态页面，不含追踪脚本；公式由本地 KaTeX 渲染。</p>
+    </div>
+  </footer>
+
+  <script src="{{ site.root }}/static/vendor/katex/katex.min.js" defer></script>
+  <script src="{{ site.root }}/static/vendor/katex/contrib/auto-render.min.js" defer></script>
+  <script src="{{ site.root }}/static/js/site.js" defer></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      if (typeof renderMathInElement === "function") {
+        renderMathInElement(document.body, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "\\[", right: "\\]", display: true },
+            { left: "$", right: "$", display: false },
+            { left: "\\(", right: "\\)", display: false }
+          ],
+          throwOnError: false
+        });
+      }
+    });
+  </script>
+</body>
+</html>

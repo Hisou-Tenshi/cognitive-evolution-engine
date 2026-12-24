@@ -27,3 +27,5 @@
   - 不符时 `aligned=false` 并在 `comment` 说明（代码会强制 `revise`）。
 - `verdict`：全部通过且无重大问题时给 `pass`，否则给 `revise`。即使误给 `pass`，代码硬门禁也会强制覆盖为 `revise`。
 - `summary`：2~500 字总体审稿结论。
+
+> 通用输出纪律：只输出 `ReviewReport` Schema 定义的字段，严禁添加未定义字段。

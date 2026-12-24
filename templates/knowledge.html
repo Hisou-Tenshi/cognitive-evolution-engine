@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}知识索引 · {{ site.title }}{% endblock %}
+{% block content %}
+<h1>历史知识索引</h1>
+<p class="muted">这里汇总公开文章沉淀出的核心概念、理论与关键词。概念编号可被文章正文与题目引用。</p>
+
+<section aria-labelledby="concepts-heading">
+  <h2 id="concepts-heading">核心概念（{{ concepts|length }}）</h2>
+  {% if concepts %}
+  <ul class="knowledge-list">
+    {% for c in concepts %}
+    <li class="knowledge-item" id="concept-{{ c.concept_id }}">
+      <h3>{{ c.name }} <span class="muted">{{ c.concept_id }}</span></h3>
+      <p>{{ c.description }}</p>
+      {% if c.aliases %}<p class="muted">别名：{{ c.aliases|join('、') }}</p>{% endif %}
+      <div class="meta-row">
+        {% for dname in c.discipline_names %}<span class="tag">{{ dname }}</span>{% endfor %}
+      </div>
+      {% if c.article_links %}
+      <p class="muted">覆盖文章：
+        {% for a in c.article_links %}<a href="{{ a.url }}">{{ a.title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+      </p>
+      {% endif %}
+      {% if c.relations %}
+      <p class="muted">相关概念：
+        {% for r in c.relations %}<span class="badge">{{ r.label }} → {{ r.target_name }}</span>{% endfor %}
+      </p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-state">还没有沉淀概念。</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="theories-heading">
+  <h2 id="theories-heading">理论（{{ theories|length }}）</h2>
+  {% if theories %}
+  <ul class="knowledge-list">
+    {% for t in theories %}
+    <li class="knowledge-item" id="theory-{{ t.theory_id }}">
+      <h3>{{ t.name }} <span class="muted">{{ t.theory_id }}</span></h3>
+      <p>{{ t.description }}</p>
+      <div class="meta-row">
+        {% for dname in t.discipline_names %}<span class="tag">{{ dname }}</span>{% endfor %}
+      </div>
+      {% if t.article_links %}
+      <p class="muted">相关文章：
+        {% for a in t.article_links %}<a href="{{ a.url }}">{{ a.title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+      </p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-state">还没有沉淀理论条目。</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="keywords-heading">
+  <h2 id="keywords-heading">关键词索引（{{ keywords|length }}）</h2>
+  {% if keywords %}
+  <ul class="knowledge-list">
+    {% for kw in keywords %}
+    <li class="knowledge-item">
+      <h3>{{ kw.canonical }}</h3>
+      {% if kw.aliases %}<p class="muted">同义/别名：{{ kw.aliases|join('、') }}</p>{% endif %}
+      <p class="muted">关联文章（{{ kw.article_links|length }}）：
+        {% for a in kw.article_links %}<a href="{{ a.url }}">{{ a.title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty-state">还没有关键词记录。</p>
+  {% endif %}
+</section>
+{% endblock %}

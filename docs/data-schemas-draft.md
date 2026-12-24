@@ -68,7 +68,7 @@
 | `<private>/runtime/runs/<run_id>/artifacts/*.json` | 各阶段 Schema | **私有仓** | 单文件原子写 |
 | `<private>/runtime/runs/<run_id>/events.jsonl` | JSONL 脱敏事件行 | **私有仓** | 追加写 |
 
-初始提交时，公开仓 `data/` 预置合法空 JSON（如 `{"schema_version": 1, "articles": []}` 等），私有仓骨架也预置空的 `domain_profiles.json` 使首次运行开箱即用（公开 `data/` 初始空 JSON 预置计划在 Phase 5 发布器联调或 Phase 6 建仓前统一落盘并跑 Schema 校验，Phase 3 暂不写入占位数据文件）。两仓通过公开 `Article.run_id` 做启动对账恢复（见架构文档 §12.2）。
+初始提交时，公开仓 `data/` 已落盘合法空 JSON（Phase 5 完成：`articles/index.json`、`knowledge/{concepts,theories,keywords}.json`、`exploration/{state,candidates}.json`，`data/embeddings/` 为空目录待首次发布生成），私有仓骨架也预置空的 `domain_profiles.json` 使首次运行开箱即用。两仓通过公开 `Article.run_id` 做启动对账恢复（见架构文档 §12.2）。
 
 ---
 

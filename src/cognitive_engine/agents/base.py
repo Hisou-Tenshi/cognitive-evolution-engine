@@ -9,6 +9,16 @@ Budget & accounting contract (critical):
   bind ``provider.budget = self.budget`` so accounting always lands on the run's ledger.
 - Every LLMSettings is resolved via ``settings.resolve_stage_llm(stage_key)`` (call-level
   ``stage_overrides[stage_key]`` -> role-level fallback -> default llm config).
+
+Universal fallback (DeepSeek-as-final-fallback):
+- The base ``llm`` config (configured via ``.env`` as DeepSeek) is the final fallback for all
+  stages when ``llm.fallback_to_default`` is True (default).
+- Unset stage overrides already resolve to the base ``llm`` config.
+- Misconfigured stage overrides (``ConfigError`` while resolving, e.g. missing ``api_key_env``)
+  or stage-specific endpoints failing at runtime (``FatalError``, retries exhausted
+  ``RetryableError``, contract/schema validation exhausted) fall back once to the base ``llm``
+  config with its own bounded attempt loop.
+- ``BudgetExceededError`` NEVER falls back: the run-level/per-stage hard budget cap always wins.
 """
 
 from __future__ import annotations
@@ -23,7 +33,13 @@ from pydantic import BaseModel, ValidationError
 from cognitive_engine.core.budget import BudgetGuard
 from cognitive_engine.core.config import LLMSettings, Settings, _default_repo_root
 from cognitive_engine.core.context import context_to_json
-from cognitive_engine.core.errors import RetryableError, SchemaValidationError
+from cognitive_engine.core.errors import (
+    BudgetExceededError,
+    ConfigError,
+    FatalError,
+    RetryableError,
+    SchemaValidationError,
+)
 from cognitive_engine.core.retry import run_with_retries
 from cognitive_engine.providers.openai_compatible import OpenAICompatibleLLMProvider
 from cognitive_engine.utils.ids import sha256_text
@@ -61,6 +77,7 @@ class AgentStage:
         self._default_clients: dict[tuple[Any, ...], OpenAICompatibleLLMProvider] = {}
         self._prompt_cache: dict[str, str] = {}
         self.call_log: list[dict[str, Any]] = []
+        self.fallback_log: list[dict[str, Any]] = []
         # Optional hook set by the orchestrator to persist context snapshots privately.
         self.context_sink: Callable[[str, Mapping[str, Any]], None] | None = None
 
@@ -92,6 +109,134 @@ class AgentStage:
             )
         return self._default_clients[key]
 
+    # ------------------------------------------------------------ fallback helpers
+    def _default_llm_cfg(self) -> LLMSettings:
+        """Base ``llm`` config (DeepSeek in .env) with overrides stripped."""
+        return self.settings.llm.model_copy(deep=True, update={"stage_overrides": {}})
+
+    @staticmethod
+    def _same_endpoint(a: LLMSettings, b: LLMSettings) -> bool:
+        return (a.provider, a.base_url.rstrip("/"), a.model) == (
+            b.provider,
+            b.base_url.rstrip("/"),
+            b.model,
+        )
+
+    def _resolve_primary_cfg(self, stage_key: str) -> tuple[LLMSettings, str | None]:
+        """Resolve stage LLM config; on ConfigError fall back to default if enabled."""
+        try:
+            return self.settings.resolve_stage_llm(stage_key), None
+        except ConfigError as exc:
+            if not self.settings.llm.fallback_to_default:
+                raise
+            return self._default_llm_cfg(), f"ConfigError: {str(exc)[:200]}"
+
+    def _record_fallback(
+        self,
+        stage_key: str,
+        from_cfg: LLMSettings | None,
+        to_cfg: LLMSettings,
+        reason: str,
+    ) -> None:
+        self.fallback_log.append(
+            {
+                "stage": stage_key,
+                "from_model": from_cfg.model if from_cfg is not None else None,
+                "from_base_url": from_cfg.base_url if from_cfg is not None else None,
+                "to_model": to_cfg.model,
+                "to_base_url": to_cfg.base_url,
+                "reason": reason,
+            }
+        )
+
+    @staticmethod
+    def _as_schema_error(exc: BaseException) -> tuple[SchemaValidationError, str]:
+        if isinstance(exc, ValidationError):
+            reason = f"PydanticValidationError({exc.error_count()})"
+        else:
+            reason = f"{type(exc).__name__}: {str(exc)[:240]}"
+        err = exc if isinstance(exc, SchemaValidationError) else SchemaValidationError(reason)
+        return err, reason
+
+    # ------------------------------------------------------------ core call loop
+    def _run_cfg_attempts(
+        self,
+        cfg: LLMSettings,
+        stage_key: str,
+        base_messages: list[dict[str, str]],
+        response_model: type[BaseModel],
+        post_validator: PostValidator | None,
+        max_output_tokens: int | None,
+        *,
+        fallback_used: bool,
+        fallback_reason: str | None,
+    ) -> Any:
+        messages = list(base_messages)
+        max_tokens = max_output_tokens or cfg.max_output_tokens
+        last_error: SchemaValidationError | None = None
+        last_reason = ""
+
+        for attempt in range(_MAX_OUTER_SCHEMA_ATTEMPTS):
+            client = self._get_client(cfg, stage_key)
+
+            def _call(client: Any = client, messages: list[dict[str, str]] = messages) -> Any:
+                return client.complete_structured(
+                    messages,
+                    response_model,
+                    stage=stage_key,
+                    temperature=cfg.temperature,
+                    max_output_tokens=max_tokens,
+                )
+
+            try:
+                result = run_with_retries(
+                    _call,
+                    max_retries=1,
+                    base_delay_seconds=0.5,
+                    max_delay_seconds=2.0,
+                    retry_on=(RetryableError,),
+                    sleep=self._sleep,
+                )
+            except (SchemaValidationError, ValueError) as exc:
+                last_error, last_reason = self._as_schema_error(exc)
+            else:
+                self.call_log.append(
+                    {
+                        "stage": stage_key,
+                        "model": cfg.model,
+                        "base_url": cfg.base_url,
+                        "attempt": attempt + 1,
+                        "model_used": getattr(result, "model", cfg.model),
+                        "fallback": fallback_used,
+                        "fallback_reason": fallback_reason,
+                    }
+                )
+                try:
+                    data = result.data
+                    if post_validator is not None:
+                        return post_validator(data)
+                    return data
+                except (SchemaValidationError, ValueError) as exc:
+                    last_error, last_reason = self._as_schema_error(exc)
+
+            if attempt + 1 < _MAX_OUTER_SCHEMA_ATTEMPTS:
+                messages = [
+                    *messages,
+                    {
+                        "role": "user",
+                        "content": (
+                            "上一次输出未通过字段契约/代码规则校验（"
+                            f"{last_reason}）。请仅重新输出符合要求的完整 JSON 对象，"
+                            "不要遗漏任何必填字段，不要解释。"
+                        ),
+                    },
+                ]
+
+        raise SchemaValidationError(
+            f"Agent '{stage_key}' failed structured/contract validation after "
+            f"{_MAX_OUTER_SCHEMA_ATTEMPTS} attempts: {last_error}"
+        ) from last_error
+
     def run_structured(
         self,
         stage_key: str,
@@ -105,85 +250,72 @@ class AgentStage:
     ) -> Any:
         """Call LLM with schema + optional code contract check and bounded retries.
 
-        - ``BudgetExceededError`` and ``FatalError`` propagate immediately (never retried).
+        - ``BudgetExceededError`` propagates immediately (never retried, never falls back).
         - ``RetryableError`` gets at most 1 extra bounded retry with backoff via run_with_retries.
         - ``SchemaValidationError`` (Pydantic format or code post-contract failure) gets at most
           1 outer correction retry (``_MAX_OUTER_SCHEMA_ATTEMPTS`` = 2 total outer attempts).
-          The underlying provider's own internal HTTP format-repair loop is separate and still
-          subject to BudgetGuard pre-checks on every HTTP call.
+        - If a stage-specific override is misconfigured or fails at runtime, and the base ``llm``
+          config differs from the resolved stage endpoint, the call falls back once to the base
+          ``llm`` config (DeepSeek) with its own bounded attempt loop.
         """
-        llm_cfg = self.settings.resolve_stage_llm(stage_key)
+        primary_cfg, cfg_fallback_reason = self._resolve_primary_cfg(stage_key)
+        default_cfg = self._default_llm_cfg()
         system_content = (
             f"{self._load_prompt(prompt_name).rstrip()}\n\n## 本次子任务\n{instruction}"
         )
-        messages: list[dict[str, str]] = [
+        base_messages: list[dict[str, str]] = [
             {"role": "system", "content": system_content},
             {"role": "user", "content": context_to_json(payload)},
         ]
-        max_tokens = max_output_tokens or llm_cfg.max_output_tokens
         if self.context_sink is not None:
             self.context_sink(stage_key, payload)
-        last_error: SchemaValidationError | None = None
 
-        for attempt in range(_MAX_OUTER_SCHEMA_ATTEMPTS):
-            client = self._get_client(llm_cfg, stage_key)
-
-            def _call(client: Any = client, messages: list[dict[str, str]] = messages) -> Any:
-                return client.complete_structured(
-                    messages,
-                    response_model,
-                    stage=stage_key,
-                    temperature=llm_cfg.temperature,
-                    max_output_tokens=max_tokens,
-                )
-
-            result = run_with_retries(
-                _call,
-                max_retries=1,
-                base_delay_seconds=0.5,
-                max_delay_seconds=2.0,
-                retry_on=(RetryableError,),
-                sleep=self._sleep,
+        if cfg_fallback_reason is not None:
+            # Stage override could not even be resolved (e.g. missing api_key_env):
+            # run directly against the base llm fallback config.
+            self._record_fallback(stage_key, None, default_cfg, cfg_fallback_reason)
+            return self._run_cfg_attempts(
+                default_cfg,
+                stage_key,
+                base_messages,
+                response_model,
+                post_validator,
+                max_output_tokens,
+                fallback_used=True,
+                fallback_reason=cfg_fallback_reason,
             )
-            self.call_log.append(
-                {
-                    "stage": stage_key,
-                    "model": llm_cfg.model,
-                    "base_url": llm_cfg.base_url,
-                    "attempt": attempt + 1,
-                    "model_used": getattr(result, "model", llm_cfg.model),
-                }
-            )
-            try:
-                data = result.data
-                if post_validator is not None:
-                    return post_validator(data)
-                return data
-            except (SchemaValidationError, ValueError) as exc:
-                if isinstance(exc, ValidationError):
-                    reason = f"PydanticValidationError({exc.error_count()})"
-                else:
-                    reason = f"{type(exc).__name__}: {str(exc)[:240]}"
-                last_error = (
-                    exc if isinstance(exc, SchemaValidationError) else SchemaValidationError(reason)
-                )
-                if attempt + 1 < _MAX_OUTER_SCHEMA_ATTEMPTS:
-                    messages = [
-                        *messages,
-                        {
-                            "role": "user",
-                            "content": (
-                                "上一次输出未通过字段契约/代码规则校验（"
-                                f"{reason}）。请仅重新输出符合要求的完整 JSON 对象，"
-                                "不要遗漏任何必填字段，不要解释。"
-                            ),
-                        },
-                    ]
 
-        raise SchemaValidationError(
-            f"Agent '{stage_key}' failed structured/contract validation after "
-            f"{_MAX_OUTER_SCHEMA_ATTEMPTS} attempts: {last_error}"
-        ) from last_error
+        can_fallback = self.settings.llm.fallback_to_default and not self._same_endpoint(
+            primary_cfg, default_cfg
+        )
+        try:
+            return self._run_cfg_attempts(
+                primary_cfg,
+                stage_key,
+                base_messages,
+                response_model,
+                post_validator,
+                max_output_tokens,
+                fallback_used=False,
+                fallback_reason=None,
+            )
+        except BudgetExceededError:
+            raise
+        except (FatalError, RetryableError, ConfigError, SchemaValidationError) as exc:
+            if not can_fallback:
+                raise
+            reason = f"{type(exc).__name__}: {str(exc)[:200]}"
+            self._record_fallback(stage_key, primary_cfg, default_cfg, reason)
+            return self._run_cfg_attempts(
+                default_cfg,
+                stage_key,
+                base_messages,
+                response_model,
+                post_validator,
+                max_output_tokens,
+                fallback_used=True,
+                fallback_reason=reason,
+            )
 
     def close(self) -> None:
         for client in self._default_clients.values():

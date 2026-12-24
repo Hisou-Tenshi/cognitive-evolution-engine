@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import re
 import time
+import types
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any, TypeVar, Union, get_args, get_origin
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -81,6 +82,36 @@ def _summarize_validation_error(exc: ValidationError) -> str:
         loc = ".".join(str(p) for p in err.get("loc", ()))
         items.append(f"{loc}:{err.get('type', 'invalid')}")
     return ", ".join(items) or "schema_mismatch"
+
+
+def _strip_extra_for_model(data: Any, model_cls: type[BaseModel]) -> Any:
+    """Drop keys not declared on ``model_cls`` (recursively) for real-model extra fields."""
+    if not isinstance(data, dict):
+        return data
+    out: dict[str, Any] = {}
+    for name, field in model_cls.model_fields.items():
+        if name in data:
+            out[name] = _strip_extra_for_annotation(data[name], field.annotation)
+    return out
+
+
+def _strip_extra_for_annotation(value: Any, annotation: Any) -> Any:
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if origin in (Union, types.UnionType):
+        non_none = [a for a in args if a is not type(None)]
+        if len(non_none) == 1:
+            return _strip_extra_for_annotation(value, non_none[0])
+        return value
+    if origin in (list, tuple) and isinstance(value, list):
+        item_type = args[0] if args else Any
+        return [_strip_extra_for_annotation(v, item_type) for v in value]
+    if origin is dict and isinstance(value, dict):
+        val_type = args[1] if len(args) == 2 else Any
+        return {k: _strip_extra_for_annotation(v, val_type) for k, v in value.items()}
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return _strip_extra_for_model(value, annotation)
+    return value
 
 
 class OpenAICompatibleLLMProvider:
@@ -255,7 +286,9 @@ class OpenAICompatibleLLMProvider:
 
             choices = data.get("choices")
             content = ""
+            finish_reason = ""
             if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                finish_reason = str(choices[0].get("finish_reason") or "")
                 message = choices[0].get("message")
                 if isinstance(message, dict):
                     content = _extract_content(message)
@@ -282,8 +315,24 @@ class OpenAICompatibleLLMProvider:
 
             parse_error_summary = "empty_or_non_json"
             try:
-                parsed_json = json.loads(_strip_markdown_fence(content))
-                validated = response_model.model_validate(parsed_json)
+                # strict=False tolerates raw control characters (e.g. unescaped newlines inside
+                # JSON strings) that real models occasionally emit.
+                parsed_json = json.loads(
+                    _strip_markdown_fence(content).lstrip("\ufeff"), strict=False
+                )
+                try:
+                    validated = response_model.model_validate(parsed_json)
+                except ValidationError as exc:
+                    # Real models occasionally include extra keys despite the JSON Schema.
+                    # Strip unknown keys ONLY when every error is extra_forbidden, then
+                    # re-validate; required-field/type errors are never masked.
+                    if exc.errors() and all(
+                        e.get("type") == "extra_forbidden" for e in exc.errors()
+                    ):
+                        stripped = _strip_extra_for_model(parsed_json, response_model)
+                        validated = response_model.model_validate(stripped)
+                    else:
+                        raise
                 return LLMResult(
                     data=validated,
                     raw_text=content,
@@ -292,6 +341,13 @@ class OpenAICompatibleLLMProvider:
                     response_format_mode=mode,
                 )
             except json.JSONDecodeError:
+                if finish_reason == "length":
+                    # Reasoning models count thinking tokens against max_tokens; an empty or
+                    # truncated JSON body means the limit was consumed before output finished.
+                    raise FatalError(
+                        "LLM output truncated by max_output_tokens (finish_reason=length); "
+                        "increase llm.max_output_tokens"
+                    ) from None
                 parse_error_summary = "json_decode_error"
             except ValidationError as exc:
                 parse_error_summary = _summarize_validation_error(exc)
@@ -358,7 +414,9 @@ class OpenAICompatibleEmbeddingProvider(EmbeddingProvider):
         if not self.settings.model:
             raise ConfigError("embedding.model is not configured")
         url = f"{self._base_url()}/embeddings"
-        payload = {"model": self.settings.model, "input": batch}
+        payload: dict[str, Any] = {"model": self.settings.model, "input": batch}
+        if self.settings.send_dimensions:
+            payload["dimensions"] = self.settings.dim
 
         def _once() -> list[list[float]]:
             try:

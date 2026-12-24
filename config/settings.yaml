@@ -19,11 +19,14 @@ llm:
   base_url: "https://api.openai.com/v1"
   model: ""                              # Must be provided via YAML or LLM_MODEL before real calls
   temperature: 0.4                       # Float in [0, 2] or null (omit parameter for reasoning models)
-  max_output_tokens: 8192
+  max_output_tokens: 32768                  # reasoning models count thinking tokens here; 8192 truncates long writer output
   timeout_seconds: 120
   max_retries: 2
   schema_parse_retries: 1
   supports_json_schema: true
+  # Base `llm` config (DeepSeek in .env) is the final fallback for ALL stages:
+  # unset stage overrides resolve here; misconfigured/failing stage overrides fall back here.
+  fallback_to_default: true
   # Per-stage routing (Phase 4 implemented). Keys can be the 11 fine-grained call keys OR role keys:
   #   call keys: explorer_hints, explorer_candidates, value_assess, dedup_judge, zpd, learning_plan,
   #              research_plan, research_synthesize, writer, reviewer, knowledge_updater
@@ -43,6 +46,9 @@ embedding:
   base_url: "http://127.0.0.1:11434/v1"
   model: ""                              # Set via YAML or EMBEDDING_MODEL before real calls
   dim: 1024
+  # Set true to send `dimensions: dim` explicitly (Qwen supports 1536/2048/2560 too;
+  # changing dim requires rebuilding the embeddings index because of manifest fingerprint checks).
+  send_dimensions: false
   batch_size: 32
   timeout_seconds: 60
   max_retries: 2
@@ -121,7 +127,13 @@ review:
   max_article_chars: 12000
 
 research:
-  web_search_provider: "none"            # none | tavily | brave
+  web_search_provider: "none"            # none | tavily | brave（brave 预留未实现；tavily 需配置 TAVILY_API_KEY）
+  tavily_search_depth: "basic"           # basic | advanced（Tavily 通用搜索，预留接口，未配置 Key 时自动跳过）
+  # 最终通用搜索兜底：DeepSeek 自带付费搜索（默认关闭；配置 endpoint/model/key 后启用，排在检索链最后）
+  deepseek_search_enabled: false
+  deepseek_search_endpoint_url: ""       # 付费搜索 HTTP 端点（POST {query, max_results, model}）
+  deepseek_search_model: ""
+  deepseek_search_api_key_env: "LLM_API_KEY"
   max_search_queries: 8                  # 单轮 Researcher 计划最大查询数
   max_run_search_queries: 24             # 整个 Run（含顺位重规划）累计搜索查询硬顶
   max_results_per_query: 8
@@ -130,6 +142,7 @@ research:
   max_kept_sources: 12
   min_verified_sources: 4
   min_foundational_sources: 1
+  min_evidence_sources: 1
   max_chars_per_source: 8000
   max_total_material_chars: 60000
   fetch_timeout_seconds: 15

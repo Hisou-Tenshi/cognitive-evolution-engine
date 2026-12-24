@@ -273,8 +273,13 @@ def make_article(
         f"## 问题引入\n我们从日常直觉出发讨论熵的概念边界。{s1.source_id}\n\n"
         f"核心原理推导引用权威教材来源[^{s1.source_id}]，实验证据引用论文来源[^{s2.source_id}]。\n\n"
     )
-    while len(body) < 600:
-        body += "通过具体可验证的微观机制解释因果链条，而不是堆砌文献摘要。\n"
+    # Real published articles must pass the writer hard gate (>= 2200 chars by default);
+    # keep the factory article realistic so publication/site gates exercise the same data shape.
+    while len(body) < 2300:
+        body += (
+            "通过具体可验证的微观机制解释因果链条，区分相关关系与因果关系，"
+            "并说明模型适用的边界条件与实验证据。\n"
+        )
 
     qs = questions or [
         make_question("q1", qtype=QuestionType.SINGLE_CHOICE, dim=AbilityDimension.CONCEPT),

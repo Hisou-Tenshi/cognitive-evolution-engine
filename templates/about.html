@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}关于 · {{ site.title }}{% endblock %}
+{% block content %}
+<h1>关于这个站点</h1>
+<p class="lead">{{ site.title }} 是一个面向个人长期认知拓展的有限循环系统：每天探索一个值得理解的新主题，研究可靠资料，围绕原理、机制与因果关系撰写解释型中文文章。</p>
+
+<section class="panel">
+  <h2>设计原则</h2>
+  <ul>
+    <li><strong>探索而非考试：</strong>文章后的客观题只用于帮助你自己检验理解，不计分、不排名、不强制。</li>
+    <li><strong>反馈完全自愿且不“记仇”：</strong>你可以只读不答，也可以标记“拿不准”或“完全不会”。这些反馈只用于调整后续文章的讲解深度与先修桥接，不会改变选题方向。</li>
+    <li><strong>解释优先：</strong>重点在于讲清机制与因果链条，而不是堆砌术语或文献综述。</li>
+    <li><strong>可验证来源：</strong>每篇文章的参考资料均经过代码核验，正文引用可回溯到对应来源。</li>
+    <li><strong>隐私本地化：</strong>本站为纯静态站点，不含追踪、广告或外部字体 CDN；作答反馈只在浏览器本地生成 JSON 文件。</li>
+  </ul>
+</section>
+
+<section class="panel">
+  <h2>如何使用</h2>
+  <ol>
+    <li>在首页或“文章”页选择感兴趣的主题阅读。</li>
+    <li>读完正文后，可展开“查看答案与逐项解析”自行核对。</li>
+    <li>若愿意记录反馈，可在题目区勾选选项并选择把握程度，再点击“下载反馈 JSON”。</li>
+    <li>在本地终端运行 <code>python -m cognitive_engine feedback submit --file &lt;文件路径&gt;</code> 导入反馈。</li>
+  </ol>
+</section>
+{% endblock %}

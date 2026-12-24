@@ -162,6 +162,76 @@ def test_llm_non_schema_400_does_not_trigger_format_fallback() -> None:
     assert "context length exceeded" not in str(exc_info.value)
 
 
+def test_llm_structured_tolerates_control_chars_and_fails_fast_on_length_truncation() -> None:
+    # Raw newline inside a JSON string is invalid strict JSON but common from real models.
+    raw = '{"title":"line1\nline2","score":0.5}'.replace("\\n", "\n")
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_chat_payload(raw))
+
+    ok_client = httpx.Client(transport=httpx.MockTransport(ok_handler))
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=ok_client)
+    res = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+    )
+    assert "line1" in res.data.title and "line2" in res.data.title
+
+    # finish_reason=length with truncated/empty content -> FatalError (no wasteful repair retry).
+    calls = []
+
+    def trunc_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        payload = _chat_payload("")
+        payload["choices"][0]["finish_reason"] = "length"
+        return httpx.Response(200, json=payload)
+
+    trunc_client = httpx.Client(transport=httpx.MockTransport(trunc_handler))
+    trunc_provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=trunc_client)
+    with pytest.raises(FatalError, match="max_output_tokens"):
+        trunc_provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert len(calls) == 1
+
+
+def test_llm_structured_strips_extra_forbidden_keys_from_real_models() -> None:
+    from pydantic import BaseModel, ConfigDict
+
+    class _Item(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str
+
+    class _Outer(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        items: list[_Item]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_chat_payload(
+                '{"items":[{"name":"a","extra_item":1}],"extra_top":2,"candidates":[]}'
+            ),
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=client)
+    res = provider.complete_structured(
+        [{"role": "user", "content": "x"}], _Outer, stage="explorer_hints"
+    )
+    assert [i.name for i in res.data.items] == ["a"]
+
+    # Non-extra validation errors are still rejected (never masked).
+    def bad_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_chat_payload('{"items":[{"wrong":1}]}'))
+
+    bad_client = httpx.Client(transport=httpx.MockTransport(bad_handler))
+    bad_provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=bad_client)
+    with pytest.raises(SchemaValidationError):
+        bad_provider.complete_structured(
+            [{"role": "user", "content": "x"}], _Outer, stage="explorer_hints"
+        )
+
+
 def test_llm_markdown_fence_and_schema_repair_retry() -> None:
     calls = []
 
@@ -320,6 +390,32 @@ def test_embedding_batching_dim_normalization_and_retry() -> None:
         assert len(vec) == 4
         assert math.sqrt(sum(x * x for x in vec)) == pytest.approx(1.0, abs=1e-5)
     assert provider.embed([]) == []
+
+
+def test_embedding_send_dimensions_flag_payload() -> None:
+    seen_bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen_bodies.append(body)
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    # Default: dimensions NOT sent (compatible with servers rejecting unknown fields).
+    p_off = OpenAICompatibleEmbeddingProvider(
+        EmbeddingSettings(model="emb", dim=2), http_client=client, sleep=lambda _: None
+    )
+    p_off.embed(["x"])
+    assert "dimensions" not in seen_bodies[-1]
+
+    # Enabled: explicit dimensions passed through so providers like Qwen return higher dims.
+    p_on = OpenAICompatibleEmbeddingProvider(
+        EmbeddingSettings(model="emb", dim=2, send_dimensions=True),
+        http_client=client,
+        sleep=lambda _: None,
+    )
+    p_on.embed(["x"])
+    assert seen_bodies[-1]["dimensions"] == 2
 
 
 def test_embedding_dim_mismatch_rejected() -> None:

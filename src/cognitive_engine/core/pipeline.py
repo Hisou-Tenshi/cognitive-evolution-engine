@@ -239,11 +239,14 @@ class DailyPipeline:
         skipped_reason: str | None = None,
     ) -> PipelineOutcome:
         st = self.run_store.load_run(run_id)
+        actually_published = st.status == RunStatus.COMPLETED and (
+            st.stages["publish"].status == StageStatus.COMPLETED
+        )
         return PipelineOutcome(
             run_id=run_id,
             status=st.status,
             dry_run=st.dry_run,
-            published=published,
+            published=published or actually_published,
             skipped_reason=skipped_reason,
             selected_article_id=st.selected_article_id,
             selected_candidate_id=st.selected_candidate_id,
@@ -496,6 +499,7 @@ class DailyPipeline:
                 profile_store=profile_store,
                 retrieval=retrieval,
                 art_store=art_store,
+                embedder=embedder,
                 explorer=explorer,
                 planner=planner,
                 zpd=zpd,
@@ -1149,26 +1153,71 @@ class DailyPipeline:
 
     # 10 ---------------------------------------------------------------- publish
     def _h_publish(self, ctx: _RunContext, paths: list[str]) -> None:
-        st = self.run_store.load_run(ctx.run_id)
-        self._save_json_artifact(
-            ctx.run_id,
-            "publish_deferred.json",
-            {
-                "stage": "publish",
-                "deferred_to_phase": 5,
-                "publication_executed": False,
-                "html_rendered": False,
-                "git_committed": False,
-                "git_pushed": False,
-                "article_id": st.selected_article_id,
-                "target_date": ctx.target_date,
-                "staged_artifacts_dir": f"runtime/runs/{ctx.run_id}/artifacts",
-            },
-            paths,
+        from cognitive_engine.publishing.publication import (
+            PublicationGateError,
+            build_dry_run_preview,
+            publish_run,
         )
+
+        st = self.run_store.load_run(ctx.run_id)
+        extra_secrets = self._secrets_for_redaction()
+        extra_private_paths = [str(self.private_state_dir)]
+        if st.dry_run:
+            # Dry Run: never writes public directories; render isolated preview under the
+            # private run dir and keep the publish stage SKIPPED (publication deferred).
+            try:
+                preview = build_dry_run_preview(
+                    settings=self.settings,
+                    taxonomy=self.taxonomy,
+                    public_repo_root=self.public_repo_root,
+                    run_dir=ctx.run_dir,
+                    run_id=ctx.run_id,
+                    extra_secrets=extra_secrets,
+                    extra_private_paths=extra_private_paths,
+                )
+            except (PublicationGateError, ValueError) as exc:
+                raise _PipelineAbort(f"dry_run_preview_failed: {exc}") from exc
+            self._save_json_artifact(
+                ctx.run_id,
+                "publish_deferred.json",
+                {
+                    "stage": "publish",
+                    "dry_run": True,
+                    "publication_executed": False,
+                    "html_rendered": True,
+                    "preview": preview,
+                    "article_id": st.selected_article_id,
+                    "target_date": ctx.target_date,
+                },
+                paths,
+            )
+            self.run_store.transition_stage(
+                ctx.run_id,
+                "publish",
+                StageStatus.SKIPPED,
+                artifact_paths=paths,
+            )
+            return
+
+        try:
+            receipt = publish_run(
+                settings=self.settings,
+                taxonomy=self.taxonomy,
+                public_repo_root=self.public_repo_root,
+                run_dir=ctx.run_dir,
+                run_id=ctx.run_id,
+                embedder=getattr(ctx, "embedder", None),
+                extra_secrets=extra_secrets,
+                extra_private_paths=extra_private_paths,
+            )
+        except PublicationGateError as exc:
+            raise _PipelineAbort(f"publication_gates_failed: {exc}") from exc
+        receipt["article_id"] = st.selected_article_id
+        receipt["target_date"] = ctx.target_date
+        self._save_json_artifact(ctx.run_id, "publish_receipt.json", receipt, paths)
         self.run_store.transition_stage(
             ctx.run_id,
             "publish",
-            StageStatus.SKIPPED,
+            StageStatus.COMPLETED,
             artifact_paths=paths,
         )

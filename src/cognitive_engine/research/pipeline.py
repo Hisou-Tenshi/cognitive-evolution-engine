@@ -7,7 +7,7 @@ ResearchSettings caps (results per query, pages to fetch, kept sources, material
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from urllib.parse import urlparse
 
 import httpx
@@ -16,9 +16,8 @@ from cognitive_engine.core.budget import BudgetGuard
 from cognitive_engine.core.config import ResearchSettings
 from cognitive_engine.core.errors import RetryableError
 from cognitive_engine.research.search import (
-    CrossrefSearchProvider,
-    OpenAlexSearchProvider,
     SearchProvider,
+    build_search_providers,
 )
 from cognitive_engine.research.types import (
     ResearchMaterials,
@@ -57,6 +56,7 @@ class ResearchCollector:
         *,
         search_providers: Sequence[SearchProvider] | None = None,
         http_client: httpx.Client | None = None,
+        environ: Mapping[str, str] | None = None,
     ) -> None:
         self.settings = settings
         self.budget = budget
@@ -65,21 +65,11 @@ class ResearchCollector:
             timeout=settings.fetch_timeout_seconds,
             follow_redirects=True,
         )
+        # Default chain: OpenAlex -> Crossref -> Tavily (optional) -> DeepSeek search (optional).
         self.search_providers: list[SearchProvider] = (
             list(search_providers)
             if search_providers is not None
-            else [
-                OpenAlexSearchProvider(
-                    self.http,
-                    timeout=settings.fetch_timeout_seconds,
-                    mailto=settings.crossref_mailto,
-                ),
-                CrossrefSearchProvider(
-                    self.http,
-                    timeout=settings.fetch_timeout_seconds,
-                    mailto=settings.crossref_mailto,
-                ),
-            ]
+            else build_search_providers(settings, self.http, environ)
         )
 
     def close(self) -> None:
@@ -395,7 +385,38 @@ class ResearchCollector:
                 remaining_pages,
                 max(0, page_limit - self.budget.ledger.pages_fetched),
             )
-        to_verify = [c for _, c in indexed[:remaining_pages]]
+        # Fair page-fetch allocation: reserve slots for evidence sources so that a plentiful
+        # foundational result set cannot starve the evidence bucket (real search returns up to
+        # max_results_per_query hits per query).
+        f_cands = [
+            c for _, c in indexed if c.source_category == SourceCategory.FOUNDATIONAL
+        ]
+        e_cands = [c for _, c in indexed if c.source_category == SourceCategory.EVIDENCE]
+        if remaining_pages <= 0:
+            to_verify = []
+        elif not f_cands:
+            to_verify = e_cands[:remaining_pages]
+        elif not e_cands:
+            to_verify = f_cands[:remaining_pages]
+        else:
+            min_f_needed = min(rs.min_foundational_sources, len(f_cands))
+            e_quota = min(len(e_cands), max(1, remaining_pages // 3))
+            if remaining_pages - e_quota < min_f_needed:
+                e_quota = max(0, remaining_pages - min_f_needed)
+            f_quota = remaining_pages - e_quota
+            selected = f_cands[:f_quota] + e_cands[:e_quota]
+            used = {id(c) for c in selected}
+            leftover = remaining_pages - len(selected)
+            for c in f_cands + e_cands:
+                if leftover <= 0:
+                    break
+                if id(c) not in used:
+                    selected.append(c)
+                    used.add(id(c))
+                    leftover -= 1
+            order = {id(c): i for i, (_, c) in enumerate(indexed)}
+            selected.sort(key=lambda c: order[id(c)])
+            to_verify = selected
         if not to_verify:
             return ResearchMaterials(
                 sufficient=False, shortfall_reason="run_page_fetch_budget_exhausted"
@@ -477,12 +498,14 @@ class ResearchCollector:
         sufficient = (
             len(final_materials) >= rs.min_verified_sources
             and len(f_ids) >= rs.min_foundational_sources
+            and len(e_ids) >= rs.min_evidence_sources
         )
         reason = ""
         if not sufficient:
             reason = (
                 f"verified_sources={len(final_materials)} (min {rs.min_verified_sources}), "
-                f"foundational={len(f_ids)} (min {rs.min_foundational_sources})"
+                f"foundational={len(f_ids)} (min {rs.min_foundational_sources}), "
+                f"evidence={len(e_ids)} (min {rs.min_evidence_sources})"
             )
         return ResearchMaterials(
             sources=[m.source for m in final_materials],

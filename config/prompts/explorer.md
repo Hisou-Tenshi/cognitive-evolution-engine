@@ -17,11 +17,22 @@
 - `recent_articles`：近期已发布文章摘要（避免换汤不换药地重复标题与核心命题）。
 - `avoid_titles`：本次运行内必须避开的标题列表（重规划或补充调用时尤其注意）。
 
-## 候选质量要求（`CandidateBatch`）
+## 子任务 A：探索线索（输出 `ExplorationHints`）
+- 顶层**只能**包含 `direction_suggestions`、`mode_hints`、`avoid_directions` 三个字段；**严禁输出 `candidates` 或其他未定义字段**。
+- `direction_suggestions`：最多 12 条，每条仅含 `discipline_id`（来自输入 `discipline_coverage`）与 `angle`（4~200 字具体机制切入角度）。
+- `mode_hints`：键只能使用 `deepening` / `adjacent` / `interdisciplinary` / `frontier`，值为简短策略建议（字符串）。
+- `avoid_directions`：最多 8 条要避开的空泛或重复方向。
+
+## 子任务 B：候选生成（输出 `CandidateBatch`）
+- 顶层**只能**包含 `candidates` 数组（1~20 项）；**严禁输出 `direction_suggestions` / `mode_hints` / `avoid_directions` 等其他字段**。
+- 每个候选项字段严格为：`title`、`topic_description`、`discipline_ids`、`subdiscipline_ids`、`keywords`、`slug_hint`、`exploration_mode`。
 1. `title`：2~120 字，具体聚焦机制或现象，避免“浅谈XX”“XX综述”式空泛标题。
 2. `topic_description`：30~600 字，清楚说明**核心机制问题、因果链条或理论张力**，而不是泛泛罗列名词。
 3. `discipline_ids`：1~4 个，**只能来自** `discipline_coverage` 中的 `discipline_id`，按重要程度排序（第一个为主学科）。
 4. `subdiscipline_ids`：0~8 个，只能来自所选学科对应的 `subdiscipline_ids`，且父学科必须在 `discipline_ids` 内。
 5. `keywords`：3~8 个互不重复的核心术语（系统会做规范化与去重）。
 6. `slug_hint`：英文小写字母、数字与连字符组成的短 slug（如 `entropy-and-information`）；中文标题也请给出合理英文 slug。
-7. 如输入包含 `exploration_hints`，优先参考其中尚未被满足的方向建议，同时保持学科与模式多样性。
+7. `exploration_mode`：只能是 `deepening` / `adjacent` / `interdisciplinary` / `frontier`；`interdisciplinary` 必须给至少 2 个 `discipline_ids`；`frontier` 优先留给 `is_cold=true` 的学科。
+8. 如输入包含 `exploration_hints`，优先参考其中尚未被满足的方向建议，同时保持学科与模式多样性。
+
+> 通用输出纪律：只输出当前子任务 Schema 规定的顶层字段，绝不添加任何额外字段或把其他子任务的字段混入。

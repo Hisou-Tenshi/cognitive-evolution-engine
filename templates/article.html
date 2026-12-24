@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "_macros.html" import quiz_item, source_item %}
+{% block title %}{{ article.title }} · {{ site.title }}{% endblock %}
+{% block description %}{{ article.summary }}{% endblock %}
+{% block content %}
+<article>
+  <header class="article-header">
+    <h1>{{ article.title }}</h1>
+    <div class="meta-row">
+      <time datetime="{{ article.publish_date }}">{{ article.publish_date }}</time>
+      <span class="badge">{{ article.mode_label }}</span>
+      {% for d in article.discipline_tags %}
+      <a class="tag" href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a>
+      {% endfor %}
+    </div>
+    <p class="summary">{{ article.summary }}</p>
+    <div class="meta-row">
+      {% for kw in article.keywords %}<span class="tag">#{{ kw }}</span>{% endfor %}
+    </div>
+  </header>
+
+  {% if article.learning_objectives %}
+  <section class="panel" aria-labelledby="objectives-heading">
+    <h2 id="objectives-heading">阅读目标</h2>
+    <ul class="objectives">
+      {% for obj in article.learning_objectives %}<li>{{ obj }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <div class="article-body">
+    {{ article.body_html|safe }}
+  </div>
+
+  <section class="panel" aria-labelledby="concepts-heading">
+    <h2 id="concepts-heading">核心概念</h2>
+    <ul class="concept-list">
+      {% for c in article.concepts %}
+      <li><a class="tag" href="{{ site.root }}/knowledge/#concept-{{ c.concept_id }}">{{ c.name }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel" aria-labelledby="sources-heading">
+    <h2 id="sources-heading">参考资料</h2>
+    {% if article.sources_foundational %}
+    <h3>基础来源（教材 / 课程 / 百科）</h3>
+    <ol class="sources-list">
+      {% for src in article.sources_foundational %}{{ source_item(src, src.number) }}{% endfor %}
+    </ol>
+    {% endif %}
+    {% if article.sources_evidence %}
+    <h3>证据来源（论文 / 实验 / 报告）</h3>
+    <ol class="sources-list">
+      {% for src in article.sources_evidence %}{{ source_item(src, src.number) }}{% endfor %}
+    </ol>
+    {% endif %}
+  </section>
+
+  <section class="panel" id="quiz-root" data-article-id="{{ article.article_id }}" aria-labelledby="quiz-heading">
+    <h2 id="quiz-heading">客观检验题</h2>
+    <p class="muted">题目完全自愿作答：每题可只选答案、只声明“完全不会”，或留空。勾选“拿不准 / 完全不会”不会计入掌握度提升；答案与逐项解析可随时展开查看。</p>
+    {% for q in article.questions %}
+    {{ quiz_item(q, article.article_id) }}
+    {% endfor %}
+    <div class="feedback-export">
+      <h3>导出本次作答反馈</h3>
+      <p class="muted">所有操作只在本地浏览器完成，不会自动上传或发送任何数据。下载 JSON 后可在终端提交：</p>
+      <div class="export-actions">
+        <button type="button" class="button" id="export-feedback">下载反馈 JSON</button>
+        <button type="button" class="button secondary" id="copy-feedback">复制反馈 JSON</button>
+      </div>
+      <p id="export-status" class="export-status" aria-live="polite"></p>
+      <p class="terminal-hint">python -m cognitive_engine feedback submit --file &lt;下载的文件路径&gt;</p>
+    </div>
+  </section>
+
+  <nav class="article-nav" aria-label="文章导航">
+    <span>{% if article.prev_article %}<a href="{{ article.prev_article.url }}">← {{ article.prev_article.title }}</a>{% endif %}</span>
+    <span>{% if article.next_article %}<a href="{{ article.next_article.url }}">{{ article.next_article.title }} →</a>{% endif %}</span>
+  </nav>
+</article>
+{% endblock %}

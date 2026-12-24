@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import article_card %}
+{% block title %}{{ discipline.name }} · 学科 · {{ site.title }}{% endblock %}
+{% block content %}
+<p class="muted"><a href="{{ site.root }}/disciplines/">← 返回学科总览</a></p>
+<h1>{{ discipline.name }} <span class="muted">{{ discipline.id }}</span></h1>
+<p>{{ discipline.description }}</p>
+
+<section class="panel">
+  <h2>覆盖统计</h2>
+  <ul>
+    <li>长期等效篇数：{{ "%.2f"|format(discipline.long_count) }} 篇（占比 {{ "%.1f"|format(discipline.long_share * 100) }}%）</li>
+    <li>近期窗口等效篇数：{{ "%.2f"|format(discipline.recent_count) }} 篇（占比 {{ "%.1f"|format(discipline.recent_share * 100) }}%）</li>
+    <li>目标长期占比：{{ "%.1f"|format(discipline.target_share * 100) }}%</li>
+  </ul>
+</section>
+
+<section>
+  <h2>相关文章（{{ discipline.articles|length }}）</h2>
+  {% if discipline.articles %}
+  <div class="card-grid">
+    {% for a in discipline.articles %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
+  </div>
+  {% else %}
+  <p class="empty-state">该学科还没有已发布文章。</p>
+  {% endif %}
+</section>
+
+{% if discipline.cross_articles %}
+<section>
+  <h2>跨学科关联文章</h2>
+  <p class="muted">这些文章同时关联了其他学科，并在本学科中按权重分摊计入。</p>
+  <div class="card-grid">
+    {% for a in discipline.cross_articles %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <h2>下属小类</h2>
+  <ul class="knowledge-list">
+    {% for sub in discipline.subdisciplines %}
+    <li class="knowledge-item">
+      <h3>{{ sub.name }} <span class="muted">{{ sub.id }}</span></h3>
+      <p>{{ sub.description }}</p>
+      {% if sub.count %}<p class="muted">关联文章权重合计：{{ "%.2f"|format(sub.count) }} 篇</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

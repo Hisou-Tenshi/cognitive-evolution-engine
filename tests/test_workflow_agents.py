@@ -9,6 +9,7 @@ import httpx
 import pytest
 from tests.factories import make_article, make_concept, make_zpd_report
 from tests.workflow_helpers import (
+    FakeSearchProvider,
     default_candidate_batch,
     make_dedup_batch,
     make_dossier,
@@ -69,6 +70,7 @@ from cognitive_engine.schemas.common import (
     ProposalRelationType,
     RelationType,
     SourceCategory,
+    SourceKind,
 )
 from cognitive_engine.schemas.exploration import RecallPacket, TopicCandidate
 from cognitive_engine.schemas.knowledge import (
@@ -337,6 +339,116 @@ def test_three_tier_stage_routing_and_factory_binding(config_dir: Path, budget: 
     )
     with pytest.raises(ConfigError):
         s_bad.resolve_stage_llm("explorer_hints")
+
+
+def test_base_llm_is_universal_final_fallback(config_dir: Path):
+    """Stage override missing/broken/failing must fall back to base llm (DeepSeek); budget never."""
+
+    def _settings(stage_overrides: dict, *, fallback: bool = True):
+        return load_settings(
+            config_dir=config_dir,
+            environ={
+                "LLM_API_KEY": "sk-default-1234567890abcdef",
+                "ALT_PROVIDER_KEY": "sk-alt-secret-abcdef123456",
+            },
+            overrides={
+                "llm": {
+                    "model": "deepseek-default",
+                    "base_url": "https://deepseek.example/v1",
+                    "fallback_to_default": fallback,
+                    "stage_overrides": stage_overrides,
+                }
+            },
+        )
+
+    override_ok = {
+        "explorer": {
+            "model": "explorer-alt",
+            "base_url": "https://alt.example/v1",
+            "api_key_env": "ALT_PROVIDER_KEY",
+        }
+    }
+
+    def _run(s, primary_mock, fallback_mock):
+        seen: list[tuple[str, str]] = []
+
+        def _factory(cfg, stage_key: str):
+            seen.append((cfg.model, stage_key))
+            return primary_mock if cfg.model == "explorer-alt" else fallback_mock
+
+        b = BudgetGuard(BudgetLimits.from_settings(s), s.llm.pricing)
+        ag = ExplorerAgent(
+            s,
+            b,
+            taxonomy=Taxonomy(load_disciplines()),
+            client_factory=_factory,
+            sleep=lambda _s: None,
+        )
+        hints = ag.propose_exploration_hints(
+            coverage=compute_coverage([], ag.taxonomy), recent_articles=[]
+        )
+        return ag, b, seen, hints
+
+    # 1) Stage override endpoint raises FatalError (e.g. model 404) -> base llm fallback.
+    s1 = _settings(override_ok)
+    primary = ScriptedMockLLM(lambda n, st, m, model: FatalError("model not found"))
+    fallback = ScriptedMockLLM(lambda n, st, m, model: make_hints().model_dump(mode="json"))
+    ag1, b1, seen1, hints1 = _run(s1, primary, fallback)
+    assert hints1.direction_suggestions
+    assert seen1 == [("explorer-alt", "explorer_hints"), ("deepseek-default", "explorer_hints")]
+    assert len(ag1.fallback_log) == 1
+    fb1 = ag1.fallback_log[0]
+    assert fb1["from_model"] == "explorer-alt" and fb1["to_model"] == "deepseek-default"
+    assert fb1["reason"].startswith("FatalError")
+    assert len(primary.calls_for_stage("explorer_hints")) == 1  # FatalError not retried
+    assert len(fallback.calls_for_stage("explorer_hints")) == 1
+    assert b1.ledger.total_llm_calls == 1  # only fallback success recorded
+    assert ag1.call_log[-1]["fallback"] is True
+
+    # 2) Stage override schema/contract exhausted (2 outer attempts) -> base llm fallback.
+    primary_bad = ScriptedMockLLM(lambda n, st, m, model: {"not_hints": True})
+    fallback2 = ScriptedMockLLM(lambda n, st, m, model: make_hints().model_dump(mode="json"))
+    ag2, b2, _, _ = _run(s1, primary_bad, fallback2)
+    assert len(primary_bad.calls_for_stage("explorer_hints")) == 2
+    assert len(fallback2.calls_for_stage("explorer_hints")) == 1
+    assert ag2.fallback_log[0]["reason"].startswith("SchemaValidationError")
+    assert b2.ledger.total_llm_calls == 1
+
+    # 3) Stage override misconfigured (missing api_key_env) -> resolve ConfigError -> fallback.
+    s3 = _settings(
+        {
+            "explorer": {
+                "model": "explorer-alt",
+                "base_url": "https://alt.example/v1",
+                "api_key_env": "MISSING_STAGE_KEY",
+            }
+        }
+    )
+    unused = ScriptedMockLLM(lambda n, st, m, model: FatalError("must not be called"))
+    fallback3 = ScriptedMockLLM(lambda n, st, m, model: make_hints().model_dump(mode="json"))
+    ag3, b3, seen3, hints3 = _run(s3, unused, fallback3)
+    assert hints3.direction_suggestions
+    assert seen3 == [("deepseek-default", "explorer_hints")]
+    assert ag3.fallback_log[0]["reason"].startswith("ConfigError")
+    assert ag3.fallback_log[0]["from_model"] is None
+    assert len(unused.calls) == 0
+    assert b3.ledger.total_llm_calls == 1
+
+    # 4) BudgetExceededError on stage override NEVER falls back (hard cap wins).
+    s4 = _settings(override_ok)
+    primary_budget = ScriptedMockLLM(lambda n, st, m, model: BudgetExceededError("cap reached"))
+    fallback4 = ScriptedMockLLM(lambda n, st, m, model: make_hints().model_dump(mode="json"))
+    with pytest.raises(BudgetExceededError):
+        _run(s4, primary_budget, fallback4)
+    assert len(fallback4.calls) == 0
+
+    # 5) fallback_to_default=False disables runtime fallback.
+    s5 = _settings(override_ok, fallback=False)
+    primary5 = ScriptedMockLLM(lambda n, st, m, model: FatalError("model not found"))
+    fallback5 = ScriptedMockLLM(lambda n, st, m, model: make_hints().model_dump(mode="json"))
+    with pytest.raises(FatalError):
+        _run(s5, primary5, fallback5)
+    assert len(fallback5.calls) == 0
 
 
 # ------------------------------------------------------------- Explorer rules
@@ -768,6 +880,234 @@ def test_doi_mismatch_rejected_and_ssrf_blocked_and_query_budget():
     finally:
         rc.close()
         bad_client.close()
+
+
+def test_research_collector_fair_evidence_quota_and_min_evidence(
+    settings: Settings, budget: BudgetGuard
+):
+    def heavy_search(query: str, limit: int, category: SourceCategory):
+        q_idx = sum(ord(ch) for ch in query) % 1000
+        return [
+            make_search_candidate(i, category, prefix=f"https://www.britannica.com/q{q_idx}")
+            for i in range(limit)
+        ]
+
+    rc = ResearchCollector(
+        settings.research,
+        budget,
+        search_providers=[FakeSearchProvider(heavy_search)],
+        http_client=make_offline_http_client(),
+    )
+    plan = ResearchPlan(
+        queries=[
+            "q1 textbook course",
+            "q2 encyclopedia overview",
+            "q3 experiment paper",
+            "q4 empirical evidence",
+        ],
+        foundational_focus=["f"],
+        evidence_focus=["e"],
+    )
+    try:
+        mats = rc.collect(plan)
+    finally:
+        rc.close()
+    assert mats.sufficient is True
+    assert len(mats.foundational_source_ids) >= 1
+    assert len(mats.evidence_source_ids) >= 1
+    assert len(mats.sources) == len(mats.foundational_source_ids) + len(mats.evidence_source_ids)
+
+    # Evidence bucket empty -> not sufficient even with plenty of foundational sources.
+    def foundational_only(query: str, limit: int, category: SourceCategory):
+        if category == SourceCategory.EVIDENCE:
+            return []
+        q_idx = sum(ord(ch) for ch in query) % 1000
+        return [
+            make_search_candidate(i, category, prefix=f"https://www.britannica.com/f{q_idx}")
+            for i in range(limit)
+        ]
+
+    b2 = BudgetGuard(BudgetLimits.from_settings(settings), settings.llm.pricing)
+    rc2 = ResearchCollector(
+        settings.research,
+        b2,
+        search_providers=[FakeSearchProvider(foundational_only)],
+        http_client=make_offline_http_client(),
+    )
+    try:
+        mats2 = rc2.collect(plan)
+    finally:
+        rc2.close()
+    assert mats2.sufficient is False
+    assert mats2.evidence_source_ids == []
+    assert "evidence=0" in mats2.shortfall_reason
+
+
+def test_research_dossier_coerces_object_items_in_string_lists():
+    from cognitive_engine.schemas.workflow import ResearchDossier
+
+    d = ResearchDossier.model_validate(
+        {
+            "topic_summary": "主题摘要" * 12,
+            "core_mechanism_summary": "核心机制摘要" * 12,
+            "mechanisms": [{"statement": "机制说明内容", "source_ids": ["src_000000000001"]}],
+            "causal_chains": [{"statement": "因果链条内容", "source_ids": ["src_000000000001"]}],
+            "intuitive_analogies": [{"analogy": "沙堆类比", "boundary": "仅限临界附近"}],
+            "controversies": [{"claim": "争议观点", "note": "尚未定论"}],
+            "boundary_conditions": [{"condition": "平衡态附近"}],
+            "common_misconceptions": [{"misconception": "常见误解", "correction": "纠正说明"}],
+        }
+    )
+    assert d.intuitive_analogies == ["沙堆类比；仅限临界附近"]
+    assert d.controversies == ["争议观点；尚未定论"]
+    assert d.boundary_conditions == ["平衡态附近"]
+    assert d.common_misconceptions == ["常见误解；纠正说明"]
+
+
+def test_tavily_and_deepseek_search_providers_and_chain(config_dir: Path):
+    from cognitive_engine.research.search import (
+        DeepSeekSearchProvider,
+        TavilySearchProvider,
+        build_search_providers,
+    )
+
+    calls: list[tuple[str, str, dict]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        calls.append((str(req.url), req.headers.get("authorization", ""), body))
+        if req.url.host == "api.tavily.com":
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "title": "Tavily explainer on ratchets",
+                            "url": "https://example.org/ratchet",
+                            "content": "mechanism details " * 20,
+                            "score": 0.9,
+                        },
+                        {
+                            "title": "Bad internal url",
+                            "url": "http://127.0.0.1/secret",
+                            "content": "x" * 30,
+                        },
+                    ]
+                },
+            )
+        if req.url.host == "search.deepseek.test":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "title": "DeepSeek search hit",
+                            "url": "https://example.org/ds",
+                            "snippet": "snippet " * 10,
+                            "score": 0.8,
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        tv = TavilySearchProvider(client, "tvly-secret-key", timeout=5)
+        hits = tv.search("Brownian ratchet mechanism", 5, category=SourceCategory.EVIDENCE)
+        assert len(hits) == 1  # SSRF URL dropped
+        assert hits[0].search_provider == "tavily"
+        assert hits[0].source_kind == SourceKind.WEB_ARTICLE
+        assert calls[-1][0] == "https://api.tavily.com/search"
+        assert calls[-1][1] == "Bearer tvly-secret-key"
+        assert calls[-1][2]["max_results"] == 5 and calls[-1][2]["include_answer"] is False
+
+        ds = DeepSeekSearchProvider(
+            client,
+            "ds-secret-key",
+            "https://search.deepseek.test/v1/search",
+            model="deepseek-search",
+            timeout=5,
+        )
+        dhits = ds.search("ratchet", 3, category=SourceCategory.FOUNDATIONAL)
+        assert len(dhits) == 1 and dhits[0].search_provider == "deepseek_search"
+        assert calls[-1][1] == "Bearer ds-secret-key"
+        assert calls[-1][2]["model"] == "deepseek-search"
+
+        # Non-200 -> RetryableError so ResearchCollector can fail over to the next provider.
+        bad_client = httpx.Client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(429, json={}))
+        )
+        try:
+            with pytest.raises(RetryableError):
+                TavilySearchProvider(bad_client, "k", timeout=5).search(
+                    "q", 2, category=SourceCategory.EVIDENCE
+                )
+        finally:
+            bad_client.close()
+
+        # Chain builder: default none -> 2 scholarly; tavily w/o key -> skipped; with key -> 3;
+        # deepseek enabled + endpoint + key -> appended LAST (4 providers).
+        s = load_settings(
+            config_dir=config_dir,
+            environ={"TAVILY_API_KEY": "tvly-key", "LLM_API_KEY": "sk-ds-key"},
+        )
+        chain0 = build_search_providers(s.research, client, environ={})
+        assert [type(x).__name__ for x in chain0] == [
+            "OpenAlexSearchProvider",
+            "CrossrefSearchProvider",
+        ]
+        s_tv = s.model_copy(
+            update={
+                "research": s.research.model_copy(
+                    update={"web_search_provider": "tavily", "tavily_search_depth": "advanced"}
+                )
+            }
+        )
+        chain_nokey = build_search_providers(s_tv.research, client, environ={})
+        assert len(chain_nokey) == 2  # missing key -> gracefully skipped
+        chain_tv = build_search_providers(
+            s_tv.research, client, environ={"TAVILY_API_KEY": "tvly-key"}
+        )
+        assert [type(x).__name__ for x in chain_tv] == [
+            "OpenAlexSearchProvider",
+            "CrossrefSearchProvider",
+            "TavilySearchProvider",
+        ]
+        assert chain_tv[2].search_depth == "advanced"
+        s_ds = s.model_copy(
+            update={
+                "research": s_tv.research.model_copy(
+                    update={
+                        "deepseek_search_enabled": True,
+                        "deepseek_search_endpoint_url": "https://search.deepseek.test/v1/search",
+                        "deepseek_search_model": "deepseek-search",
+                    }
+                )
+            }
+        )
+        chain_all = build_search_providers(
+            s_ds.research,
+            client,
+            environ={"TAVILY_API_KEY": "tvly-key", "LLM_API_KEY": "sk-ds-key"},
+        )
+        assert [type(x).__name__ for x in chain_all] == [
+            "OpenAlexSearchProvider",
+            "CrossrefSearchProvider",
+            "TavilySearchProvider",
+            "DeepSeekSearchProvider",
+        ]
+        # Enabled without endpoint is rejected by config validation.
+        with pytest.raises(ValueError, match="deepseek_search_endpoint_url"):
+            type(s.research)(
+                **{
+                    **s.research.model_dump(),
+                    "deepseek_search_enabled": True,
+                    "deepseek_search_endpoint_url": "",
+                }
+            )
+    finally:
+        client.close()
 
 
 # ------------------------------------------- Hard gates / review / updater rules

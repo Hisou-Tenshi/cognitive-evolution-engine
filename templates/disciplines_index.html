@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}学科总览 · {{ site.title }}{% endblock %}
+{% block content %}
+<h1>学科总览</h1>
+<p class="muted">共 {{ total_articles }} 篇文章。交叉学科文章按 <code>discipline_weights</code> 分摊等效篇数，多学科合计守恒。</p>
+
+{% if disciplines_meta %}
+<div class="card-grid">
+  {% for d in disciplines_meta %}
+  <article class="card">
+    <h2><a href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a></h2>
+    <div class="meta-row">
+      <span class="badge">长期 {{ "%.2f"|format(d.long_count) }} 篇 · {{ "%.1f"|format(d.long_share * 100) }}%</span>
+      <span class="badge">近期 {{ "%.2f"|format(d.recent_count) }} 篇 · {{ "%.1f"|format(d.recent_share * 100) }}%</span>
+    </div>
+    <p>{{ d.description }}</p>
+    <p class="muted">目标长期占比 {{ "%.1f"|format(d.target_share * 100) }}% · 小类 {{ d.subdiscipline_count }} 个</p>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty-state">暂无学科数据。</p>
+{% endif %}
+{% endblock %}
