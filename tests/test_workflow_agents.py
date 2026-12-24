@@ -140,8 +140,8 @@ def test_context_budgets_and_selection_profile_isolation(settings: Settings, tax
             topic_description=(
                 "How probability distributions over microstates define entropy and heat capacity."
             ),
-            discipline_ids=["physics"],
-            primary_discipline_id="physics",
+            discipline_ids=["math_natural_sciences"],
+            primary_discipline_id="math_natural_sciences",
             keywords=["entropy", "ensemble", "statistics"],
             slug_hint="entropy",
             exploration_mode=ExplorationMode.DEEPENING,
@@ -223,7 +223,7 @@ def test_agent_retry_boundaries_and_no_double_budget_accounting(
     coverage = compute_coverage([], taxonomy)
     hints = agent.propose_exploration_hints(coverage=coverage, recent_articles=[])
     assert hints.direction_suggestions  # bad discipline removed but good one kept
-    assert all(d.discipline_id == "physics" for d in hints.direction_suggestions)
+    assert all(d.discipline_id == "math_natural_sciences" for d in hints.direction_suggestions)
     assert "bad_mode" not in hints.mode_hints
     # One failed transient attempt (not recorded as usage) + one success = 1 ledger call.
     assert budget.ledger.total_llm_calls == 1
@@ -457,30 +457,34 @@ def test_explorer_tag_cleanup_frontier_demotion_and_supplements(
 ):
     # Build coverage where physics share = 1.0 (>= cold threshold 0.03 -> not cold).
     arts = [
-        make_article(article_id=f"20261201-p-{i}", discipline_ids=["physics"]) for i in range(4)
+        make_article(article_id=f"20261201-p-{i}", discipline_ids=["math_natural_sciences"])
+        for i in range(4)
     ]
     cov = compute_coverage(arts, taxonomy)
-    assert cov.long_term_shares["physics"] >= settings.selection.cold_discipline_threshold
+    assert (
+        cov.long_term_shares["math_natural_sciences"]
+        >= settings.selection.cold_discipline_threshold
+    )
 
     batch1 = CandidateBatch(
         candidates=[
             raw_item("Alien topic", ["alien_studies"], slug="alien"),
             raw_item(
                 "Single discipline inter",
-                ["physics"],
+                ["math_natural_sciences"],
                 ExplorationMode.INTERDISCIPLINARY,
                 slug="inter-one",
             ),
             raw_item(
                 "Physics frontier ratchet",
-                ["physics"],
+                ["math_natural_sciences"],
                 ExplorationMode.FRONTIER,
                 slug="phys-frontier",
                 keywords=["ratchet", "entropy", "flux"],
             ),
             raw_item(
                 "Avoided duplicate title",
-                ["mathematics"],
+                ["engineering_technology_information"],
                 slug="avoided",
                 keywords=["set", "group", "ring"],
             ),
@@ -490,13 +494,13 @@ def test_explorer_tag_cleanup_frontier_demotion_and_supplements(
         candidates=[
             raw_item(
                 "Math category theory limits",
-                ["mathematics"],
+                ["engineering_technology_information"],
                 slug="cat",
                 keywords=["limit", "colimit", "functor"],
             ),
             raw_item(
                 "Biology membrane potential dynamics",
-                ["life_sciences"],
+                ["medicine_health"],
                 slug="mem",
                 keywords=["ion", "pump", "voltage"],
             ),
@@ -560,8 +564,8 @@ def test_planner_dedup_whitelist_and_allow_new_case_semantics(
         topic_description=("Entropy production in driven stochastic systems far from equilibrium.")[
             :120
         ],
-        discipline_ids=["physics"],
-        primary_discipline_id="physics",
+        discipline_ids=["math_natural_sciences"],
+        primary_discipline_id="math_natural_sciences",
         keywords=["entropy", "fluctuation", "thermodynamics"],
         slug_hint="entropy-production",
         exploration_mode=ExplorationMode.DEEPENING,
@@ -614,14 +618,14 @@ def test_zpd_assessor_difficulty_caps_and_plain_language(
         created_at=utc_now_iso(),
         title="Gauge symmetry and fiber bundles",
         topic_description=("Local gauge invariance and its role in fundamental interactions."),
-        discipline_ids=["physics"],
-        primary_discipline_id="physics",
+        discipline_ids=["math_natural_sciences"],
+        primary_discipline_id="math_natural_sciences",
         keywords=["gauge", "symmetry", "bundle"],
         slug_hint="gauge",
         exploration_mode=ExplorationMode.DEEPENING,
     )
     sig = ProfileSignals(
-        discipline_id="physics",
+        discipline_id="math_natural_sciences",
         mean_overall=0.62,
         confidence_overall=0.1,
         guessing_ratio=0.0,
@@ -667,8 +671,8 @@ def test_researcher_plan_cleanup_synthesis_whitelist_and_insufficient_guard(
         created_at=utc_now_iso(),
         title="Entropy fluctuations",
         topic_description=("Entropy production fluctuations in small stochastic systems."),
-        discipline_ids=["physics"],
-        primary_discipline_id="physics",
+        discipline_ids=["math_natural_sciences"],
+        primary_discipline_id="math_natural_sciences",
         keywords=["entropy", "fluctuation", "stochastic"],
         slug_hint="entropy-fluct",
         exploration_mode=ExplorationMode.DEEPENING,
@@ -1253,12 +1257,12 @@ def test_knowledge_delta_sanitize_cycles_unknown_ids_and_apply(
             NewConceptProposal(
                 name="Alpha",
                 description="用于测试前置关系图环检测的第一个机制概念，包含完整的定义描述文本。",
-                discipline_ids=["physics"],
+                discipline_ids=["math_natural_sciences"],
             ),
             NewConceptProposal(
                 name="Beta",
                 description="用于测试前置关系图环检测的第二个机制概念，与第一个概念互为候选前置。",
-                discipline_ids=["physics"],
+                discipline_ids=["math_natural_sciences"],
             ),
         ],
         concept_mappings=[

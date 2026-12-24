@@ -4,13 +4,36 @@
 
 > **许可证**：AGPL-3.0（见 [LICENSE](LICENSE)） ｜ **Python**：3.13（`>=3.13,<3.14`）
 
+## 学科分类 v2（当前生效，2026-12-24）
+
+原 12 门类/77 小类严重偏向少数标签；现改为 **14 个一级门类**：前 13 个正式门类各配一组粗粒度、可复用的**二级基础标签**（合计 112 个固定标签），第 14 个「缓冲区与新兴」是唯一开放标签池。一级门类与 13 个正式门类的固定二级标签保持受控；模型只有在现有标签不合适时，才能在选中缓冲区后提出新的 `snake_case` 二级标签，页面标为待人工审核归类。14 个门类的选题目标占比均为 1/14，公开与私有数据当时均为空，无需迁移历史画像。
+
+| # | 一级门类（discipline_id） | 固定二级标签数 |
+|---|---|---:|
+| 01 | 哲学、宗教与思想（`philosophy_religion_thought`） | 7 |
+| 02 | 历史、考古与遗产（`history_archaeology_heritage`） | 7 |
+| 03 | 语言、文学与传播（`language_literature_communication`） | 9 |
+| 04 | 艺术与设计（`arts_design`） | 10 |
+| 05 | 社会、人类与文化（`society_culture_anthropology`） | 9 |
+| 06 | 教育、心理与行为（`education_psychology_behavior`） | 8 |
+| 07 | 经济与管理（`economics_management`） | 9 |
+| 08 | 政治、法律、军事与治理（`politics_law_military_governance`） | 8 |
+| 09 | 数学与自然科学（`math_natural_sciences`） | 9 |
+| 10 | 工程、技术与信息（`engineering_technology_information`） | 9 |
+| 11 | 农业、食品与兽医（`agriculture_food_veterinary`） | 8 |
+| 12 | 医学与健康（`medicine_health`） | 10 |
+| 13 | 体育、休闲与生活服务（`sports_leisure_lifestyle_services`） | 9 |
+| 14 | 缓冲区与新兴（`buffer_emerging`，开放标签池） | 0（允许新标签） |
+
+完整词表与说明见 `config/disciplines.yaml`；设计与校验规则见架构文档 §7 与 §24。
+
 ## 当前开发进度（严格分阶段建设，未实现的功能不会声称已完成）
 
 - [x] **Phase 0 — 环境检查**：已确认 Python 3.13、uv、Git、GitHub CLI 与认证条件。
 - [x] **Phase 1 — 架构设计**：已完成并通过审阅（含客观题防蒙反馈与双仓隐私隔离 v1.1 修订，以及 Phase 3 启动时的 v1.2 调整）。详见 [`docs/architecture.md`](docs/architecture.md) 与 [`docs/data-schemas-draft.md`](docs/data-schemas-draft.md)。
 - [x] **Phase 2 — 项目骨架与基础设施**：项目打包配置、受控学科分类初稿、配置加载与校验、环境变量集中管理、预算守卫、运行状态机与原子 JSON 存储、有限重试、日志隐私脱敏、子进程安全封装、LLM/Embedding Provider 抽象与 OpenAI 兼容薄客户端、Mock LLM/Embedding、pytest/ruff 测试框架（本地初始 commit `c077062`，未添加 remote、未 push）。
 - [x] **Phase 3 — 知识系统与确定性逻辑**（已完成，全部离线 Mock 测试，未调用真实 LLM/Embedding 付费接口）：
-  - 12 个受控大类与下属小类体系（`config/disciplines.yaml`）、标签父子归属强校验、关键词规范化与近义合并提议（`selection/taxonomy.py`, `selection/keywords.py`）。
+  - 受控门类与二级基础标签体系（`config/disciplines.yaml`，Phase 3 初稿为 12 门类/77 小类；当前为 v2 的 14 门类/112 固定标签 + 1 个开放缓冲区）、标签父子归属强校验、关键词规范化与近义合并提议（`selection/taxonomy.py`, `selection/keywords.py`）。
   - 多标签 `discipline_weights` 分数分摊守恒、长期/近期窗口覆盖统计、综合选题公式 `S(c)` 与模式赤字/欠覆盖/确定性新颖度计算、确定性排名与有界重规划取候选（`selection/coverage.py`, `selection/scoring.py`, `selection/policy.py`；AST 测试强制 `selection/` 禁读画像与反馈）。
   - 知识记录 Schema、概念/理论/关键词注册表、先修 DAG 无环与词条全局唯一校验、先修关系方向转换、`KnowledgeDelta` 原子纯函数 Apply、种子化出题计划与选项确定性乱序、`ArticleStore`/`KnowledgeStore`、`ZPD` 代码包装 `TeachingSpec`（`knowledge/`、`schemas/`）。
   - **FAISS + SQLite 向量索引**（`retrieval/`）：SQLite `embeddings.sqlite` 存 L2 归一化 float32 向量 BLOB 作为持久事实源，FAISS `IndexIDMap2(IndexFlatIP)` 每命名空间一文件做精确余弦 Top-K；支持 `text_hash` 增量缓存、模型/维度指纹防混算、`revision`/文件损坏自动从 SQLite 重建自愈、四命名空间 `RecallPacket` 召回与代码判重映射（幻觉重合 ID 剔除）。已安装依赖 `faiss-cpu>=1.11,<2`。
@@ -28,7 +51,7 @@
   - 已导出 **31 个** Draft 2020-12 JSON Schema 至 `schemas/`；全量测试 **109 passed**（总覆盖率 91%，ruff 全绿）。
   - 真实接口实测备注：DeepSeek（`deepseek-v4.1-flash`）`json_schema` 可用，Explorer 3 候选真实冒烟 1 次调用 / 5,371 Token 成功；Qwen Embedding（`qwen3.7-text-embedding`）默认返回 1024 维（Phase 5 收尾已按用户决定切换为显式 **2560** 维并验证）。
 - [x] **Phase 5 — 文章渲染与本地静态网站**（已完成；含真实接口 Dry Run 预实测）：
-  - Jinja2 模板（`templates/`）：首页、文章列表（年/月分组 + 本地筛选）、文章详情（正文/公式/引用角标/核心概念/分基础与证据两组参考资料/客观检验题区含四态把握度交互与折叠解析/反馈 JSON 导出/上一篇下一篇）、学科总览与 12 个学科详情、知识索引（概念/理论/关键词）、关于页与 404。
+  - Jinja2 模板（`templates/`）：首页、文章列表（年/月分组 + 本地筛选）、文章详情（正文/公式/引用角标/核心概念/分基础与证据两组参考资料/客观检验题区含四态把握度交互与折叠解析/反馈 JSON 导出/上一篇下一篇）、学科总览与 14 个门类详情（缓冲区动态列出待审新标签）、知识索引（概念/理论/关键词）、关于页与 404。
   - 本地 vendor **KaTeX 0.19.1**（CSS/JS/auto-render/字体/MIT LICENSE，离线可用）；Markdown + `pymdownx.arithmatex` + `nh3` 白名单消毒；书籍式排版、移动端响应式、`prefers-color-scheme` 深色与 ≥44px 触控热区。
   - 发布层（`publishing/`）：全站内部链接检查、公开树隐私扫描、发布前数据硬门禁、公开 5 目录（`data/articles`、`data/knowledge`、`data/exploration`、`data/embeddings`、`site`）两步 rename 原子提交 + Journal 回滚 + 崩溃恢复；Dry Run 仅渲染私有 `dry_run_preview/site/` 且公开零写入。
   - CLI：`run`（默认离线 Mock Dry Run；`--dry-run --live-llm` 真实接口隔离 Dry Run；`--no-dry-run` 原子发布）、`build-site`、`serve`（`127.0.0.1` 只读）、`feedback submit/list/review`。

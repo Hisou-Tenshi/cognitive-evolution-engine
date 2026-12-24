@@ -43,7 +43,7 @@ def test_doc_example_exact_reproduction_and_guessing_zero_weight(settings) -> No
     confidence_overall≈0.1935483871, guessing_count=1, unreadable_count=0.
     """
     fb = settings.feedback
-    art = make_article(discipline_ids=["physics"])
+    art = make_article(discipline_ids=["math_natural_sciences"])
     store0 = make_empty_domain_profile_store(fb)
 
     # Verify q1 is concept; build explicit questions so q4 is also concept:
@@ -56,7 +56,7 @@ def test_doc_example_exact_reproduction_and_guessing_zero_weight(settings) -> No
         make_question("q4", dim=AbilityDimension.CONCEPT, correct_ids=["o2"]),
         make_question("q5", dim=AbilityDimension.TRANSFER),
     ]
-    art = make_article(discipline_ids=["physics"], questions=qs)
+    art = make_article(discipline_ids=["math_natural_sciences"], questions=qs)
     sub = _sub(
         art,
         [
@@ -80,7 +80,7 @@ def test_doc_example_exact_reproduction_and_guessing_zero_weight(settings) -> No
     store1, rec = apply_feedback_to_profile_store(
         store0, art, sub, fb, now_iso="2026-12-25T03:00:00Z"
     )
-    p = store1.profiles["physics"]
+    p = store1.profiles["math_natural_sciences"]
     assert p.dimensions.concept.alpha == pytest.approx(2.8, abs=1e-12)
     assert p.dimensions.concept.beta == pytest.approx(2.0, abs=1e-12)
     assert p.dimensions.concept.mean == pytest.approx(0.5833333333, abs=1e-9)
@@ -126,7 +126,7 @@ def test_unreadable_and_sure_unanswered_never_touch_profile(settings) -> None:
         ],
     )
     warm_store, _ = apply_feedback_to_profile_store(store0, art, warm_sub, fb)
-    before_prof = warm_store.profiles["physics"]
+    before_prof = warm_store.profiles["math_natural_sciences"]
     alpha0, beta0, c0 = (
         before_prof.dimensions.concept.alpha,
         before_prof.dimensions.concept.beta,
@@ -155,7 +155,7 @@ def test_unreadable_and_sure_unanswered_never_touch_profile(settings) -> None:
         ],
     )
     store2, rec2 = apply_feedback_to_profile_store(warm_store, art, sub2, fb)
-    p2 = store2.profiles["physics"]
+    p2 = store2.profiles["math_natural_sciences"]
     assert p2.dimensions.concept.alpha == alpha0
     assert p2.dimensions.concept.beta == beta0
     assert p2.dimensions.concept.confidence == c0
@@ -181,7 +181,7 @@ def test_unreadable_and_sure_unanswered_never_touch_profile(settings) -> None:
         ],
     )
     store3, rec3 = apply_feedback_to_profile_store(store2, art, sub_sure_skip, fb)
-    assert store3.profiles["physics"] == store2.profiles["physics"]
+    assert store3.profiles["math_natural_sciences"] == store2.profiles["math_natural_sciences"]
     assert rec3.profile_updated is False
 
 
@@ -195,7 +195,7 @@ def test_misconceptions_multidiscipline_conservation_and_caps(settings) -> None:
         make_question("q5", dim=AbilityDimension.MECHANISM),
         make_question("q6", dim=AbilityDimension.TRANSFER),
     ]
-    art = make_article(discipline_ids=["physics"], questions=qs)
+    art = make_article(discipline_ids=["math_natural_sciences"], questions=qs)
     store0 = make_empty_domain_profile_store(fb)
     sub = _sub(
         art,
@@ -209,7 +209,7 @@ def test_misconceptions_multidiscipline_conservation_and_caps(settings) -> None:
         ],
     )
     store1, rec = apply_feedback_to_profile_store(store0, art, sub, fb)
-    p = store1.profiles["physics"]
+    p = store1.profiles["math_natural_sciences"]
     # beta increment is exactly max_weight_per_article = 2.0 (not 3.2).
     assert p.dimensions.concept.beta == pytest.approx(2.0 + 2.0, abs=1e-9)
     assert p.dimensions.concept.alpha == pytest.approx(2.0, abs=1e-12)
@@ -226,8 +226,11 @@ def test_misconceptions_multidiscipline_conservation_and_caps(settings) -> None:
 
     # Multi-discipline weight splitting sums to question weight (conservation).
     art_multi = make_article(
-        discipline_ids=["physics", "mathematics"],
-        discipline_weights={"physics": 0.6, "mathematics": 0.4},
+        discipline_ids=["math_natural_sciences", "engineering_technology_information"],
+        discipline_weights={
+            "math_natural_sciences": 0.6,
+            "engineering_technology_information": 0.4,
+        },
     )
     sub_multi = _sub(
         art_multi,
@@ -241,8 +244,10 @@ def test_misconceptions_multidiscipline_conservation_and_caps(settings) -> None:
     )
     _, rec_m = apply_feedback_to_profile_store(store0, art_multi, sub_multi, fb)
     rm = rec_m.results[0]
-    assert rm.per_discipline_weights["physics"] == pytest.approx(0.8 * 0.6)
-    assert rm.per_discipline_weights["mathematics"] == pytest.approx(0.8 * 0.4)
+    assert rm.per_discipline_weights["math_natural_sciences"] == pytest.approx(0.8 * 0.6)
+    assert rm.per_discipline_weights["engineering_technology_information"] == pytest.approx(
+        0.8 * 0.4
+    )
     assert sum(rm.per_discipline_weights.values()) == pytest.approx(rm.weight_applied)
 
 

@@ -1,12 +1,20 @@
-"""Controlled Discipline/Subdiscipline validation and fractional weight normalization."""
+"""Controlled Discipline/Subdiscipline validation and fractional weight normalization.
+
+Level 1 (discipline) and the fixed Level 2 (subdiscipline) vocabularies are closed. The one
+declared buffer (`accepts_unlisted_tags: true`) is the exception: models may file a new,
+pending-review Level 2 tag there without weakening parent validation everywhere else.
+"""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 from cognitive_engine.schemas.article import Article, ArticleSummary
 from cognitive_engine.schemas.common import ExplorationMode
 from cognitive_engine.schemas.taxonomy import DisciplinesFile
+
+_NEW_SUB_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
 
 
 class Taxonomy:
@@ -21,6 +29,9 @@ class Taxonomy:
             for disc in file.disciplines
             for sub in disc.subdisciplines
         }
+        self._open_discipline_ids = frozenset(
+            disc.discipline_id for disc in file.disciplines if disc.accepts_unlisted_tags
+        )
         self._target_shares = dict(file.effective_target_shares())
 
     def discipline_ids(self) -> list[str]:
@@ -31,6 +42,10 @@ class Taxonomy:
 
     def has_subdiscipline(self, subdiscipline_id: str) -> bool:
         return subdiscipline_id in self._sub_parent
+
+    def accepts_unlisted_tags(self, discipline_id: str) -> bool:
+        """Whether this Level-1 discipline is an open buffer for pending-review tags."""
+        return discipline_id in self._open_discipline_ids
 
     def parent_of(self, subdiscipline_id: str) -> str:
         if subdiscipline_id not in self._sub_parent:
@@ -58,8 +73,16 @@ class Taxonomy:
             raise ValueError("subdiscipline_ids must be unique")
         if len(subdiscipline_ids) > 8:
             raise ValueError("subdiscipline_ids cannot exceed 8")
+        buffer_selected = any(d in self._open_discipline_ids for d in discipline_ids)
         for sub_id in subdiscipline_ids:
             if sub_id not in self._sub_parent:
+                if buffer_selected:
+                    if not _NEW_SUB_ID_RE.match(sub_id):
+                        raise ValueError(
+                            "New buffer subdiscipline_id must match "
+                            f"^[a-z][a-z0-9_]{{1,79}}$: {sub_id}"
+                        )
+                    continue
                 raise ValueError(f"Unknown controlled subdiscipline_id: {sub_id}")
             if self._sub_parent[sub_id] not in discipline_ids:
                 raise ValueError(

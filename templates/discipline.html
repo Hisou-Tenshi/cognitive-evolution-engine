@@ -76,18 +76,22 @@
 
   <section class="section section-tight" aria-labelledby="sub-heading">
     <div class="section-bar">
-      <h2 class="section-title" id="sub-heading"><span class="sec-no num" aria-hidden="true">04</span><span class="sec-label">下属小类</span><span class="sec-en" lang="en">Subfields</span></h2>
-      <span class="sec-aside">{{ discipline.subdisciplines|length }} 个小类</span>
+      <h2 class="section-title" id="sub-heading"><span class="sec-no num" aria-hidden="true">04</span><span class="sec-label">二级基础标签</span><span class="sec-en" lang="en">Foundational Tags</span></h2>
+      <span class="sec-aside">{% if discipline.accepts_unlisted_tags %}{{ discipline.subdisciplines|length }} 个标签 · {{ discipline.pending_review_count }} 个待审新标签{% else %}{{ discipline.subdisciplines|length }} 个固定标签{% endif %}</span>
     </div>
+    {% if discipline.accepts_unlisted_tags %}
+    <p class="section-note">缓冲区与新兴是本分类唯一的开放标签池：尚未被现有门类与固定标签覆盖的主题可暂存于此。模型提出的新二级标签会先带着“待人工审核”标记展示，经人工定期审核后再归入正式门类。</p>
+    {% endif %}
     {% if discipline.subdisciplines %}
     <ol class="sub-list">
       {% for sub in discipline.subdisciplines %}
-      <li class="sub-item">
+      <li class="sub-item{% if sub.is_new %} is-new{% endif %}">
         <span class="sub-no num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
         <div class="sub-body">
           <div class="sub-head">
             <h3 class="sub-name">{{ sub.name }}</h3>
             <span class="id-code">{{ sub.id }}</span>
+            {% if sub.is_new %}<span class="sub-new">待人工审核</span>{% endif %}
           </div>
           <p class="sub-desc">{{ sub.description }}</p>
           {% if sub.count %}
@@ -98,7 +102,7 @@
       {% endfor %}
     </ol>
     {% else %}
-    <p class="empty-state">该学科尚未配置下属小类。</p>
+    <p class="empty-state">{% if discipline.accepts_unlisted_tags %}缓冲区尚未收到待审新标签。{% else %}该门类尚未配置二级基础标签。{% endif %}</p>
     {% endif %}
   </section>
 

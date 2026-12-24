@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}学科总览 · {{ site.title }}{% endblock %}
-{% block description %}认知演化引擎的学科地图：长期与近期覆盖、目标占比、小类划分，以及被交叉文章连接起来的各条线索。{% endblock %}
+{% block description %}认知演化引擎的学科地图：长期与近期覆盖、目标占比、二级基础标签划分，以及被交叉文章连接起来的各条线索。{% endblock %}
 {% block body_class %}page page-disciplines{% endblock %}
 {% block content %}
 
@@ -46,9 +46,14 @@
               <dd class="disc-stat-sub">配置目标</dd>
             </div>
             <div class="disc-stat">
-              <dt>小类</dt>
+              <dt>二级标签</dt>
+              {% if d.accepts_unlisted_tags %}
+              <dd><span class="disc-num">开放</span></dd>
+              <dd class="disc-stat-sub">待审池</dd>
+              {% else %}
               <dd><span class="disc-num num">{{ d.subdiscipline_count }}</span></dd>
-              <dd class="disc-stat-sub">个</dd>
+              <dd class="disc-stat-sub">个固定标签</dd>
+              {% endif %}
             </div>
           </dl>
           <div class="disc-bar" role="img" aria-label="{{ d.name }} 长期等效篇数相对最大值：{{ d.bar_width }}%"><span style="width: {{ d.bar_width }}%"></span></div>

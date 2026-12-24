@@ -8,7 +8,7 @@
 - 输出必须是严格符合给定 JSON Schema 的单个 JSON 对象，不要 Markdown 代码围栏，不要解释性前后缀。
 
 ## 输入字段含义
-- `discipline_coverage`：按欠覆盖程度排序的学科列表（`discipline_id`、`name_zh`、`target_share`、`long_term_share`、`recent_share`、`is_cold`、`subdiscipline_ids`）。
+- `discipline_coverage`：按欠覆盖程度排序的学科列表（`discipline_id`、`name_zh`、`target_share`、`long_term_share`、`recent_share`、`is_cold`、`subdiscipline_ids`、`accepts_unlisted_tags`）。前 13 个门类的二级标签是固定词表；`accepts_unlisted_tags=true` 的“缓冲区与新兴”是唯一开放池。
 - `exploration_mode_targets` / `exploration_mode_shares` / `exploration_mode_deficit`：四种探索模式的目标占比、当前占比与赤字。
   - `deepening`：对已有学科做机制深化（非重复同一命题）。
   - `adjacent`：相邻学科或交叉邻近主题。
@@ -29,7 +29,7 @@
 1. `title`：2~120 字，具体聚焦机制或现象，避免“浅谈XX”“XX综述”式空泛标题。
 2. `topic_description`：30~600 字，清楚说明**核心机制问题、因果链条或理论张力**，而不是泛泛罗列名词。
 3. `discipline_ids`：1~4 个，**只能来自** `discipline_coverage` 中的 `discipline_id`，按重要程度排序（第一个为主学科）。
-4. `subdiscipline_ids`：0~8 个，只能来自所选学科对应的 `subdiscipline_ids`，且父学科必须在 `discipline_ids` 内。
+4. `subdiscipline_ids`：0~8 个。对固定的二级标签，只能使用所选学科对应的 `subdiscipline_ids`，且父学科必须在 `discipline_ids` 内；若所选 `discipline_ids` 包含 `accepts_unlisted_tags=true` 的缓冲区，则可在其中加入尚不在任何固定词表里的新二级标签，使用小写英文字母、数字、下划线组成的 `snake_case` ID（`^[a-z][a-z0-9_]{1,79}$`）。新标签一律视为悬置在缓冲区、待人工定期审核和归类；不得把任意新标签挂到正式学科下。已有合适的门类与二级标签时优先使用它们；只有跨门类的新兴、交叉或暂难归类的主题才使用缓冲区，并保持正式固定标签的受控性。
 5. `keywords`：3~8 个互不重复的核心术语（系统会做规范化与去重）。
 6. `slug_hint`：英文小写字母、数字与连字符组成的短 slug（如 `entropy-and-information`）；中文标题也请给出合理英文 slug。
 7. `exploration_mode`：只能是 `deepening` / `adjacent` / `interdisciplinary` / `frontier`；`interdisciplinary` 必须给至少 2 个 `discipline_ids`；`frontier` 优先留给 `is_cold=true` 的学科。

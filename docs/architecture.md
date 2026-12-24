@@ -401,11 +401,13 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ---
 
-## 7. 学科分类与选题算法（不变，保留 v1.0 已确认方案）
+## 7. 学科分类与选题算法（v2：14 个一级门类 + 开放缓冲区）
 
-本节完全沿用已获你确认的 v1.0 设计，要点复述如下（完整公式与参数见原文档对应公式，实现时以本节与 `selection/scoring.py` 为准）：
+选题公式、权重与物理隔离沿用 v1.0 已确认方案；分类词表于 2026-12-24 按用户要求升级为 v2，修正原 12 门类/77 小类的严重偏科，要点如下（完整公式与参数见原文档对应公式，实现时以本节与 `selection/scoring.py` 为准）：
 
-- **三级分类**：受控 `Discipline`（初始 12~14 个大类，Phase 3 完整 YAML 交审）与 `Subdiscipline`（父子归属强校验）来自 `config/disciplines.yaml`；`Keywords` 自由生成 + 规范化/别名表/近义确认合并。
+- **门类与二级标签**：`config/disciplines.yaml` 定义 14 个受控一级门类（默认 `target_share` 各 1/14，总和严格为 1）。前 13 个正式门类共有 112 个固定、粗粒度、可复用的二级基础标签（YAML 类型名仍为 `Subdiscipline`，父子归属强校验）；第 14 个 `buffer_emerging`「缓冲区与新兴」`subdisciplines: []` 且 `accepts_unlisted_tags: true`，是唯一开放标签池。`Keywords` 仍自由生成 + 规范化/别名表/近义确认合并。
+- **缓冲区规则（v2）**：模型不得向正式门类发明二级标签；只有 `discipline_ids` 含缓冲区时，才可提交不在任何固定词表中的新 `snake_case` 标签（`^[a-z][a-z0-9_]{1,79}$`），落盘后保持原标签 ID，页面/选题上下文标为待人工审核归类；固定标签的父类归属校验不变。已有合适门类与标签时必须优先使用，缓冲区只是新兴、交叉或暂难归类的兜底；新标签不做自动晋级，后续由维护者审核并归入词表。
+- **选题上下文与 UI**：Explorer 的 `discipline_coverage` 每项新增 `accepts_unlisted_tags`（`context.py`），Prompt 明确固定词表与开放池边界；学科总览/详情、文章标签和覆盖条均由 `config/disciplines.yaml` 与已发布数据动态生成，不硬编码 12/77 或具体学科名。缓冲区详情页列出待审新标签及其等效篇数，正式门类页仍只展示固定标签。
 - **分数分摊**：多标签文章对 `discipline_ids`（1~4 个）分配权重 `w_{i,d}`（默认等权 `1/k`，总和 = 1），等效文章数 $C(d)=\sum_i w_{i,d}$ 满足 $\sum_d C(d)=N$ 守恒；同时统计长期与近期窗口（默认最近 30 篇，`recent_window` 可配）占比。
 - **四种探索模式**：`deepening`（深化）、`adjacent`（相邻拓展）、`interdisciplinary`（跨学科，代码强制 `len(discipline_ids) >= 2`）、`frontier`（陌生领域，`P_long(d) < cold_threshold(=0.03)`）。模式目标配额 `mode_targets`（默认各 0.25，和为 1）→ 模式赤字 $D_{\text{mode}}(m)=\text{clip}(0.5 + 2(T_m - P_{\text{mode}}(m)), 0, 1)$（冷启动用 $T_m$）。
 - **确定性新颖度**：$N_{\text{det}} = \text{clip}(1 - (0.5 S_{\text{sem}} + 0.2 J_{\text{kw}} + 0.3 S_{\text{dom}}), 0, 1)$。语义相似度只做召回和打分特征，不直接删候选。
@@ -673,7 +675,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 |---|---|---|
 | 首页 | `site/index.html` | 系统介绍（探索而非考试、反馈自愿且不记仇）；最新文章主卡片；最近 6 篇卡片；长/短期学科覆盖概览条 |
 | 文章列表 | `site/articles/index.html` | 按时间倒序（年/月分组），原生 JS 关键词与学科筛选（无 JS 完整可读） |
-| 学科总览 / 详情 | `site/disciplines/index.html`、`site/disciplines/<id>/index.html` | 分数分摊等效篇数与占比、下属小类、跨学科文章同时关联展示并标注交叉标签 |
+| 学科总览 / 详情 | `site/disciplines/index.html`、`site/disciplines/<id>/index.html` | 分数分摊等效篇数与占比、二级基础标签（缓冲区额外列出待审新标签及其篇数）、跨学科文章同时关联展示并标注交叉标签 |
 | 文章详情 | `site/articles/<article_id>/index.html` | 标题、日期、学科标签链接、摘要、正文（含公式与来源角标）、核心概念、分基础/证据两组的参考资料（含可点 URL 与 DOI 链接）、**客观检验题区**、上一篇/下一篇 |
 | 历史知识索引 | `site/knowledge/index.html` | 核心概念列表（描述、首次/覆盖文章链接、相关概念、学科标签）与理论（Theory）列表、关键词索引 |
 
@@ -1011,7 +1013,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 ### 23.1 页面、模板与本地前端资源
 
-- **模板**（`templates/`）：`base.html`（语义化布局、skip link、viewport、本地 KaTeX/CSS/JS 引用）、`_macros.html`（文章卡片、覆盖条、客观题 `fieldset`、来源条目）、`index.html`（首页：系统介绍、最新文章主卡片、最近 6 篇卡片、长期学科覆盖概览条）、`articles_index.html`（文章列表：按年分组、原生 JS 关键词/学科筛选，无 JS 可读）、`article.html`（文章详情：标题/日期/学科标签/摘要/正文/阅读目标/核心概念/分基础与证据两组参考资料/客观检验题区/反馈导出/上一篇下一篇）、`disciplines_index.html`（学科总览）、`discipline.html`（学科详情：长期/近期等效篇数占比、目标占比、相关文章、跨学科关联、下属小类）、`knowledge.html`（概念/理论/关键词索引）、`about.html`、`404.html`。
+- **模板**（`templates/`）：`base.html`（语义化布局、skip link、viewport、本地 KaTeX/CSS/JS 引用）、`_macros.html`（文章卡片、覆盖条、客观题 `fieldset`、来源条目）、`index.html`（首页：系统介绍、最新文章主卡片、最近 6 篇卡片、长期学科覆盖概览条）、`articles_index.html`（文章列表：按年分组、原生 JS 关键词/学科筛选，无 JS 可读）、`article.html`（文章详情：标题/日期/学科标签/摘要/正文/阅读目标/核心概念/分基础与证据两组参考资料/客观检验题区/反馈导出/上一篇下一篇）、`disciplines_index.html`（学科总览）、`discipline.html`（学科详情：长期/近期等效篇数占比、目标占比、相关文章、跨学科关联、二级基础标签；缓冲区为开放标签池并列出待审新标签）、`knowledge.html`（概念/理论/关键词索引）、`about.html`、`404.html`。
 - **客观题与反馈交互（零网络请求）**：每题 `<fieldset class="quiz-item" data-question-id="qN">`，单选 `radio` / 多选 `checkbox`（按 `options` 顺序标 A/B/C/D/E），四态把握度互斥 `radio`（默认 `sure`：`sure`/`guessing`/`unknown_unreadable`/`unknown_unsolvable`），切到 `unknown_*` 时自动清空并禁用选项；折叠 `<details class="answer-analysis">` 展示正确答案、逐项 `note`、干扰项 `misconception` 与整题 `explanation`；“下载反馈 JSON”/“复制反馈 JSON” 纯本地 `Blob` + 剪贴板（带 `textarea` 降级），导出结构严格符合 `FeedbackSubmission`（`format_version: 1`, `article_id`, `exported_at`, `responses[{question_id, confidence_state, selected_option_ids}]`），无任何 `fetch(`/`XMLHttpRequest`（测试静态断言）。
 - **样式**（`static/css/style.css`）：书籍式阅读排版（内容栏 `--content-width: 44rem`、`line-height: 1.8`、中文衬线/黑体系统字体栈、暖纸浅色 + `prefers-color-scheme: dark` 深色）、移动端 `@media (max-width: 640px)` 流式布局、触控热区 ≥44px、代码/表格横向滚动、`focus-visible` 与 `prefers-reduced-motion`。
 - **公式**：`static/vendor/katex/` 本地 vendor **KaTeX 0.19.1**（`katex.min.css`、`katex.min.js`、`contrib/auto-render.min.js`、全套 `fonts/` 与 MIT `LICENSE`，共 64 文件约 1.38MB，离线可用）；Markdown 经 `pymdownx.arithmatex`（`generic: true`）输出 `\(...\)`/`\[...\]` 由本地 auto-render 渲染。
@@ -1021,7 +1023,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 | 模块 | 职责 |
 |---|---|
 | `markdown_render.py` | `[^src_...]` 引用转为 `<sup class="cite"><a href="#source-src_...">[n]</a></sup>`；`markdown`（`extra/toc/sane_lists`）+ `arithmatex`；`nh3` 白名单消毒（禁 script/事件属性/javascript:，外链加 `rel="noopener noreferrer"`） |
-| `renderer.py` | `SiteRenderer.render(public_data_dir, output_dir)`：加载公开文章/概念/理论/关键词，`compute_coverage` 统计，渲染首页/文章列表/每篇文章/12 个学科详情/知识索引/关于/404，复制 `static/`，执行内部链接检查；输出 `SiteBuildResult` |
+| `renderer.py` | `SiteRenderer.render(public_data_dir, output_dir)`：加载公开文章/概念/理论/关键词，`compute_coverage` 统计，渲染首页/文章列表/每篇文章/14 个门类详情（缓冲区额外列待审新标签）/知识索引/关于/404，复制 `static/`，执行内部链接检查；输出 `SiteBuildResult` |
 | `linkcheck.py` | 纯本地 HTML 解析检查全站内部 `href`/`src` 与 `#fragment`，支持 `site.base_path`，返回断链列表 / `assert_no_broken_links` |
 | `privacy_scan.py` | 扫描公开树文本文件是否含已注册密钥值、私有状态路径或 token 形态（`sk-`/`ghp_`/`github_pat_`/`tvly-`） |
 | `atomic.py` | `AtomicPublisher`：公开 5 目录（`data/articles`、`data/knowledge`、`data/exploration`、`data/embeddings`、`site`）两步 rename（`official→.backup/<run_id>`、`.staging/<run_id>→official`）+ `journal.jsonl`（O_APPEND+fsync）+ manifest `committing/completed/rolled_back` + 失败逆序回滚 + `recover_if_needed()` 启动恢复；锁文件 `<repo>/.publish.lock` |
@@ -1065,3 +1067,14 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - **Pages 仓只读探测**：`Hisou-Tenshi/Hisou-Tenshi.github.io` 已存在且非空（现有个人主页，`main` 分支根目录 legacy Pages 构建，`CNAME=hisoutenshi.uk`，HTTPS 强制，含 `data.yml` 每小时刷新与 `purge-cache.yml` 每次 push 校验 `stamp-assets.mjs --check`）；根目录部署会覆盖现有主页，跨仓库发布只能走子路径或独立项目仓。
 - **移交文档**：详见 [`docs/phase6-handover.md`](phase6-handover.md)（方案 A：`Hisou-Tenshi.github.io` 子路径 `/cee/`，推荐；方案 B：独立 Pages 仓；Actions 草案、Secrets 名称清单、Phase 6 代码改造点与待用户决策事项）。
 - **仍待 Phase 6 授权**：远端公开/私有仓库创建与推送、Pages 子路径发布代码改造与同步脚本、Secrets 配置、Actions workflow 创建（默认 `workflow_dispatch` 且 `dry_run=true`，`schedule` 停用）、是否用 Tavily 跑完整 Dry Run。
+
+---
+
+## 24. 学科分类 v2 补丁（14 个一级门类 + 开放缓冲区，2026-12-24）
+
+- **背景**：原 12 门类 / 77 小类严重偏科；用户提供 13 个正式门类及各自的粗粒度、可复用二级基础标签，并要求第 14 个「缓冲区与新兴」作为未归类新标签的唯一存放地。14 个门类在 `config/disciplines.yaml` 默认等权（各 1/14）；13 个正式门类共 112 个固定标签，缓冲区 `subdisciplines: []`、`accepts_unlisted_tags: true`。
+- **受控边界**：`Discipline.subdisciplines` 对正式门类必须非空；Schema 仅允许 `accepts_unlisted_tags: true` 的门类留空。`Taxonomy.validate_tags` 对未知二级标签要求格式 `^[a-z][a-z0-9_]{1,79}$` 且所选 `discipline_ids` 含开放缓冲区；固定标签仍强校验父门类归属，缓冲区的已知固定标签也按正常父类校验。缓冲区新标签不自动进入固定词表，不改变历史文章或私有画像。
+- **选题与上下文**：`core/context.py` 的 `discipline_coverage` 每项新增 `accepts_unlisted_tags`；`config/prompts/explorer.md` 说明优先使用已有合适标签，只有缓冲区的 `subdiscipline_ids` 可含新标签；离线 Mock 与新门类对齐。
+- **渲染与前端**：`publishing/renderer.py` 用 YAML 中的名称与描述、文章中的实际二级标签动态生成覆盖和详情；缓冲区列出待审新标签（ID、篇数、说明），正式门类仅列固定标签。`templates/_macros.html`、`disciplines_index.html`、`discipline.html`、`index.html` 与 `static/css/style.css` 支持新布局；不硬编码旧 12/77 名称与数量。新文章与 14 门类展示、缓冲区开放标签均有单测覆盖。
+- **Schema 与迁移**：`schemas/disciplines.schema.json` 增加 `accepts_unlisted_tags`；旧公开数据和私有状态当时为空，无历史数据迁移。旧验收样题不是正式管线产物，仍独立存于 Pages 验收路径；未触发付费运行或正式发布。
+- **验证**：`.venv/bin/python -m pytest -q` **151 passed**；`.venv/bin/ruff check src tests` 全绿。新增/更新覆盖：taxonomy 缓冲区边界与权重守恒、site 动态 14 门类和待审新标签页面、pipeline 与 CLI/feedback 测试对新 ID 的回归。

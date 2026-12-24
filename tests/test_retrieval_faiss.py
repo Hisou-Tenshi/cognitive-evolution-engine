@@ -45,13 +45,13 @@ def _two_articles():
     topic2 = a2.topic.model_copy(
         update={"topic_description": "线性透视、射影几何灭点与文艺复兴绘画空间构造方法"}
     )
-    topic2_art = topic2.model_copy(update={"primary_discipline_id": "humanities"})
+    topic2_art = topic2.model_copy(update={"primary_discipline_id": "philosophy_religion_thought"})
     a2 = a2.model_copy(
         update={
             "topic": topic2_art,
             "title": "文艺复兴透视法的几何原理",
-            "discipline_ids": ["humanities"],
-            "discipline_weights": {"humanities": 1.0},
+            "discipline_ids": ["philosophy_religion_thought"],
+            "discipline_weights": {"philosophy_religion_thought": 1.0},
         }
     )
     return a1, a2
@@ -64,8 +64,8 @@ def _candidate(cid_hex: str) -> TopicCandidate:
         created_at="2026-12-24T05:30:00Z",
         title="测试候选主题",
         topic_description="这是一个用于向量检索与判重逻辑测试的候选主题描述文本，讨论熵的统计定义与概率分布，长度满足约束要求。",
-        discipline_ids=["physics"],
-        primary_discipline_id="physics",
+        discipline_ids=["math_natural_sciences"],
+        primary_discipline_id="math_natural_sciences",
         keywords=["熵", "概率", "统计"],
         slug_hint="test-candidate",
         exploration_mode="deepening",

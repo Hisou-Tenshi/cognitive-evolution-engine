@@ -75,7 +75,11 @@
       <p class="coverage-sub">
         <span>长期占比 <span class="num">{{ "%.1f"|format(d.long_share * 100) }}%</span></span>
         <span>近期 <span class="num">{{ "%.2f"|format(d.recent_count) }}</span> 篇</span>
-        <span>小类 <span class="num">{{ d.subdiscipline_count }}</span> 个</span>
+        {% if d.accepts_unlisted_tags %}
+        <span>二级标签 <span>开放池</span></span>
+        {% else %}
+        <span>二级标签 <span class="num">{{ d.subdiscipline_count }}</span> 个</span>
+        {% endif %}
       </p>
     </div>
   </li>

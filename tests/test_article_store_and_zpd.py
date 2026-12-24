@@ -50,7 +50,7 @@ def test_article_cross_field_invariants_and_article_store(tmp_path: Path) -> Non
         store.load_article("../../etc/passwd")
 
     with pytest.raises(ValidationError, match="discipline_weights"):
-        make_article(discipline_weights={"physics": 0.5})
+        make_article(discipline_weights={"math_natural_sciences": 0.5})
 
     q_all_concept = [make_question(f"q{i}", dim=AbilityDimension.CONCEPT) for i in range(1, 5)]
     with pytest.raises(ValidationError, match="dimensions"):
@@ -61,13 +61,13 @@ def test_zpd_teaching_spec_signal_constraints(settings) -> None:
     report = make_zpd_report()
     fb_cfg = settings.feedback
 
-    cold_sig = compute_profile_signals(None, discipline_id="physics")
+    cold_sig = compute_profile_signals(None, discipline_id="math_natural_sciences")
     spec_cold = build_teaching_spec(report, signals=cold_sig, settings=fb_cfg)
     assert spec_cold.profile_confidence_band == "low"
     assert spec_cold.formalism_level == 3 and spec_cold.concept_intro_rate == 3
     assert spec_cold.plain_language_emphasis is False
 
-    art = make_article(discipline_ids=["physics"])
+    art = make_article(discipline_ids=["math_natural_sciences"])
     store0 = make_empty_domain_profile_store(fb_cfg)
     sub = FeedbackSubmission(
         article_id=art.article_id,
@@ -85,11 +85,11 @@ def test_zpd_teaching_spec_signal_constraints(settings) -> None:
         store0, art, sub, fb_cfg, now_iso="2026-12-24T06:05:00Z"
     )
     assert rec.profile_updated is False
-    prof = store1.profiles["physics"]
+    prof = store1.profiles["math_natural_sciences"]
     assert prof.mean_overall == pytest.approx(0.5)
     assert prof.response_signals.unreadable_count == 5
 
-    sig = compute_profile_signals(prof, discipline_id="physics")
+    sig = compute_profile_signals(prof, discipline_id="math_natural_sciences")
     assert sig.unreadable_ratio == pytest.approx(1.0) and sig.signal_sample_size == 5
     spec = build_teaching_spec(report, signals=sig, settings=fb_cfg)
     assert spec.plain_language_emphasis is True

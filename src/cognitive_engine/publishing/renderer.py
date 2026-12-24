@@ -289,6 +289,7 @@ class SiteRenderer:
                     "recent_share": float(coverage.recent_shares.get(did, 0.0)),
                     "target_share": float(targets.get(did, 0.0)),
                     "subdiscipline_count": len(d.subdisciplines),
+                    "accepts_unlisted_tags": d.accepts_unlisted_tags,
                     "bar_width": bar_width,
                 }
             )
@@ -311,13 +312,39 @@ class SiteRenderer:
                 "name": sub.name_zh,
                 "description": sub.description,
                 "count": float(sub_counts.get(sub.subdiscipline_id, 0.0)),
+                "is_new": False,
             }
             for sub in discipline.subdisciplines
         ]
+        if discipline.accepts_unlisted_tags:
+            # Tags coined under the open buffer are not in the fixed taxonomy yet. They are
+            # shown as pending human review, ordered by accumulated fractional coverage.
+            known_ids = set(self.sub_names)
+            dynamic = sorted(
+                (
+                    (str(sid), float(count))
+                    for sid, count in sub_counts.items()
+                    if sid not in known_ids and float(count) > 0.0
+                ),
+                key=lambda item: (-item[1], item[0]),
+            )
+            subs.extend(
+                {
+                    "id": sid,
+                    "name": sid,
+                    "description": (
+                        "模型在缓冲区提出的二级新标签，尚未归入固定词表，待人工定期审核和归类。"
+                    ),
+                    "count": count,
+                    "is_new": True,
+                }
+                for sid, count in dynamic
+            )
         return {
             **meta,
             "description": discipline.description,
             "subdisciplines": subs,
+            "pending_review_count": sum(1 for sub in subs if sub["is_new"]),
             "articles": [self._card_view(a) for a in reversed(related)],
             "cross_articles": [self._card_view(a) for a in reversed(cross)],
         }

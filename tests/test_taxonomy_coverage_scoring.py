@@ -61,23 +61,45 @@ def _candidate(
 
 
 def test_taxonomy_tag_validation_and_weights(taxonomy: Taxonomy) -> None:
-    assert len(taxonomy.discipline_ids()) == 12
+    assert len(taxonomy.discipline_ids()) == 14
     assert abs(sum(taxonomy.target_shares().values()) - 1.0) < 1e-9
 
-    taxonomy.validate_tags(["physics", "mathematics"], ["thermodynamics_statistical_physics"])
+    taxonomy.validate_tags(
+        ["math_natural_sciences", "engineering_technology_information"], ["physics"]
+    )
     with pytest.raises(ValueError, match="parent"):
-        taxonomy.validate_tags(["mathematics"], ["thermodynamics_statistical_physics"])
+        taxonomy.validate_tags(["engineering_technology_information"], ["physics"])
     with pytest.raises(ValueError, match="Unknown controlled discipline_ids"):
         taxonomy.validate_tags(["astrology_fake"])
     with pytest.raises(ValueError, match="interdisciplinary"):
-        taxonomy.validate_tags(["physics"], exploration_mode=ExplorationMode.INTERDISCIPLINARY)
+        taxonomy.validate_tags(
+            ["math_natural_sciences"], exploration_mode=ExplorationMode.INTERDISCIPLINARY
+        )
 
-    w3 = taxonomy.normalize_discipline_weights(["physics", "mathematics", "chemistry"])
+    w3 = taxonomy.normalize_discipline_weights(
+        ["math_natural_sciences", "engineering_technology_information", "medicine_health"]
+    )
     assert sum(w3.values()) == pytest.approx(1.0, abs=1e-12)
     custom = taxonomy.normalize_discipline_weights(
-        ["physics", "chemistry"], {"physics": 3.0, "chemistry": 1.0}
+        ["math_natural_sciences", "medicine_health"],
+        {"math_natural_sciences": 3.0, "medicine_health": 1.0},
     )
-    assert custom == pytest.approx({"physics": 0.75, "chemistry": 0.25})
+    assert custom == pytest.approx({"math_natural_sciences": 0.75, "medicine_health": 0.25})
+
+
+def test_buffer_accepts_new_tags_but_formal_disciplines_stay_closed(taxonomy: Taxonomy) -> None:
+    assert taxonomy.accepts_unlisted_tags("buffer_emerging")
+    assert not taxonomy.accepts_unlisted_tags("math_natural_sciences")
+    taxonomy.validate_tags(["buffer_emerging"], ["ai_governance_emerging"])
+    taxonomy.validate_tags(["math_natural_sciences", "buffer_emerging"], ["ai_governance_emerging"])
+    with pytest.raises(ValueError, match="Unknown controlled subdiscipline_id"):
+        taxonomy.validate_tags(["math_natural_sciences"], ["ai_governance_emerging"])
+    with pytest.raises(ValueError, match="New buffer subdiscipline_id"):
+        taxonomy.validate_tags(["buffer_emerging"], ["Not-A-Tag"])
+    # Known fixed tags keep their normal parent checks, even when buffer is also selected.
+    taxonomy.validate_tags(["buffer_emerging", "math_natural_sciences"], ["physics"])
+    with pytest.raises(ValueError, match="parent"):
+        taxonomy.validate_tags(["buffer_emerging", "medicine_health"], ["physics"])
 
 
 def test_keywords_normalization_jaccard_and_suggestions() -> None:
@@ -103,11 +125,15 @@ def test_fractional_credit_conservation_and_recent_window(taxonomy: Taxonomy) ->
     articles = []
     for i in range(40):
         pd = (base_day + timedelta(days=i)).isoformat()
-        d_ids = ["physics", "mathematics"] if i % 2 == 0 else ["computer_information"]
+        d_ids = (
+            ["math_natural_sciences", "engineering_technology_information"]
+            if i % 2 == 0
+            else ["medicine_health"]
+        )
         w = (
-            {"physics": 0.25, "mathematics": 0.75}
+            {"math_natural_sciences": 0.25, "engineering_technology_information": 0.75}
             if len(d_ids) == 2
-            else {"computer_information": 1.0}
+            else {"medicine_health": 1.0}
         )
         articles.append(
             make_article(
@@ -136,8 +162,8 @@ def test_fractional_credit_conservation_and_recent_window(taxonomy: Taxonomy) ->
     assert snap2.recent_counts == snap.recent_counts
 
     # Physics gets 20 * 0.25 = 5.0 fractional articles; math gets 20 * 0.75 = 15.0.
-    assert snap.long_term_counts["physics"] == pytest.approx(5.0)
-    assert snap.long_term_counts["mathematics"] == pytest.approx(15.0)
+    assert snap.long_term_counts["math_natural_sciences"] == pytest.approx(5.0)
+    assert snap.long_term_counts["engineering_technology_information"] == pytest.approx(15.0)
 
     # Cold-start (zero history) shares sum to 0.0, never divide by zero.
     cold = compute_coverage([], taxonomy, recent_window=30)
@@ -218,7 +244,7 @@ def test_score_candidate_bounds_and_selection_isolation(
     arts = [make_article()]
     snap = compute_coverage(arts, taxonomy)
     settings = load_settings(config_dir=None, environ={}).selection
-    cand = _candidate("abc001", discipline_ids=["physics"])
+    cand = _candidate("abc001", discipline_ids=["math_natural_sciences"])
     bd = score_candidate(cand, snap, taxonomy.target_shares(), settings=settings)
     assert 0.0 <= bd.score <= 1.0
     raw_cand = cand.model_copy(update={"llm_scores": None})

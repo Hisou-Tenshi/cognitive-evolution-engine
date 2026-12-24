@@ -68,7 +68,13 @@ def alt_candidate_batch() -> CandidateBatch:
                 slug=f"alt-{i}",
             )
             for i, d in enumerate(
-                ["chemistry", "astronomy_space", "mathematics", "humanities", "medicine_health"]
+                [
+                    "math_natural_sciences",
+                    "medicine_health",
+                    "engineering_technology_information",
+                    "philosophy_religion_thought",
+                    "agriculture_food_veterinary",
+                ]
             )
         ]
     )
@@ -90,7 +96,7 @@ def build_profile_store_with_extreme_physics(settings: Settings):
     # Fix mean exactness tolerance: alpha/(alpha+beta) exact float division.
     dim.mean = dim.alpha / (dim.alpha + dim.beta)
     prof = DomainProfile(
-        discipline_id="physics",
+        discipline_id="math_natural_sciences",
         updated_at=utc_now_iso(),
         dimensions=DimensionsMap(concept=dim, mechanism=dim, transfer=dim),
         mean_overall=round(dim.mean, 6),

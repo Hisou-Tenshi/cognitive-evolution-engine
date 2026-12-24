@@ -62,7 +62,7 @@ def test_cli_validate_config_and_export(tmp_path: Path, monkeypatch, capsys) -> 
     assert "sk-cli-canary-1234567890abcdef" not in captured.err
     payload = json.loads(captured.out)
     assert payload["ok"] is True
-    assert payload["disciplines_count"] == 12
+    assert payload["disciplines_count"] == 14
     assert payload["llm_api_key_configured"] is True
 
     out_dir = tmp_path / "schemas"

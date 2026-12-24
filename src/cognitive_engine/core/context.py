@@ -96,6 +96,7 @@ class ContextAssembler:
                     "recent_share": round(coverage.recent_shares.get(d, 0.0), 6),
                     "is_cold": lt < self.settings.selection.cold_discipline_threshold,
                     "subdiscipline_ids": sub_by_disc.get(d, []),
+                    "accepts_unlisted_tags": taxonomy.accepts_unlisted_tags(d),
                 }
             )
         # Sort by under-coverage first (most starved disciplines at top of prompt).

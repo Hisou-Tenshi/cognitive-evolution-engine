@@ -3,6 +3,11 @@
     "Discipline": {
       "additionalProperties": false,
       "properties": {
+        "accepts_unlisted_tags": {
+          "default": false,
+          "title": "Accepts Unlisted Tags",
+          "type": "boolean"
+        },
         "description": {
           "minLength": 5,
           "title": "Description",
@@ -38,7 +43,6 @@
           "items": {
             "$ref": "#/$defs/Subdiscipline"
           },
-          "minItems": 1,
           "title": "Subdisciplines",
           "type": "array"
         },
@@ -61,8 +65,7 @@
         "discipline_id",
         "name_zh",
         "name_en",
-        "description",
-        "subdisciplines"
+        "description"
       ],
       "title": "Discipline",
       "type": "object"

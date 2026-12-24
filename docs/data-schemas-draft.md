@@ -20,8 +20,8 @@
 
 | 字段 / 标识 | 格式与生成规则（全部由固定代码生成/清洗） | 示例 |
 |---|---|---|
-| `discipline_id` | 受控大类 ID，`^[a-z][a-z0-9_]{1,63}$` | `"physics"`, `"computer_information"` |
-| `subdiscipline_id` | 受控小类 ID（全局唯一），`^[a-z][a-z0-9_]{1,79}$` | `"thermodynamics_statistical_physics"` |
+| `discipline_id` | 受控一级门类 ID，`^[a-z][a-z0-9_]{1,63}$` | `"math_natural_sciences"`, `"engineering_technology_information"` |
+| `subdiscipline_id` | 二级基础标签 ID（固定词表全局唯一）；缓冲区允许新的 snake_case ID，`^[a-z][a-z0-9_]{1,79}$` | `"physics"`, `"ai_governance_emerging"`（后者待审） |
 | `keyword_id` | `"kw_" + sha256(canonical_utf8)[:10]` | `"kw_8f21a09b3c"` |
 | `canonical` (关键词) | NFKC → 去首尾空白 → 折叠空白 → 英文小写 | `"information entropy"` |
 | `concept_id` | `"cpt_" + sha256(canonical_name)[:12]` | `"cpt_4a9e1f02b83d"` |
@@ -78,9 +78,11 @@
 
 存于 `config/disciplines.yaml`（受控配置，人工审核修改；运行时加载并校验自身合法性与双向引用一致）。
 
-`Discipline`：`discipline_id`（ID 正则）、`name_zh`、`name_en`、`description`、`target_share`（可选，默认 `1/N`，非空时全表和 = 1）、`subdisciplines`（小类 ID 列表）、`reference_standard`（可选，如 OECD FOS 编码）。
+`Discipline`：`discipline_id`（ID 正则）、`name_zh`、`name_en`、`description`、`target_share`（可选，默认按剩余份额在未显式配置的门类间均分；当前 14 个门类均分 1/14）、`subdisciplines`（固定二级基础标签列表）、`accepts_unlisted_tags`（可选布尔，默认 `false`；为 `true` 时允许该门类作为开放标签池，只有此时 `subdisciplines` 可以为空）、`reference_standard`（可选，如 OECD FOS 编码）。当前 v2：13 个正式门类共有 112 个固定标签且必须非空，`buffer_emerging` 是唯一 `accepts_unlisted_tags: true` 的门类。
 
 `Subdiscipline`：`subdiscipline_id`、`parent_discipline_id`（必须存在）、`name_zh`、`name_en`、`description`。
+
+**v2 标签校验规则**：1~4 个唯一的一级门类必须都在受控词表内；固定二级标签必须存在且其父门类 ∈ `discipline_ids`。未知二级标签仅当 `discipline_ids` 含 `accepts_unlisted_tags: true` 的开放门类且格式匹配 snake_case 正则时合法，保存为待人工审核的新标签；不得把未知标签挂到正式门类下。新标签经人工审核后再进入固定词表，系统不自动晋级。
 
 ---
 
@@ -117,7 +119,7 @@
 | `body_markdown` | string | 正文 Markdown（含原理、机制、案例、边界与 `[^src_xxx]` 引用标记，不含手打参考文献列表） |
 | `topic` | `Topic` | 主题与探索属性（§4.5） |
 | `discipline_ids` | list[string] | 1~4 个受控大类 ID |
-| `subdiscipline_ids` | list[string] | 0~8 个受控小类 ID（父类 ∈ `discipline_ids`） |
+| `subdiscipline_ids` | list[string] | 0~8 个二级基础标签 ID；固定标签父类 ∈ `discipline_ids`；未知 snake_case 标签仅当选择开放缓冲区时合法并标为待审 |
 | `discipline_weights` | object[string, number] | 键集合 = `discipline_ids`，值 > 0 且和 = 1 |
 | `keywords` | list[string] | 3~10 个 canonical 关键词 |
 | `concept_ids` | list[string] | 1~20 个 Concept ID，均在注册表中 |
@@ -216,8 +218,8 @@
   "is_system_inference": true,
   "prior": {"alpha": 2.0, "beta": 2.0},
   "profiles": {
-    "physics": {
-      "discipline_id": "physics",
+    "math_natural_sciences": {
+      "discipline_id": "math_natural_sciences",
       "updated_at": "2026-12-25T03:00:00Z",
       "dimensions": {
         "concept": {

@@ -94,17 +94,29 @@ def raw_item(
 
 
 DEFAULT_CAND_SPECS = [
-    ("Statistical mechanics of information ratchets", ["physics"], ExplorationMode.DEEPENING),
+    (
+        "Statistical mechanics of information ratchets",
+        ["math_natural_sciences"],
+        ExplorationMode.DEEPENING,
+    ),
     (
         "Enzyme allostery energy landscapes",
-        ["life_sciences", "chemistry"],
+        ["medicine_health", "math_natural_sciences"],
         ExplorationMode.INTERDISCIPLINARY,
     ),
-    ("Catalytic reaction diffusion instabilities", ["chemistry"], ExplorationMode.ADJACENT),
-    ("Godel incompleteness formal systems", ["mathematics"], ExplorationMode.DEEPENING),
+    (
+        "Catalytic reaction diffusion instabilities",
+        ["math_natural_sciences"],
+        ExplorationMode.ADJACENT,
+    ),
+    (
+        "Godel incompleteness formal systems",
+        ["philosophy_religion_thought"],
+        ExplorationMode.DEEPENING,
+    ),
     (
         "Network epidemic phase transitions",
-        ["physics", "social_sciences"],
+        ["math_natural_sciences", "society_culture_anthropology"],
         ExplorationMode.FRONTIER,
     ),
 ]
@@ -129,13 +141,19 @@ def alt_candidate_batch() -> CandidateBatch:
                 slug=f"alt-{i}",
             )
             for i, d in enumerate(
-                ["chemistry", "astronomy_space", "mathematics", "humanities", "medicine_health"]
+                [
+                    "math_natural_sciences",
+                    "medicine_health",
+                    "engineering_technology_information",
+                    "philosophy_religion_thought",
+                    "agriculture_food_veterinary",
+                ]
             )
         ]
     )
 
 
-def make_hints(disc: str = "physics") -> ExplorationHints:
+def make_hints(disc: str = "math_natural_sciences") -> ExplorationHints:
     return ExplorationHints(
         direction_suggestions=[
             ExplorationDirection(discipline_id=disc, angle="Mechanism bridges across scales"),
@@ -467,7 +485,7 @@ def make_knowledge_delta(*, bad_ids: bool = False, cyclic: bool = False) -> Know
             NewConceptProposal(
                 name="势能棘轮" if cyclic else "布朗棘轮势场",
                 description="一类利用空间非对称周期势场与时间调制打破细致平衡，从而实现定向粒子输运的物理机制模型。",
-                discipline_ids=["physics"],
+                discipline_ids=["math_natural_sciences"],
                 aliases=["ratchet potential"],
                 suggested_prerequisite_names=[],
             )

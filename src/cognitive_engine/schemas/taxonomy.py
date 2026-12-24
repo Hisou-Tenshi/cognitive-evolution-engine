@@ -34,7 +34,10 @@ class Discipline(TaxonomyModel):
     description: str = Field(min_length=5)
     target_share: float | None = Field(default=None, gt=0, le=1.0)
     reference_standard: str | None = None
-    subdisciplines: list[Subdiscipline] = Field(min_length=1)
+    # The single open buffer (v2) may accept new, pending-review Level-2 tags that are not
+    # listed here yet. Every formal discipline keeps a closed, controlled vocabulary.
+    accepts_unlisted_tags: bool = False
+    subdisciplines: list[Subdiscipline] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_id_and_children(self) -> Discipline:
@@ -43,6 +46,10 @@ class Discipline(TaxonomyModel):
         child_ids = [sub.subdiscipline_id for sub in self.subdisciplines]
         if len(child_ids) != len(set(child_ids)):
             raise ValueError(f"Duplicate subdiscipline_id within {self.discipline_id}")
+        if not self.subdisciplines and not self.accepts_unlisted_tags:
+            raise ValueError(
+                "subdisciplines must be non-empty unless accepts_unlisted_tags is true"
+            )
         return self
 
 

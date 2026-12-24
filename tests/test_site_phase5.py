@@ -49,7 +49,7 @@ def seed_site_public(public_repo_dir: Path, settings: Settings) -> Path:
         publish_date="2026-12-20",
         title="第一篇测试文章：信息熵与不确定性",
         slug="first-article",
-        discipline_ids=["physics"],
+        discipline_ids=["math_natural_sciences"],
         keywords=["信息熵", "不确定性", "统计力学"],
     )
     cid1 = make_concept_id("信息熵")
@@ -59,7 +59,7 @@ def seed_site_public(public_repo_dir: Path, settings: Settings) -> Path:
         publish_date="2026-12-22",
         title="第二篇测试文章：酶别构与能量景观",
         slug="second-article",
-        discipline_ids=["life_sciences", "chemistry"],
+        discipline_ids=["medicine_health", "math_natural_sciences"],
         exploration_mode=ExplorationMode.INTERDISCIPLINARY,
         keywords=["酶别构", "能量景观", "自由能"],
     )
@@ -69,10 +69,10 @@ def seed_site_public(public_repo_dir: Path, settings: Settings) -> Path:
 
     now = utc_now_iso()
     c1 = make_concept("信息熵", 0).model_copy(
-        update={"article_ids": [art1.article_id], "discipline_ids": ["physics"]}
+        update={"article_ids": [art1.article_id], "discipline_ids": ["math_natural_sciences"]}
     )
     c2 = make_concept("自由能", 1).model_copy(
-        update={"article_ids": [art2.article_id], "discipline_ids": ["life_sciences"]}
+        update={"article_ids": [art2.article_id], "discipline_ids": ["medicine_health"]}
     )
     concepts = ConceptRegistry(updated_at=now, concepts={c1.concept_id: c1, c2.concept_id: c2})
     thy_canon = "统计力学"
@@ -83,7 +83,7 @@ def seed_site_public(public_repo_dir: Path, settings: Settings) -> Path:
         description="用微观状态统计解释宏观热力学量的理论框架。",
         related_concept_ids=[cid1, cid2],
         article_ids=[art1.article_id, art2.article_id],
-        discipline_ids=["physics"],
+        discipline_ids=["math_natural_sciences"],
         created_at=now,
         updated_at=now,
     )
@@ -139,8 +139,8 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
         "articles/20261220-first-article/index.html",
         "articles/20261222-second-article/index.html",
         "disciplines/index.html",
-        "disciplines/physics/index.html",
-        "disciplines/life_sciences/index.html",
+        "disciplines/math_natural_sciences/index.html",
+        "disciplines/medicine_health/index.html",
         "knowledge/index.html",
         "about/index.html",
         "404.html",
@@ -186,9 +186,14 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert 'id="filter-discipline"' in articles_html and "data-article-card" in articles_html
 
     disc_html = (site_dir / "disciplines/index.html").read_text("utf-8")
-    assert "生命科学" in disc_html or "life_sciences" in disc_html
-    phys_html = (site_dir / "disciplines/physics/index.html").read_text("utf-8")
-    assert "覆盖统计" in phys_html and "下属小类" in phys_html
+    assert "医学与健康" in disc_html or "medicine_health" in disc_html
+    assert "缓冲区与新兴" in disc_html and "待审池" in disc_html
+    phys_html = (site_dir / "disciplines/math_natural_sciences/index.html").read_text("utf-8")
+    assert "覆盖统计" in phys_html and "二级基础标签" in phys_html
+    assert "下属小类" not in phys_html
+    assert "待人工审核" not in phys_html
+    buffer_html = (site_dir / "disciplines/buffer_emerging/index.html").read_text("utf-8")
+    assert "开放标签池" in buffer_html and "人工定期审核" in buffer_html
     assert "第一篇测试文章" in phys_html
 
     know_html = (site_dir / "knowledge/index.html").read_text("utf-8")
@@ -247,6 +252,42 @@ def test_empty_public_data_builds_gracefully(
     assert (out / "disciplines/index.html").is_file()
     assert (out / "knowledge/index.html").is_file()
     assert check_site_links(out, base_path=settings.site.base_path) == []
+
+
+def test_buffer_emerging_renders_pending_unlisted_tags(
+    settings: Settings, taxonomy: Taxonomy, public_repo_dir: Path, tmp_path: Path
+):
+    from cognitive_engine.knowledge.articles import ArticleStore
+
+    data_dir = seed_site_public(public_repo_dir, settings)
+    store = ArticleStore(data_dir)
+    existing = [
+        store.load_article("20261220-first-article"),
+        store.load_article("20261222-second-article"),
+    ]
+    buffer_article = make_article(
+        article_id="20261224-buffer-probe",
+        publish_date="2026-12-24",
+        title="缓冲区待审标签测试文章",
+        slug="buffer-probe",
+        discipline_ids=["buffer_emerging"],
+        subdiscipline_ids=["ai_governance_emerging"],
+        keywords=["人工智能治理", "新兴交叉", "缓冲区"],
+    )
+    store.write_articles_and_index([*existing, buffer_article])
+
+    site_dir = tmp_path / "site-buffer"
+    result = SiteRenderer(settings, taxonomy).render(data_dir, site_dir)
+    assert result.article_count == 3 and result.broken_links == []
+    buffer_html = (site_dir / "disciplines/buffer_emerging/index.html").read_text("utf-8")
+    assert "ai_governance_emerging" in buffer_html
+    assert "待人工审核" in buffer_html
+    assert "1 个待审新标签" in buffer_html
+    assert "缓冲区待审标签测试文章" in buffer_html
+    assert "待人工审核" not in (
+        site_dir / "disciplines/math_natural_sciences/index.html"
+    ).read_text("utf-8")
+    assert check_site_links(site_dir, base_path=settings.site.base_path) == []
 
 
 def test_linkcheck_and_privacy_scan_detect_problems(tmp_path: Path):

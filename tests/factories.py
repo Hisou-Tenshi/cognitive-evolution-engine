@@ -228,7 +228,7 @@ def make_concept(name: str, idx: int = 0, *, desc_suffix: str = "") -> Concept:
         canonical_name=canon,
         aliases=[],
         description=desc,
-        discipline_ids=["physics"],
+        discipline_ids=["math_natural_sciences"],
         article_ids=["20261224-test-topic"],
         relations=[],
         first_seen_at="2026-12-24T05:00:00Z",
@@ -250,7 +250,7 @@ def make_article(
     questions: list[Question] | None = None,
     summary_suffix: str = "",
 ) -> Article:
-    d_ids = discipline_ids or ["physics"]
+    d_ids = discipline_ids or ["math_natural_sciences"]
     w = discipline_weights or {d: 1.0 / len(d_ids) for d in d_ids}
     # Make exact sum = 1 for default equal weights.
     if discipline_weights is None and len(d_ids) > 1:

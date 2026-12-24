@@ -1,403 +1,546 @@
-# Controlled taxonomy (Level 1: Discipline, Level 2: Subdiscipline).
-# References: OECD FOS (Fields of Science and Technology) and UNESCO ISCED-F, adapted for
-# cross-disciplinary reading. Level 1/2 changes require human review.
+# Controlled taxonomy v2 (Level 1: 学科门类, Level 2: 二级基础标签).
+# 标准来源：用户于 2026-12-24 审定的 14 个一级门类与 112 个固定二级基础标签。
+# 前 13 个门类只允许使用本文件列出的二级标签；buffer_emerging 是唯一开放标签池，
+# 允许 Explorer 提出新的 snake_case 二级标签，待人工定期审核后再归入正式门类。
 # Keywords (Level 3) are free-form but normalized and merged via keyword aliases at runtime.
 # target_share defaults to 1 / len(disciplines) when omitted (uniform long-term target).
 
-version: 1
+version: 2
 description: >-
-  Controlled three-level taxonomy (Discipline -> Subdiscipline -> free Keywords).
-  Discipline boundaries are described explicitly to help the Explorer classify topics consistently.
+  Horizons 受控三级分类（一级学科门类 -> 二级基础标签 -> 自由关键词）。
+  14 个一级门类的目标占比默认均等（各 1/14）；前 13 个门类使用固定、粗粒度、可复用的二级基础标签，
+  第 14 个门类“缓冲区与新兴”是唯一允许提出待审新标签的开放池。
 
 disciplines:
-  - discipline_id: mathematics
-    name_zh: "数学"
-    name_en: "Mathematics"
-    reference_standard: "OECD FOS 1.1"
-    description: "研究数量、结构、空间、变化与推理形式的抽象规律；重点在定理、证明与形式模型，而非单纯数值计算技巧。"
-    subdisciplines:
-      - subdiscipline_id: algebra_number_theory
-        name_zh: "代数与数论"
-        name_en: "Algebra and Number Theory"
-        description: "群、环、域、线性结构、整数性质与丢番图问题等。"
-      - subdiscipline_id: geometry_topology
-        name_zh: "几何与拓扑"
-        name_en: "Geometry and Topology"
-        description: "空间形状、度量、曲率、流形与连续变换下的不变量。"
-      - subdiscipline_id: mathematical_analysis
-        name_zh: "数学分析"
-        name_en: "Mathematical Analysis"
-        description: "极限、微积分、测度、函数空间与微分方程的严格理论。"
-      - subdiscipline_id: probability_statistics
-        name_zh: "概率与统计"
-        name_en: "Probability and Statistics"
-        description: "随机现象建模、概率分布、随机过程、统计推断与不确定性量化。"
-      - subdiscipline_id: mathematical_logic
-        name_zh: "数理逻辑与基础"
-        name_en: "Mathematical Logic and Foundations"
-        description: "形式系统、可证明性、可计算性、模型论与数学基础。"
-      - subdiscipline_id: optimization_game_theory
-        name_zh: "优化与博弈论"
-        name_en: "Optimization and Game Theory"
-        description: "最优化条件与算法、凸分析、策略互动与均衡数学模型。"
-
-  - discipline_id: physics
-    name_zh: "物理学"
-    name_en: "Physics"
-    reference_standard: "OECD FOS 1.2"
-    description: "研究物质、能量、时空及其基本相互作用与宏观涌现规律。"
-    subdisciplines:
-      - subdiscipline_id: classical_mechanics
-        name_zh: "经典力学"
-        name_en: "Classical Mechanics"
-        description: "牛顿力学、拉格朗日与哈密顿形式、振动、刚体与混沌运动。"
-      - subdiscipline_id: electromagnetism_optics
-        name_zh: "电磁学与光学"
-        name_en: "Electromagnetism and Optics"
-        description: "电场、磁场、麦克斯韦方程、电磁辐射、波动光学与光子相互作用。"
-      - subdiscipline_id: thermodynamics_statistical_physics
-        name_zh: "热力学与统计物理"
-        name_en: "Thermodynamics and Statistical Physics"
-        description: "热力学定律、熵、自由能、系综理论与宏观统计规律的起源。"
-      - subdiscipline_id: quantum_mechanics
-        name_zh: "量子力学"
-        name_en: "Quantum Mechanics"
-        description: "波函数、叠加与纠缠、测量问题、算符、隧穿与量子动力学。"
-      - subdiscipline_id: relativity_gravitation
-        name_zh: "相对论与引力"
-        name_en: "Relativity and Gravitation"
-        description: "狭义与广义相对论、时空几何、引力场与黑洞物理。"
-      - subdiscipline_id: condensed_matter_physics
-        name_zh: "凝聚态物理"
-        name_en: "Condensed Matter Physics"
-        description: "固体与液体中大量粒子的集体行为、能带、超导与相变。"
-      - subdiscipline_id: particle_nuclear_physics
-        name_zh: "粒子与核物理"
-        name_en: "Particle and Nuclear Physics"
-        description: "基本粒子、标准模型、对称性、强相互作用与原子核结构。"
-
-  - discipline_id: chemistry
-    name_zh: "化学"
-    name_en: "Chemistry"
-    reference_standard: "OECD FOS 1.3"
-    description: "研究原子和分子的组成、结构、化学键、反应机理与物质转化。"
-    subdisciplines:
-      - subdiscipline_id: organic_chemistry
-        name_zh: "有机化学"
-        name_en: "Organic Chemistry"
-        description: "碳基化合物的结构、反应活性、合成路线与立体化学。"
-      - subdiscipline_id: inorganic_chemistry
-        name_zh: "无机化学"
-        name_en: "Inorganic Chemistry"
-        description: "金属配合物、晶体结构、配位化学与非碳骨架物质。"
-      - subdiscipline_id: physical_chemistry
-        name_zh: "物理化学"
-        name_en: "Physical Chemistry"
-        description: "化学热力学、化学动力学、催化机理与量子化学计算。"
-      - subdiscipline_id: analytical_chemistry
-        name_zh: "分析化学"
-        name_en: "Analytical Chemistry"
-        description: "光谱、色谱、质谱等定性定量检测方法与测量误差原理。"
-      - subdiscipline_id: polymer_supramolecular_chemistry
-        name_zh: "高分子与超分子化学"
-        name_en: "Polymer and Supramolecular Chemistry"
-        description: "链式大分子结构、非共价相互作用、自组装与软物质化学。"
-
-  - discipline_id: life_sciences
-    name_zh: "生命科学"
-    name_en: "Life Sciences"
-    reference_standard: "OECD FOS 1.4 / 1.6"
-    description: "研究生命体的分子与细胞机制、遗传变异、发育、代谢、生态与演化规律。"
-    subdisciplines:
-      - subdiscipline_id: cell_molecular_biology
-        name_zh: "细胞与分子生物学"
-        name_en: "Cell and Molecular Biology"
-        description: "细胞器功能、膜运输、信号通路、DNA 复制与蛋白质合成机制。"
-      - subdiscipline_id: genetics_genomics
-        name_zh: "遗传学与基因组学"
-        name_en: "Genetics and Genomics"
-        description: "遗传信息传递、基因表达调控、表观遗传与基因组变异。"
-      - subdiscipline_id: evolutionary_biology
-        name_zh: "演化生物学"
-        name_en: "Evolutionary Biology"
-        description: "自然选择、遗传漂变、适应、物种形成与系统发育。"
-      - subdiscipline_id: ecology_biodiversity
-        name_zh: "生态学与生物多样性"
-        name_en: "Ecology and Biodiversity"
-        description: "种群动态、群落相互作用、食物网、生态系统能量流与保护生物学。"
-      - subdiscipline_id: microbiology
-        name_zh: "微生物学"
-        name_en: "Microbiology"
-        description: "细菌、古菌、真菌与病毒的生理代谢、群落与宿主互作。"
-      - subdiscipline_id: organismal_physiology
-        name_zh: "生物体生理学"
-        name_en: "Organismal Physiology"
-        description: "动植物器官系统运作、稳态调节、呼吸循环与代谢整合。"
-      - subdiscipline_id: developmental_biology
-        name_zh: "发育生物学"
-        name_en: "Developmental Biology"
-        description: "从受精卵到完整个体的细胞分化、形态发生与基因调控网络。"
-
-  - discipline_id: earth_environment
-    name_zh: "地球与环境科学"
-    name_en: "Earth and Environmental Sciences"
-    reference_standard: "OECD FOS 1.5"
-    description: "研究地球圈层结构、岩石与流体运动、气候系统以及人类活动与环境相互作用。"
-    subdisciplines:
-      - subdiscipline_id: geology_geophysics
-        name_zh: "地质学与地球物理"
-        name_en: "Geology and Geophysics"
-        description: "岩石圈演化、板块构造、地震机制、火山与地球内部结构。"
-      - subdiscipline_id: atmospheric_science
-        name_zh: "大气科学"
-        name_en: "Atmospheric Science"
-        description: "大气环流、天气系统、云降水物理与大气化学过程。"
-      - subdiscipline_id: oceanography
-        name_zh: "海洋学"
-        name_en: "Oceanography"
-        description: "洋流、海浪、潮汐、海洋混合与海洋碳循环。"
-      - subdiscipline_id: climate_science
-        name_zh: "气候科学"
-        name_en: "Climate Science"
-        description: "辐射收支、温室效应、气候反馈、冰期旋回与气候模式预测。"
-      - subdiscipline_id: environmental_science
-        name_zh: "环境科学"
-        name_en: "Environmental Science"
-        description: "污染物迁移转化、土壤与水体修复、生态毒理与环境风险评估。"
-      - subdiscipline_id: hydrology_water_resources
-        name_zh: "水文学"
-        name_en: "Hydrology"
-        description: "降水径流循环、流域水文过程、地下水运动与水资源平衡。"
-
-  - discipline_id: astronomy_space
-    name_zh: "天文学"
-    name_en: "Astronomy and Astrophysics"
-    reference_standard: "OECD FOS 1.2 (Astronomy)"
-    description: "研究太阳系外天体、星系、宇宙大尺度结构与宇宙演化历史。"
-    subdisciplines:
-      - subdiscipline_id: astrophysics
-        name_zh: "天体物理学"
-        name_en: "Astrophysics"
-        description: "恒星与星际介质的物理过程、辐射机制与高能天体物理。"
-      - subdiscipline_id: stellar_astronomy
-        name_zh: "恒星天文学"
-        name_en: "Stellar Astronomy"
-        description: "恒星形成、主序演化、红巨星、白矮星、中子星与超新星。"
-      - subdiscipline_id: galactic_astronomy
-        name_zh: "星系天文学"
-        name_en: "Galactic and Extragalactic Astronomy"
-        description: "银河系结构、星系形成演化、星系团与活动星系核。"
-      - subdiscipline_id: planetary_science
-        name_zh: "行星科学"
-        name_en: "Planetary Science"
-        description: "太阳系行星与系外行星的大气、内部结构、轨道动力学与宜居性。"
-      - subdiscipline_id: cosmology
-        name_zh: "宇宙学"
-        name_en: "Cosmology"
-        description: "宇宙膨胀、大爆炸核合成、暗物质、暗能量与宇宙微波背景。"
-      - subdiscipline_id: observational_astronomy
-        name_zh: "观测天文学方法"
-        name_en: "Observational Astronomy"
-        description: "望远镜光学、光谱与测光技术、射电干涉与探测器原理。"
-
-  - discipline_id: computer_information
-    name_zh: "计算机与信息科学"
-    name_en: "Computer and Information Sciences"
-    reference_standard: "OECD FOS 1.2 / 2.2 (Computing)"
-    description: "研究计算理论、算法、信息表示与传输、智能系统、软件与硬件体系结构。"
-    subdisciplines:
-      - subdiscipline_id: algorithms_complexity
-        name_zh: "算法与计算复杂性"
-        name_en: "Algorithms and Complexity"
-        description: "算法设计范式、正确性证明、时间空间复杂度与 NP 完全性。"
-      - subdiscipline_id: computer_architecture_systems
-        name_zh: "体系结构与操作系统"
-        name_en: "Architecture and Systems"
-        description: "CPU 与存储层次、指令集、并发调度、虚拟内存与分布式系统。"
-      - subdiscipline_id: artificial_intelligence
-        name_zh: "人工智能与机器学习"
-        name_en: "Artificial Intelligence and Machine Learning"
-        description: "监督与自监督学习、表示学习、神经网络、强化学习、泛化与对齐机制。"
-      - subdiscipline_id: information_theory
-        name_zh: "信息论与编码"
-        name_en: "Information Theory and Coding"
-        description: "信息熵、互信息、信道容量、数据压缩与纠错码原理。"
-      - subdiscipline_id: cybersecurity_cryptography
-        name_zh: "密码学与安全"
-        name_en: "Cryptography and Security"
-        description: "对称与非对称加密、哈希、零知识证明、认证协议与攻防原理。"
-      - subdiscipline_id: data_systems_databases
-        name_zh: "数据系统与数据库"
-        name_en: "Data Systems and Databases"
-        description: "关系模型、事务与一致性、索引结构、查询优化与分布式数据存储。"
-      - subdiscipline_id: human_computer_interaction
-        name_zh: "人机交互与可视化"
-        name_en: "HCI and Visualization"
-        description: "交互设计原理、认知负荷、信息可视化与可用性评估。"
-
-  - discipline_id: engineering_technology
-    name_zh: "工程与技术"
-    name_en: "Engineering and Technology"
-    reference_standard: "OECD FOS 2 (Engineering and Technology)"
-    description: "将科学原理转化为受约束条件下的结构、机器、材料、能源与制造工艺。"
-    subdisciplines:
-      - subdiscipline_id: mechanical_engineering
-        name_zh: "机械工程"
-        name_en: "Mechanical Engineering"
-        description: "机械传动、机构学、流体力学应用、热机与精密制造。"
-      - subdiscipline_id: electrical_electronic_engineering
-        name_zh: "电气与电子工程"
-        name_en: "Electrical and Electronic Engineering"
-        description: "电路理论、半导体器件、模拟与数字电路、电力系统与信号处理硬件。"
-      - subdiscipline_id: materials_engineering
-        name_zh: "材料工程"
-        name_en: "Materials Engineering"
-        description: "金属、陶瓷、复合材料的微观组织、力学性能、失效与加工。"
-      - subdiscipline_id: civil_engineering
-        name_zh: "土木与结构工程"
-        name_en: "Civil and Structural Engineering"
-        description: "结构力学、荷载与抗震设计、桥梁建筑与岩土工程。"
-      - subdiscipline_id: chemical_process_engineering
-        name_zh: "化工过程工程"
-        name_en: "Chemical Process Engineering"
-        description: "反应器设计、传质传热单元操作、过程控制与放大效应。"
-      - subdiscipline_id: energy_engineering
-        name_zh: "能源工程"
-        name_en: "Energy Engineering"
-        description: "发电与储能技术、电池机理、光伏、风电、核能与电网稳定性。"
-      - subdiscipline_id: aerospace_engineering
-        name_zh: "航空航天工程"
-        name_en: "Aerospace Engineering"
-        description: "空气动力学、飞行力学、推进系统、轨道力学与航天器设计。"
-
-  - discipline_id: medicine_health
-    name_zh: "医学与健康科学"
-    name_en: "Medicine and Health Sciences"
-    reference_standard: "OECD FOS 3 (Medical and Health Sciences)"
-    description: "研究人体疾病机制、诊断与治疗原理、药物作用、群体健康与预防干预。"
-    subdisciplines:
-      - subdiscipline_id: pathophysiology
-        name_zh: "病理生理学"
-        name_en: "Pathophysiology"
-        description: "疾病发生发展的异常机制、炎症反应、肿瘤生物学与器官功能障碍。"
-      - subdiscipline_id: pharmacology
-        name_zh: "药理学"
-        name_en: "Pharmacology"
-        description: "药物与受体作用、剂量反应、药代动力学与药物毒性机制。"
-      - subdiscipline_id: epidemiology_public_health
-        name_zh: "流行病学与公共卫生"
-        name_en: "Epidemiology and Public Health"
-        description: "疾病分布与因果推断、随机对照试验、混杂因素与群体预防策略。"
-      - subdiscipline_id: immunology
-        name_zh: "免疫学与疫苗"
-        name_en: "Immunology and Vaccines"
-        description: "固有与适应性免疫、抗体应答、免疫失调与疫苗保护机制。"
-      - subdiscipline_id: nutrition_science
-        name_zh: "营养科学"
-        name_en: "Nutrition Science"
-        description: "宏量与微量营养素代谢、能量平衡与膳食干预证据。"
-      - subdiscipline_id: neurology_psychiatry
-        name_zh: "神经病学与精神病学"
-        name_en: "Neurology and Psychiatry"
-        description: "神经系统疾病、情绪与精神障碍的病理基础及临床干预原理。"
-
-  - discipline_id: cognitive_psychology
-    name_zh: "认知与心理科学"
-    name_en: "Cognitive and Psychological Sciences"
-    reference_standard: "OECD FOS 5.1 (Psychology) / Cognitive Science"
-    description: "研究感知、注意、记忆、推理、情绪、语言、社会行为与学习决策的心理和神经机制。"
-    subdisciplines:
-      - subdiscipline_id: cognitive_processes
-        name_zh: "认知过程"
-        name_en: "Cognitive Processes"
-        description: "知觉、注意、工作记忆、长时记忆、范畴化与推理的认知模型。"
-      - subdiscipline_id: cognitive_neuroscience
-        name_zh: "认知神经科学"
-        name_en: "Cognitive Neuroscience"
-        description: "脑区功能定位、神经连接、脑成像方法与认知功能的神经实现。"
-      - subdiscipline_id: social_psychology
-        name_zh: "社会心理学"
-        name_en: "Social Psychology"
-        description: "态度形成、群体影响、从众、偏见与亲社会行为的机制。"
-      - subdiscipline_id: developmental_psychology
-        name_zh: "发展心理学"
-        name_en: "Developmental Psychology"
-        description: "认知、情绪与社会性从出生到老年的阶段性发展规律。"
-      - subdiscipline_id: decision_science
-        name_zh: "判断与决策科学"
-        name_en: "Judgment and Decision Science"
-        description: "启发式与偏差、风险感知、双系统理论与不确定性下的选择。"
-      - subdiscipline_id: learning_sciences
-        name_zh: "学习科学"
-        name_en: "Learning Sciences"
-        description: "记忆编码与提取、间隔与交错效应、元认知、迁移与建构主义学习环境。"
-
-  - discipline_id: social_sciences
-    name_zh: "社会科学"
-    name_en: "Social Sciences"
-    reference_standard: "OECD FOS 5 (Social Sciences)"
-    description: "研究个人、群体、组织、市场、国家与文化制度之间的结构关系和互动规律。"
-    subdisciplines:
-      - subdiscipline_id: microeconomics
-        name_zh: "微观经济学"
-        name_en: "Microeconomics"
-        description: "供需与价格机制、消费者与厂商理论、市场结构、外部性与信息不对称。"
-      - subdiscipline_id: macroeconomics
-        name_zh: "宏观经济学"
-        name_en: "Macroeconomics"
-        description: "经济增长、通货膨胀、失业、货币财政政策与经济周期。"
-      - subdiscipline_id: sociology
-        name_zh: "社会学"
-        name_en: "Sociology"
-        description: "社会分层、制度、社会网络、组织行为与社会变迁机制。"
-      - subdiscipline_id: political_science
-        name_zh: "政治学"
-        name_en: "Political Science"
-        description: "国家权力、政治制度、选举与政党、集体行动与国际关系。"
-      - subdiscipline_id: anthropology
-        name_zh: "人类学"
-        name_en: "Anthropology"
-        description: "文化演化、亲属制度、民族志方法、人类体质与考古演化。"
-      - subdiscipline_id: communication_studies
-        name_zh: "传播学"
-        name_en: "Communication Studies"
-        description: "信息扩散、媒介效果、舆论形成、叙事框架与平台传播机制。"
-      - subdiscipline_id: human_geography
-        name_zh: "人文地理学"
-        name_en: "Human Geography"
-        description: "空间集聚、城市化、人口迁移、区域发展与经济地理。"
-
-  - discipline_id: humanities
-    name_zh: "人文科学"
-    name_en: "Humanities"
-    reference_standard: "OECD FOS 6 (Humanities)"
-    description: "研究语言、文本、历史经验、思想传统、价值规范、艺术表现与意义阐释。"
+  - discipline_id: philosophy_religion_thought
+    name_zh: "哲学、宗教与思想"
+    name_en: "Philosophy, Religion and Thought"
+    description: "考察存在、知识、价值、信仰与论证的根本问题，以及观念如何在历史中形成、争论与传播。"
     subdisciplines:
       - subdiscipline_id: philosophy
         name_zh: "哲学"
         name_en: "Philosophy"
-        description: "认识论、形而上学、心灵哲学、科学哲学与论证方法。"
+        description: "围绕「哲学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
       - subdiscipline_id: ethics
         name_zh: "伦理学"
         name_en: "Ethics"
-        description: "道德规范理论、功利主义与义务论、美德伦理、应用伦理与价值判断。"
-      - subdiscipline_id: history
-        name_zh: "历史学"
-        name_en: "History"
-        description: "史料批判、因果解释、制度变迁、全球史与历史书写方法。"
+        description: "围绕「伦理学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: logic
+        name_zh: "逻辑学"
+        name_en: "Logic"
+        description: "围绕「逻辑学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: aesthetics
+        name_zh: "美学"
+        name_en: "Aesthetics"
+        description: "围绕「美学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: religion_theology
+        name_zh: "宗教与神学"
+        name_en: "Religion and Theology"
+        description: "围绕「宗教与神学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: history_of_ideas
+        name_zh: "观念史"
+        name_en: "History of Ideas"
+        description: "围绕「观念史」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: history_philosophy_science
+        name_zh: "科学史与科学哲学"
+        name_en: "History and Philosophy of Science"
+        description: "围绕「科学史与科学哲学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: history_archaeology_heritage
+    name_zh: "历史、考古与遗产"
+    name_en: "History, Archaeology and Heritage"
+    description: "从文献、实物、遗址与记忆出发，理解不同文明和社会的变迁、物质文化、遗产保护与历史叙事。"
+    subdisciplines:
+      - subdiscipline_id: chinese_history
+        name_zh: "中国史"
+        name_en: "Chinese History"
+        description: "围绕「中国史」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: world_history
+        name_zh: "世界史"
+        name_en: "World History"
+        description: "围绕「世界史」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: archaeology
+        name_zh: "考古学"
+        name_en: "Archaeology"
+        description: "围绕「考古学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: museums_cultural_heritage
+        name_zh: "博物馆与文物"
+        name_en: "Museums and Cultural Heritage"
+        description: "围绕「博物馆与文物」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: specialized_history
+        name_zh: "专门史"
+        name_en: "Specialized History"
+        description: "围绕「专门史」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: historical_geography
+        name_zh: "历史地理"
+        name_en: "Historical Geography"
+        description: "围绕「历史地理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: oral_history_memory
+        name_zh: "口述史与记忆"
+        name_en: "Oral History and Memory"
+        description: "围绕「口述史与记忆」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: language_literature_communication
+    name_zh: "语言、文学与传播"
+    name_en: "Language, Literature and Communication"
+    description: "研究语言的结构与使用、文学与经典、翻译与跨文化，以及新闻、出版、媒介平台中的意义生产与传播。"
+    subdisciplines:
       - subdiscipline_id: linguistics
         name_zh: "语言学"
         name_en: "Linguistics"
-        description: "语音、音系、句法、语义、语用与语言演变机制。"
-      - subdiscipline_id: literature_studies
-        name_zh: "文学研究"
-        name_en: "Literature Studies"
-        description: "叙事结构、文体修辞、文学体裁演变与文本阐释方法。"
-      - subdiscipline_id: religious_studies
-        name_zh: "宗教学"
-        name_en: "Religious Studies"
-        description: "宗教思想史、仪式与社会功能、经典文本与比较宗教研究。"
-      - subdiscipline_id: art_history
-        name_zh: "艺术史与美学"
-        name_en: "Art History and Aesthetics"
-        description: "视觉艺术风格演变、图像学、审美经验理论与艺术创作机制。"
+        description: "围绕「语言学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: chinese_language_literature
+        name_zh: "中国语言文学"
+        name_en: "Chinese Language and Literature"
+        description: "围绕「中国语言文学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: foreign_language_literature
+        name_zh: "外国语言文学"
+        name_en: "Foreign Languages and Literature"
+        description: "围绕「外国语言文学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: translation_intercultural_studies
+        name_zh: "翻译与跨文化"
+        name_en: "Translation and Intercultural Studies"
+        description: "围绕「翻译与跨文化」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: comparative_literature_classics
+        name_zh: "比较文学与古典学"
+        name_en: "Comparative Literature and Classics"
+        description: "围绕「比较文学与古典学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: writing_rhetoric
+        name_zh: "写作与修辞"
+        name_en: "Writing and Rhetoric"
+        description: "围绕「写作与修辞」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: journalism_communication
+        name_zh: "新闻传播"
+        name_en: "Journalism and Communication"
+        description: "围绕「新闻传播」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: publishing_library_archives
+        name_zh: "出版图书与档案"
+        name_en: "Publishing, Books and Archives"
+        description: "围绕「出版图书与档案」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: digital_media_platform_studies
+        name_zh: "数字媒介与平台研究（含平台、算法、数据文化）"
+        name_en: "Digital Media and Platform Studies"
+        description: "围绕「数字媒介与平台研究（含平台、算法、数据文化）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: arts_design
+    name_zh: "艺术与设计"
+    name_en: "Arts and Design"
+    description: "涵盖表演、视觉、影像、设计、手工艺与游戏等创作实践，关注审美经验、艺术史论、媒介形式与社会文化功能。"
+    subdisciplines:
+      - subdiscipline_id: music
+        name_zh: "音乐"
+        name_en: "Music"
+        description: "围绕「音乐」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: dance
+        name_zh: "舞蹈"
+        name_en: "Dance"
+        description: "围绕「舞蹈」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: theatre_chinese_opera
+        name_zh: "戏剧与戏曲"
+        name_en: "Theatre and Chinese Opera"
+        description: "围绕「戏剧与戏曲」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: fine_arts_calligraphy
+        name_zh: "美术与书法"
+        name_en: "Fine Arts and Calligraphy"
+        description: "围绕「美术与书法」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: photography
+        name_zh: "摄影"
+        name_en: "Photography"
+        description: "围绕「摄影」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: film_animation_comics
+        name_zh: "电影动画与漫画"
+        name_en: "Film, Animation and Comics"
+        description: "围绕「电影动画与漫画」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: design_interaction_service_social
+        name_zh: "设计（含交互/服务/社会设计）"
+        name_en: "Design (Interaction, Service and Social Design)"
+        description: "围绕「设计（含交互/服务/社会设计）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: crafts
+        name_zh: "手工艺"
+        name_en: "Crafts"
+        description: "围绕「手工艺」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: art_history_theory
+        name_zh: "艺术史与理论"
+        name_en: "Art History and Theory"
+        description: "围绕「艺术史与理论」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: game_studies
+        name_zh: "游戏"
+        name_en: "Games and Game Studies"
+        description: "围绕「游戏」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: society_culture_anthropology
+    name_zh: "社会、人类与文化"
+    name_en: "Society, Culture and Anthropology"
+    description: "研究社会结构、文化实践、族群与人口、社区和日常生活，以及福利、性别与流行文化等议题。"
+    subdisciplines:
+      - subdiscipline_id: sociology
+        name_zh: "社会学"
+        name_en: "Sociology"
+        description: "围绕「社会学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: anthropology
+        name_zh: "人类学"
+        name_en: "Anthropology"
+        description: "围绕「人类学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: ethnicity_ethnic_studies
+        name_zh: "民族与族群"
+        name_en: "Ethnicity and Ethnic Studies"
+        description: "围绕「民族与族群」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: demography
+        name_zh: "人口学"
+        name_en: "Demography"
+        description: "围绕「人口学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: social_work_welfare
+        name_zh: "社会工作与社会福利"
+        name_en: "Social Work and Social Welfare"
+        description: "围绕「社会工作与社会福利」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: cultural_studies
+        name_zh: "文化研究（含粉丝/流行文化）"
+        name_en: "Cultural Studies (Fan and Popular Culture)"
+        description: "围绕「文化研究（含粉丝/流行文化）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: gender_studies
+        name_zh: "性别研究"
+        name_en: "Gender Studies"
+        description: "围绕「性别研究」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: folklore_everyday_life
+        name_zh: "民俗与日常生活"
+        name_en: "Folklore and Everyday Life"
+        description: "围绕「民俗与日常生活」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: urban_rural_community_studies
+        name_zh: "城乡与社区研究"
+        name_en: "Urban, Rural and Community Studies"
+        description: "围绕「城乡与社区研究」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: education_psychology_behavior
+    name_zh: "教育、心理与行为"
+    name_en: "Education, Psychology and Behavior"
+    description: "聚焦学习与教学、教育制度与技术、心理过程、认知与神经机制，以及行为、判断和决策。"
+    subdisciplines:
+      - subdiscipline_id: education
+        name_zh: "教育学"
+        name_en: "Education"
+        description: "围绕「教育学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: curriculum_instruction
+        name_zh: "课程与教学"
+        name_en: "Curriculum and Instruction"
+        description: "围绕「课程与教学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: educational_technology_lifelong_learning
+        name_zh: "教育技术与终身学习"
+        name_en: "Educational Technology and Lifelong Learning"
+        description: "围绕「教育技术与终身学习」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: special_education
+        name_zh: "特殊教育"
+        name_en: "Special Education"
+        description: "围绕「特殊教育」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: psychology
+        name_zh: "心理学"
+        name_en: "Psychology"
+        description: "围绕「心理学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: cognitive_science
+        name_zh: "认知科学"
+        name_en: "Cognitive Science"
+        description: "围绕「认知科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: neuroscience
+        name_zh: "神经科学"
+        name_en: "Neuroscience"
+        description: "围绕「神经科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: behavioral_decision_science
+        name_zh: "行为与决策科学"
+        name_en: "Behavioral and Decision Sciences"
+        description: "围绕「行为与决策科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: economics_management
+    name_zh: "经济与管理"
+    name_en: "Economics and Management"
+    description: "研究资源配置、市场与金融、组织与管理、公共事务、供应链和旅游服务等经济与管理活动的规律。"
+    subdisciplines:
+      - subdiscipline_id: economics
+        name_zh: "经济学"
+        name_en: "Economics"
+        description: "围绕「经济学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: finance_insurance
+        name_zh: "金融与保险"
+        name_en: "Finance and Insurance"
+        description: "围绕「金融与保险」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: accounting_auditing
+        name_zh: "会计与审计"
+        name_en: "Accounting and Auditing"
+        description: "围绕「会计与审计」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: business_administration
+        name_zh: "工商管理"
+        name_en: "Business Administration"
+        description: "围绕「工商管理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: marketing
+        name_zh: "市场营销"
+        name_en: "Marketing"
+        description: "围绕「市场营销」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: management_science_engineering
+        name_zh: "管理科学与工程"
+        name_en: "Management Science and Engineering"
+        description: "围绕「管理科学与工程」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: public_administration
+        name_zh: "公共管理"
+        name_en: "Public Administration"
+        description: "围绕「公共管理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: logistics_supply_chain
+        name_zh: "物流与供应链"
+        name_en: "Logistics and Supply Chain"
+        description: "围绕「物流与供应链」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: tourism_hospitality
+        name_zh: "旅游与酒店"
+        name_en: "Tourism and Hospitality"
+        description: "围绕「旅游与酒店」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: politics_law_military_governance
+    name_zh: "政治、法律、军事与治理"
+    name_en: "Politics, Law, Military and Governance"
+    description: "涵盖政治制度与国际关系、法律规则、公共政策、国家安全、军事战略、应急管理与警务治理。"
+    subdisciplines:
+      - subdiscipline_id: political_science
+        name_zh: "政治学"
+        name_en: "Political Science"
+        description: "围绕「政治学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: international_relations
+        name_zh: "国际关系"
+        name_en: "International Relations"
+        description: "围绕「国际关系」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: law
+        name_zh: "法学"
+        name_en: "Law"
+        description: "围绕「法学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: public_policy_governance
+        name_zh: "公共政策与治理"
+        name_en: "Public Policy and Governance"
+        description: "围绕「公共政策与治理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: military_defense_studies
+        name_zh: "军事与国防（含军工）"
+        name_en: "Military and Defense Studies (Including Defense Industry)"
+        description: "围绕「军事与国防（含军工）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: security_emergency_management
+        name_zh: "安全与应急"
+        name_en: "Security and Emergency Management"
+        description: "围绕「安全与应急」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: intelligence_strategy
+        name_zh: "情报与战略"
+        name_en: "Intelligence and Strategy"
+        description: "围绕「情报与战略」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: policing_public_safety
+        name_zh: "公安与警务"
+        name_en: "Policing and Public Safety"
+        description: "围绕「公安与警务」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: math_natural_sciences
+    name_zh: "数学与自然科学"
+    name_en: "Mathematics and Natural Sciences"
+    description: "研究抽象结构与推理、统计推断、物质与能量、物质转化、生命、地球海洋、气候生态与宇宙空间。"
+    subdisciplines:
+      - subdiscipline_id: mathematics
+        name_zh: "数学"
+        name_en: "Mathematics"
+        description: "围绕「数学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: statistics
+        name_zh: "统计学"
+        name_en: "Statistics"
+        description: "围绕「统计学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: physics
+        name_zh: "物理学"
+        name_en: "Physics"
+        description: "围绕「物理学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: chemistry
+        name_zh: "化学"
+        name_en: "Chemistry"
+        description: "围绕「化学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: astronomy_space_science
+        name_zh: "天文学与空间科学"
+        name_en: "Astronomy and Space Science"
+        description: "围绕「天文学与空间科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: earth_ocean_science
+        name_zh: "地球与海洋科学"
+        name_en: "Earth and Ocean Science"
+        description: "围绕「地球与海洋科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: atmospheric_climate_science
+        name_zh: "大气与气候科学"
+        name_en: "Atmospheric and Climate Science"
+        description: "围绕「大气与气候科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: biology
+        name_zh: "生物学"
+        name_en: "Biology"
+        description: "围绕「生物学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: ecology_environmental_science
+        name_zh: "生态与环境科学"
+        name_en: "Ecology and Environmental Science"
+        description: "围绕「生态与环境科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: engineering_technology_information
+    name_zh: "工程、技术与信息"
+    name_en: "Engineering, Technology and Information"
+    description: "面向真实系统的设计、制造与运行，涵盖机械电气、土木建筑、材料化工、能源环境、计算信息与生物医学工程。"
+    subdisciplines:
+      - subdiscipline_id: mechanical_manufacturing_engineering
+        name_zh: "机械与制造"
+        name_en: "Mechanical and Manufacturing Engineering"
+        description: "围绕「机械与制造」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: electrical_electronic_engineering
+        name_zh: "电气与电子"
+        name_en: "Electrical and Electronic Engineering"
+        description: "围绕「电气与电子」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: civil_architecture_planning
+        name_zh: "土木建筑与规划"
+        name_en: "Civil Engineering, Architecture and Planning"
+        description: "围绕「土木建筑与规划」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: chemical_engineering_materials
+        name_zh: "化工与材料"
+        name_en: "Chemical Engineering and Materials"
+        description: "围绕「化工与材料」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: energy_power_engineering
+        name_zh: "能源与动力"
+        name_en: "Energy and Power Engineering"
+        description: "围绕「能源与动力」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: environmental_engineering
+        name_zh: "环境工程"
+        name_en: "Environmental Engineering"
+        description: "围绕「环境工程」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: computer_information
+        name_zh: "计算机与信息"
+        name_en: "Computer and Information"
+        description: "围绕「计算机与信息」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: aerospace_transport_engineering
+        name_zh: "航空航天与交通"
+        name_en: "Aerospace and Transportation Engineering"
+        description: "围绕「航空航天与交通」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: bioengineering_biomedical_engineering
+        name_zh: "生物工程与医学工程"
+        name_en: "Bioengineering and Biomedical Engineering"
+        description: "围绕「生物工程与医学工程」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: agriculture_food_veterinary
+    name_zh: "农业、食品与兽医"
+    name_en: "Agriculture, Food and Veterinary Sciences"
+    description: "关注农业生产、作物与园艺、林牧渔业、动物医学、食品科学，以及农业资源与工程系统。"
+    subdisciplines:
+      - subdiscipline_id: agronomy_crop_science
+        name_zh: "农学与作物"
+        name_en: "Agronomy and Crop Science"
+        description: "围绕「农学与作物」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: horticulture
+        name_zh: "园艺"
+        name_en: "Horticulture"
+        description: "围绕「园艺」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: forestry
+        name_zh: "林学"
+        name_en: "Forestry"
+        description: "围绕「林学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: animal_husbandry
+        name_zh: "畜牧"
+        name_en: "Animal Husbandry"
+        description: "围绕「畜牧」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: aquaculture_fisheries
+        name_zh: "水产"
+        name_en: "Aquaculture and Fisheries"
+        description: "围绕「水产」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: veterinary_medicine
+        name_zh: "兽医"
+        name_en: "Veterinary Medicine"
+        description: "围绕「兽医」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: food_science
+        name_zh: "食品科学"
+        name_en: "Food Science"
+        description: "围绕「食品科学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: agricultural_resources_engineering
+        name_zh: "农业资源与工程"
+        name_en: "Agricultural Resources and Engineering"
+        description: "围绕「农业资源与工程」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: medicine_health
+    name_zh: "医学与健康"
+    name_en: "Medicine and Health"
+    description: "从基础医学与临床诊疗到口腔、护理、药学、公共卫生、传统医学、康复、医学技术和社会照护。"
+    subdisciplines:
+      - subdiscipline_id: basic_medicine
+        name_zh: "基础医学"
+        name_en: "Basic Medicine"
+        description: "围绕「基础医学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: clinical_medicine
+        name_zh: "临床医学"
+        name_en: "Clinical Medicine"
+        description: "围绕「临床医学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: dentistry
+        name_zh: "口腔医学"
+        name_en: "Dentistry"
+        description: "围绕「口腔医学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: nursing
+        name_zh: "护理"
+        name_en: "Nursing"
+        description: "围绕「护理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: pharmacy
+        name_zh: "药学"
+        name_en: "Pharmacy"
+        description: "围绕「药学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: public_health_prevention
+        name_zh: "公共卫生与预防（含全球健康）"
+        name_en: "Public Health and Prevention (Including Global Health)"
+        description: "围绕「公共卫生与预防（含全球健康）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: traditional_chinese_medicine
+        name_zh: "中医与传统医学"
+        name_en: "Traditional Chinese and Traditional Medicine"
+        description: "围绕「中医与传统医学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: rehabilitation_sports_medicine
+        name_zh: "康复与运动医学"
+        name_en: "Rehabilitation and Sports Medicine"
+        description: "围绕「康复与运动医学」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: medical_technology
+        name_zh: "医学技术"
+        name_en: "Medical Technology"
+        description: "围绕「医学技术」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: social_care_health_management
+        name_zh: "社会照护与健康管理"
+        name_en: "Social Care and Health Management"
+        description: "围绕「社会照护与健康管理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: sports_leisure_lifestyle_services
+    name_zh: "体育、休闲与生活服务"
+    name_en: "Sports, Leisure and Lifestyle Services"
+    description: "涵盖体育运动与电子竞技、休闲户外、酒店餐饮、饮食文化、家政、个人护理、时尚、手作维修与运输服务。"
+    subdisciplines:
+      - subdiscipline_id: sports_exercise_science
+        name_zh: "体育与运动科学（含电子竞技）"
+        name_en: "Sports and Exercise Science (Including Esports)"
+        description: "围绕「体育与运动科学（含电子竞技）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: leisure_recreation_outdoor
+        name_zh: "休闲与游憩（含户外）"
+        name_en: "Leisure, Recreation and Outdoor Activities"
+        description: "围绕「休闲与游憩（含户外）」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: hotels_catering
+        name_zh: "酒店与餐饮"
+        name_en: "Hotels and Catering"
+        description: "围绕「酒店与餐饮」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: culinary_food_culture
+        name_zh: "烹饪与饮食文化"
+        name_en: "Culinary Arts and Food Culture"
+        description: "围绕「烹饪与饮食文化」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: home_economics_life_management
+        name_zh: "家政与生活管理"
+        name_en: "Home Economics and Life Management"
+        description: "围绕「家政与生活管理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: beauty_personal_care
+        name_zh: "美容与个人护理"
+        name_en: "Beauty and Personal Care"
+        description: "围绕「美容与个人护理」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: fashion_apparel
+        name_zh: "服装与时尚"
+        name_en: "Fashion and Apparel"
+        description: "围绕「服装与时尚」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: handicraft_repair
+        name_zh: "手作与维修"
+        name_en: "Handicrafts and Repair"
+        description: "围绕「手作与维修」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: transportation_services
+        name_zh: "交通与运输服务"
+        name_en: "Transportation Services"
+        description: "围绕「交通与运输服务」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+
+  - discipline_id: buffer_emerging
+    name_zh: "缓冲区与新兴"
+    name_en: "Buffer and Emerging"
+    description: "承接现有 13 个门类与二级基础标签尚未覆盖的新兴、交叉或暂难归类主题。模型可在此提出新的 snake_case 二级标签，所有新标签均须人工定期审核并归类；不得用本缓冲区替代已有合适标签。"
+    accepts_unlisted_tags: true
+    subdisciplines: []

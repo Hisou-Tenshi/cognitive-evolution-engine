@@ -30,12 +30,33 @@ def test_default_settings_load(settings) -> None:
 
 def test_disciplines_yaml_valid_and_unique(config_dir: Path) -> None:
     taxonomy = load_disciplines(config_dir=config_dir)
-    assert len(taxonomy.disciplines) == 12
+    assert taxonomy.version == 2
+    assert len(taxonomy.disciplines) == 14
     sub_count = sum(len(d.subdisciplines) for d in taxonomy.disciplines)
-    assert sub_count == 77
+    assert sub_count == 112
+    assert [d.discipline_id for d in taxonomy.disciplines if d.accepts_unlisted_tags] == [
+        "buffer_emerging"
+    ]
+    assert next(d for d in taxonomy.disciplines if d.accepts_unlisted_tags).subdisciplines == []
     shares = taxonomy.effective_target_shares()
     assert abs(sum(shares.values()) - 1.0) < 1e-9
-    assert all(abs(v - 1.0 / 12) < 1e-9 for v in shares.values())
+    assert all(abs(v - 1.0 / 14) < 1e-9 for v in shares.values())
+
+
+def test_closed_discipline_requires_subdisciplines_but_buffer_is_open() -> None:
+    import yaml
+
+    from cognitive_engine.schemas.taxonomy import DisciplinesFile
+
+    raw = yaml.safe_load(Path("config/disciplines.yaml").read_text(encoding="utf-8"))
+    formal = next(
+        d for d in raw["disciplines"] if d["discipline_id"] == "philosophy_religion_thought"
+    )
+    formal["subdisciplines"] = []
+    with pytest.raises(ValueError, match="unless accepts_unlisted_tags is true"):
+        DisciplinesFile.model_validate(raw)
+    formal["accepts_unlisted_tags"] = True
+    DisciplinesFile.model_validate(raw)
 
 
 def test_disciplines_reject_duplicate_subdiscipline_id(config_dir: Path) -> None:
