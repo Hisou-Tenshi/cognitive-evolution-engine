@@ -282,3 +282,18 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
     assert "if: always()" in daily_text and "sync_private_state.py" in daily_text
     assert "--source web_export" in feedback_text
     assert "owner-only feedback dispatch" in feedback_text
+    # actions/checkout rejects paths outside GITHUB_WORKSPACE; both workflows stage
+    # isolated checkouts inside the workspace and then move them to RUNNER_TEMP.
+    for workflow_text in (daily_text, feedback_text):
+        workflow = yaml.safe_load(workflow_text)
+        steps = list(workflow["jobs"].values())[0]["steps"]
+        checkout_steps = [
+            step
+            for step in steps
+            if str(step.get("uses", "")).startswith("actions/checkout@")
+            and "path" in step.get("with", {})
+        ]
+        assert len(checkout_steps) == 2
+        assert all(step["with"]["path"].startswith(".cee-runner/") for step in checkout_steps)
+        assert "Move isolated checkouts outside the public workspace" in workflow_text
+        assert 'test ! -e "$RUNNER_TEMP/pages"' in workflow_text

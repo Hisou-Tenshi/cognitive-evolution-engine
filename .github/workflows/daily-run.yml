@@ -96,25 +96,36 @@ jobs:
           print(f"target_date={target_date}")
           PY
 
-      - name: Checkout Pages repository (isolated runner temp)
+      # actions/checkout only accepts paths inside GITHUB_WORKSPACE. Check out into a
+      # temporary workspace directory, then immediately relocate both repositories
+      # outside the public code checkout (the engine's private-state boundary).
+      - name: Checkout Pages repository (staged inside workspace)
         uses: actions/checkout@v4
         with:
           repository: Hisou-Tenshi/Hisou-Tenshi.github.io
           ref: main
           token: ${{ secrets.PAGES_REPO_TOKEN }}
-          path: ${{ runner.temp }}/pages
+          path: .cee-runner/pages
           fetch-depth: 1
           persist-credentials: true
 
-      - name: Checkout private state repository
+      - name: Checkout private state repository (staged inside workspace)
         uses: actions/checkout@v4
         with:
           repository: Hisou-Tenshi/cognitive-evolution-engine-state
           ref: main
           token: ${{ secrets.PRIVATE_STATE_REPO_TOKEN }}
-          path: ${{ runner.temp }}/state
+          path: .cee-runner/state
           fetch-depth: 0
           persist-credentials: true
+
+      - name: Move isolated checkouts outside the public workspace
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/pages" && test ! -e "$RUNNER_TEMP/state"
+          mv "$GITHUB_WORKSPACE/.cee-runner/pages" "$RUNNER_TEMP/pages"
+          mv "$GITHUB_WORKSPACE/.cee-runner/state" "$RUNNER_TEMP/state"
+          rmdir "$GITHUB_WORKSPACE/.cee-runner"
 
       - name: Prepare isolated public root from live data
         run: >

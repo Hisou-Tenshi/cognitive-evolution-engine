@@ -36,13 +36,15 @@ jobs:
       - name: Install engine (pinned dependencies)
         run: python -m pip install --upgrade pip && python -m pip install -e .
 
+      # actions/checkout only accepts paths inside GITHUB_WORKSPACE. Stage here and
+      # relocate outside the public code checkout before running the engine.
       - name: Checkout Pages repository (public article data only)
         uses: actions/checkout@v4
         with:
           repository: Hisou-Tenshi/Hisou-Tenshi.github.io
           ref: main
           token: ${{ secrets.PAGES_REPO_TOKEN }}
-          path: ${{ runner.temp }}/pages
+          path: .cee-runner/pages
           fetch-depth: 1
           persist-credentials: false
 
@@ -52,9 +54,17 @@ jobs:
           repository: Hisou-Tenshi/cognitive-evolution-engine-state
           ref: main
           token: ${{ secrets.PRIVATE_STATE_REPO_TOKEN }}
-          path: ${{ runner.temp }}/state
+          path: .cee-runner/state
           fetch-depth: 0
           persist-credentials: true
+
+      - name: Move isolated checkouts outside the public workspace
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/pages" && test ! -e "$RUNNER_TEMP/state"
+          mv "$GITHUB_WORKSPACE/.cee-runner/pages" "$RUNNER_TEMP/pages"
+          mv "$GITHUB_WORKSPACE/.cee-runner/state" "$RUNNER_TEMP/state"
+          rmdir "$GITHUB_WORKSPACE/.cee-runner"
 
       - name: Validate dispatch envelope and write submission temp file
         env:
