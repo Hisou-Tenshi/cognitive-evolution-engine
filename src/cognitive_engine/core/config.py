@@ -1,0 +1,461 @@
+"""Configuration loading: YAML, env overrides, SecretStr keys, and privacy path checks."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
+
+from cognitive_engine.core.errors import ConfigError, PrivacyViolationError
+from cognitive_engine.schemas.taxonomy import DisciplinesFile
+from cognitive_engine.utils.jsonio import read_json
+
+SCHEMA_NAMESPACE_KEYS = (
+    "article_title",
+    "article_summary",
+    "concept_description",
+    "topic_description",
+)
+WEIGHT_KEYS = ("w_long", "w_recent", "w_know", "w_inter", "w_nov", "w_mode")
+MODE_KEYS = ("deepening", "adjacent", "interdisciplinary", "frontier")
+
+
+class SettingsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+def _validate_share_map(
+    value: dict[str, float], expected_keys: tuple[str, ...], label: str
+) -> dict[str, float]:
+    if set(value.keys()) != set(expected_keys):
+        raise ValueError(f"{label} keys must be {sorted(expected_keys)}")
+    if any(v < 0 for v in value.values()):
+        raise ValueError(f"{label} values must be non-negative")
+    if abs(sum(value.values()) - 1.0) > 1e-6:
+        raise ValueError(f"{label} values must sum to 1.0")
+    return value
+
+
+class RuntimeSettings(SettingsModel):
+    timezone: str = "Asia/Shanghai"
+    recent_window: int = Field(default=30, ge=1, le=1000)
+    save_full_contexts: bool = True
+
+    @model_validator(mode="after")
+    def _check_tz(self) -> RuntimeSettings:
+        try:
+            ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError(f"Unknown timezone: {self.timezone}") from exc
+        return self
+
+
+class PrivateStateSettings(SettingsModel):
+    dir: str = ""
+    repo: str = ""
+    auto_push: bool = True
+    git_sync_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    git_max_retries: int = Field(default=2, ge=0, le=5)
+
+
+class PricingSettings(SettingsModel):
+    input_per_million: float | None = Field(default=None, ge=0)
+    output_per_million: float | None = Field(default=None, ge=0)
+
+
+class LLMSettings(SettingsModel):
+    provider: str = "openai_compatible"
+    base_url: str = "https://api.openai.com/v1"
+    model: str = ""
+    temperature: float | None = Field(default=0.4, ge=0.0, le=2.0)
+    max_output_tokens: int = Field(default=8192, gt=0, le=128000)
+    timeout_seconds: float = Field(default=120.0, gt=0)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    schema_parse_retries: int = Field(default=1, ge=0, le=3)
+    supports_json_schema: bool = True
+    stage_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    pricing: PricingSettings = Field(default_factory=PricingSettings)
+    api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
+
+    def stage_params(self, stage: str) -> tuple[str, float | None]:
+        model = self.model
+        temperature = self.temperature
+        override = self.stage_overrides.get(stage, {})
+        if override.get("model"):
+            model = str(override["model"])
+        if "temperature" in override:
+            temperature = override["temperature"]
+        return model, temperature
+
+
+class EmbeddingSettings(SettingsModel):
+    provider: str = "openai_compatible"
+    base_url: str = "http://127.0.0.1:11434/v1"
+    model: str = ""
+    dim: int = Field(default=1024, gt=0, le=8192)
+    batch_size: int = Field(default=32, gt=0, le=256)
+    timeout_seconds: float = Field(default=60.0, gt=0)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    inherit_llm_key: bool = False
+    api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
+
+
+class BudgetSettings(SettingsModel):
+    max_total_llm_calls: int = Field(default=30, gt=0)
+    max_total_tokens: int = Field(default=400000, gt=0)
+    max_cost_usd: float = Field(default=2.0, gt=0)
+
+
+class SelectionSettings(SettingsModel):
+    weights: dict[str, float]
+    nov_beta: float = Field(default=0.6, ge=0.0, le=1.0)
+    det_novelty_alpha: dict[str, float]
+    mode_targets: dict[str, float]
+    cold_discipline_threshold: float = Field(default=0.03, ge=0.0, le=1.0)
+    allow_new_case_only: bool = False
+
+    @model_validator(mode="after")
+    def _check_weights(self) -> SelectionSettings:
+        _validate_share_map(self.weights, WEIGHT_KEYS, "selection.weights")
+        _validate_share_map(self.det_novelty_alpha, ("sem", "kw", "dom"), "det_novelty_alpha")
+        _validate_share_map(self.mode_targets, MODE_KEYS, "mode_targets")
+        return self
+
+
+class CandidatesSettings(SettingsModel):
+    target_count: int = Field(default=10, ge=1, le=50)
+    min_valid_count: int = Field(default=3, ge=1, le=50)
+    dedup_max_judge: int = Field(default=10, ge=1, le=50)
+    recall_top_k: dict[str, int]
+    zpd_top_k: int = Field(default=3, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _check_candidates(self) -> CandidatesSettings:
+        if self.min_valid_count > self.target_count:
+            raise ValueError("candidates.min_valid_count must be <= target_count")
+        if set(self.recall_top_k.keys()) != set(SCHEMA_NAMESPACE_KEYS):
+            raise ValueError(f"recall_top_k keys must be {sorted(SCHEMA_NAMESPACE_KEYS)}")
+        if any(v < 1 for v in self.recall_top_k.values()):
+            raise ValueError("recall_top_k values must be >= 1")
+        if self.zpd_top_k > self.dedup_max_judge:
+            raise ValueError("candidates.zpd_top_k must be <= dedup_max_judge")
+        return self
+
+
+class PlannerSettings(SettingsModel):
+    max_replan: int = Field(default=1, ge=0, le=1)
+
+
+class AssessmentSettings(SettingsModel):
+    min_count: int = Field(default=4, ge=4, le=8)
+    max_count: int = Field(default=8, ge=4, le=8)
+    target_count: int = Field(default=6, ge=4, le=8)
+    dimension_weights: dict[str, float]
+    multiple_choice_probability: float = Field(default=0.35, ge=0.0, le=1.0)
+    multi_select_partial_credit: bool = False
+
+    @model_validator(mode="after")
+    def _check_assessment(self) -> AssessmentSettings:
+        if not (self.min_count <= self.target_count <= self.max_count):
+            raise ValueError(
+                "assessment counts must satisfy min_count <= target_count <= max_count"
+            )
+        _validate_share_map(
+            self.dimension_weights,
+            ("concept", "mechanism", "transfer"),
+            "assessment.dimension_weights",
+        )
+        return self
+
+
+class FeedbackSettings(SettingsModel):
+    prior_alpha: float = Field(default=2.0, gt=0)
+    prior_beta: float = Field(default=2.0, gt=0)
+    base_weight: float = Field(default=0.8, gt=0)
+    unknown_unsolvable_weight_factor: float = Field(default=0.5, gt=0, le=1.0)
+    max_weight_per_question: float = Field(default=0.8, gt=0)
+    max_weight_per_article: float = Field(default=2.0, gt=0)
+    confidence_half_saturation: float = Field(default=5.0, gt=0)
+    recent_signal_window: int = Field(default=20, ge=5, le=500)
+
+    @model_validator(mode="after")
+    def _check_feedback(self) -> FeedbackSettings:
+        if self.base_weight > self.max_weight_per_question:
+            raise ValueError("feedback.base_weight must be <= max_weight_per_question")
+        if self.max_weight_per_question > self.max_weight_per_article:
+            raise ValueError("feedback.max_weight_per_question must be <= max_weight_per_article")
+        return self
+
+
+class ReviewSettings(SettingsModel):
+    max_revision_rounds: int = Field(default=2, ge=0, le=3)
+    on_exhausted: Literal["abort", "awaiting_approval"] = "abort"
+    min_article_chars: int = Field(default=2200, ge=500)
+    max_article_chars: int = Field(default=12000, ge=1000)
+
+    @model_validator(mode="after")
+    def _check_review(self) -> ReviewSettings:
+        if self.min_article_chars > self.max_article_chars:
+            raise ValueError("review.min_article_chars must be <= max_article_chars")
+        return self
+
+
+class ResearchSettings(SettingsModel):
+    web_search_provider: Literal["none", "tavily", "brave"] = "none"
+    max_search_queries: int = Field(default=8, ge=1, le=50)
+    max_results_per_query: int = Field(default=8, ge=1, le=50)
+    max_pages_to_fetch: int = Field(default=15, ge=1, le=100)
+    max_kept_sources: int = Field(default=12, ge=1, le=50)
+    min_verified_sources: int = Field(default=4, ge=1, le=50)
+    min_foundational_sources: int = Field(default=1, ge=0, le=50)
+    max_chars_per_source: int = Field(default=8000, ge=500)
+    max_total_material_chars: int = Field(default=60000, ge=2000)
+    fetch_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    crossref_mailto: str = ""
+    allowed_domains_priority: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_research(self) -> ResearchSettings:
+        if self.min_foundational_sources > self.min_verified_sources:
+            raise ValueError("min_foundational_sources must be <= min_verified_sources")
+        if self.min_verified_sources > self.max_kept_sources:
+            raise ValueError("min_verified_sources must be <= max_kept_sources")
+        return self
+
+
+class SiteSettings(SettingsModel):
+    title: str = "Cognitive Evolution Engine"
+    domain: str = ""
+    base_url: str = ""
+    base_path: str = ""
+
+    @model_validator(mode="after")
+    def _check_base_path(self) -> SiteSettings:
+        if self.base_path and not self.base_path.startswith("/"):
+            raise ValueError("site.base_path must start with '/' when non-empty")
+        return self
+
+
+class GitSettings(SettingsModel):
+    public_auto_commit: bool = False
+    public_push: bool = False
+
+
+class Settings(SettingsModel):
+    runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
+    private_state: PrivateStateSettings = Field(default_factory=PrivateStateSettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
+    budgets: BudgetSettings = Field(default_factory=BudgetSettings)
+    selection: SelectionSettings
+    candidates: CandidatesSettings = Field(default_factory=CandidatesSettings)
+    planner: PlannerSettings = Field(default_factory=PlannerSettings)
+    assessment: AssessmentSettings
+    feedback: FeedbackSettings = Field(default_factory=FeedbackSettings)
+    review: ReviewSettings = Field(default_factory=ReviewSettings)
+    research: ResearchSettings = Field(default_factory=ResearchSettings)
+    site: SiteSettings = Field(default_factory=SiteSettings)
+    git: GitSettings = Field(default_factory=GitSettings)
+
+    @model_validator(mode="after")
+    def _check_cross_section_rules(self) -> Settings:
+        if self.embedding.inherit_llm_key:
+            llm_host = urlparse(self.llm.base_url).hostname
+            emb_host = urlparse(self.embedding.base_url).hostname
+            if not llm_host or llm_host != emb_host:
+                raise ValueError(
+                    "embedding.inherit_llm_key requires embedding.base_url to have the "
+                    "same host as llm.base_url"
+                )
+        return self
+
+
+def _default_repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _load_env_module(config_dir: Path) -> Any:
+    env_path = config_dir / "env.py"
+    if not env_path.is_file():
+        raise ConfigError(f"Missing environment registry file: {env_path}")
+    spec = importlib.util.spec_from_file_location("_ce_config_env_registry", env_path)
+    if spec is None or spec.loader is None:
+        raise ConfigError(f"Could not load env registry module: {env_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _deep_set(dotted_path: str, value: Any, target: dict[str, Any]) -> None:
+    parts = dotted_path.split(".")
+    cursor = target
+    for part in parts[:-1]:
+        existing = cursor.get(part)
+        if not isinstance(existing, dict):
+            existing = {}
+            cursor[part] = existing
+        cursor = existing
+    cursor[parts[-1]] = value
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Recursively merge mapping values without mutating either input."""
+    merged = dict(base)
+    for key, value in override.items():
+        existing = merged.get(key)
+        if isinstance(existing, dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(existing, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def assert_private_state_outside_public(
+    private_state_dir: str | Path,
+    public_repo_root: str | Path,
+    *,
+    allow_inside_public_with_git_exclusion: bool = False,
+) -> Path:
+    """Resolve and enforce privacy boundary for private state storage.
+
+    Local default: private directory must NOT be inside the public repository working tree.
+    CI exception (explicitly enabled): directory inside public workspace is allowed only if it
+    is listed in ``.git/info/exclude`` (checked by caller/workflow before use).
+    """
+    private_resolved = Path(private_state_dir).expanduser().resolve()
+    public_resolved = Path(public_repo_root).expanduser().resolve()
+    inside = private_resolved == public_resolved or public_resolved in private_resolved.parents
+    if not inside:
+        return private_resolved
+    if not allow_inside_public_with_git_exclusion:
+        raise PrivacyViolationError(
+            "private_state.dir must resolve outside the public repository working tree"
+        )
+    rel = private_resolved.relative_to(public_resolved).as_posix().rstrip("/")
+    exclude_file = public_resolved / ".git" / "info" / "exclude"
+    if not exclude_file.is_file():
+        raise PrivacyViolationError(f"Missing git exclude file: {exclude_file}")
+    entries = {
+        line.strip().rstrip("/")
+        for line in exclude_file.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    if not (rel in entries or f"/{rel}" in entries):
+        raise PrivacyViolationError(
+            f"Private state directory '{rel}' is not excluded in .git/info/exclude"
+        )
+    return private_resolved
+
+
+def load_settings(
+    *,
+    config_dir: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    overrides: dict[str, Any] | None = None,
+    require_private_state_dir: bool = False,
+    allow_inside_public_with_git_exclusion: bool = False,
+) -> Settings:
+    config_path = Path(config_dir) if config_dir is not None else _default_repo_root() / "config"
+    settings_file = config_path / "settings.yaml"
+    if not settings_file.is_file():
+        raise ConfigError(f"Missing settings file: {settings_file}")
+
+    try:
+        raw = yaml.safe_load(settings_file.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Invalid YAML in settings.yaml: {type(exc).__name__}") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError("settings.yaml root must be a mapping")
+
+    for section, key_label in (("llm", "api_key"), ("embedding", "api_key")):
+        section_dict = raw.get(section)
+        if isinstance(section_dict, dict) and key_label in section_dict:
+            raise ConfigError(
+                f"Do not put {section}.{key_label} in settings.yaml; use environment variables only"
+            )
+
+    env_module = _load_env_module(config_path)
+    env_map: Mapping[str, str] = os.environ if environ is None else environ
+
+    for env_name, (dotted_path, caster_name) in env_module.ENV_OVERRIDES.items():
+        raw_value = env_map.get(env_name)
+        if raw_value is None or raw_value == "":
+            continue
+        caster = env_module.CASTERS[caster_name]
+        try:
+            cast_value = caster(raw_value)
+        except ValueError as exc:
+            raise ConfigError(f"Invalid value for environment variable {env_name}") from exc
+        _deep_set(dotted_path, cast_value, raw)
+
+    if overrides:
+        for section, values in overrides.items():
+            if not isinstance(values, dict):
+                raise ConfigError(f"Override section must be a mapping: {section}")
+            merged = raw.get(section, {}) or {}
+            if not isinstance(merged, dict):
+                merged = {}
+            raw[section] = _deep_merge(merged, values)
+
+    llm_key_raw = (env_map.get(env_module.LLM_API_KEY_ENV) or "").strip()
+    emb_key_raw = (env_map.get(env_module.EMBEDDING_API_KEY_ENV) or "").strip()
+    raw.setdefault("llm", {})["api_key"] = SecretStr(llm_key_raw) if llm_key_raw else None
+    emb_section = raw.setdefault("embedding", {})
+    if emb_key_raw:
+        emb_section["api_key"] = SecretStr(emb_key_raw)
+    elif emb_section.get("inherit_llm_key") and llm_key_raw:
+        emb_section["api_key"] = SecretStr(llm_key_raw)
+    else:
+        emb_section["api_key"] = None
+
+    try:
+        settings = Settings.model_validate(raw)
+    except ValidationError as exc:
+        messages = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()[:10]
+        )
+        raise ConfigError(f"settings.yaml validation failed: {messages}") from exc
+
+    if settings.private_state.dir:
+        assert_private_state_outside_public(
+            settings.private_state.dir,
+            config_path.parent,
+            allow_inside_public_with_git_exclusion=allow_inside_public_with_git_exclusion,
+        )
+    elif require_private_state_dir:
+        raise ConfigError(
+            "Private state directory is required but not set; provide CE_PRIVATE_STATE_DIR"
+        )
+
+    return settings
+
+
+def load_disciplines(
+    *,
+    config_dir: str | Path | None = None,
+) -> DisciplinesFile:
+    config_path = Path(config_dir) if config_dir is not None else _default_repo_root() / "config"
+    file_path = config_path / "disciplines.yaml"
+    if not file_path.is_file():
+        raise ConfigError(f"Missing disciplines file: {file_path}")
+    try:
+        raw = yaml.safe_load(file_path.read_text(encoding="utf-8"))
+        return DisciplinesFile.model_validate(raw)
+    except (yaml.YAMLError, ValidationError) as exc:
+        raise ConfigError(f"Invalid disciplines.yaml: {type(exc).__name__}") from exc
+
+
+__all__ = [
+    "Settings",
+    "assert_private_state_outside_public",
+    "load_disciplines",
+    "load_settings",
+    "read_json",
+]

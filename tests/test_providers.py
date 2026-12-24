@@ -1,0 +1,391 @@
+from __future__ import annotations
+
+import json
+import math
+import traceback
+
+import httpx
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from cognitive_engine.core.budget import BudgetGuard, BudgetLimits
+from cognitive_engine.core.config import EmbeddingSettings, LLMSettings
+from cognitive_engine.core.errors import (
+    BudgetExceededError,
+    ConfigError,
+    FatalError,
+    RetryableError,
+    SchemaValidationError,
+)
+from cognitive_engine.providers.mock import HashingMockEmbedding, ScriptedMockLLM
+from cognitive_engine.providers.openai_compatible import (
+    OpenAICompatibleEmbeddingProvider,
+    OpenAICompatibleLLMProvider,
+)
+
+
+class SampleSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    score: float
+
+
+def _chat_payload(content: str, include_usage: bool = True) -> dict:
+    body = {
+        "model": "gateway-model",
+        "choices": [{"message": {"role": "assistant", "content": content}}],
+    }
+    if include_usage:
+        body["usage"] = {"prompt_tokens": 50, "completion_tokens": 20, "total_tokens": 70}
+    return body
+
+
+def _llm_settings(**kwargs) -> LLMSettings:
+    base = {
+        "model": "test-model",
+        "base_url": "https://llm.test/v1",
+        "max_retries": 2,
+        "schema_parse_retries": 1,
+        "supports_json_schema": True,
+        "temperature": 0.4,
+        "max_output_tokens": 500,
+    }
+    base.update(kwargs)
+    return LLMSettings.model_validate(base)
+
+
+def _budget() -> BudgetGuard:
+    return BudgetGuard(
+        BudgetLimits(
+            max_total_llm_calls=20,
+            max_total_tokens=100000,
+            max_cost_usd=5.0,
+            per_stage_max_calls={"writer": 10},
+        )
+    )
+
+
+def test_llm_success_and_budget_accounting() -> None:
+    seen_bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen_bodies.append(body)
+        return httpx.Response(
+            200,
+            json=_chat_payload('{"title": "信息熵", "score": 0.9}'),
+            headers={"x-request-id": "req-1"},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    budget = _budget()
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), budget=budget, http_client=client)
+    result = provider.complete_structured(
+        [{"role": "user", "content": "生成 JSON"}], SampleSchema, stage="writer"
+    )
+    assert result.data.title == "信息熵"
+    assert result.data.score == pytest.approx(0.9)
+    assert result.response_format_mode == "json_schema"
+    assert seen_bodies[0]["response_format"]["type"] == "json_schema"
+    assert seen_bodies[0]["temperature"] == pytest.approx(0.4)
+    assert budget.ledger.total_llm_calls == 1
+    assert budget.ledger.total_tokens == 70
+
+
+def test_llm_temperature_none_and_api_key_header_behavior() -> None:
+    seen_headers = []
+    seen_bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append(dict(request.headers))
+        seen_bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=_chat_payload('{"title":"a","score":1}'))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    no_key = OpenAICompatibleLLMProvider(
+        _llm_settings(temperature=None, api_key=None), http_client=client
+    )
+    no_key.complete_structured([{"role": "user", "content": "hi"}], SampleSchema, stage="s")
+    assert "temperature" not in seen_bodies[0]
+    assert "authorization" not in seen_headers[0]
+
+    from pydantic import SecretStr
+
+    with_key = OpenAICompatibleLLMProvider(
+        _llm_settings(api_key=SecretStr("secret-abc-123")), http_client=client
+    )
+    with_key.complete_structured([{"role": "user", "content": "hi"}], SampleSchema, stage="s")
+    assert seen_headers[1]["authorization"] == "Bearer secret-abc-123"
+
+
+def test_llm_response_format_fallback_chain() -> None:
+    modes_seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        rf = body.get("response_format")
+        rf_type = rf["type"] if rf else "none"
+        modes_seen.append(rf_type)
+        if rf_type in {"json_schema", "json_object"}:
+            return httpx.Response(400, json={"error": {"message": "response_format unsupported"}})
+        # Prompt-only mode: assert schema was injected into a system message.
+        assert body["messages"][0]["role"] == "system"
+        assert "JSON Schema" in body["messages"][0]["content"]
+        return httpx.Response(200, json=_chat_payload('{"title":"fallback","score":0.5}'))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    budget = _budget()
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), budget=budget, http_client=client)
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+    )
+    assert modes_seen == ["json_schema", "json_object", "none"]
+    assert result.response_format_mode == "prompt"
+    assert result.data.title == "fallback"
+    # HTTP 400 rejections are not billable completions; only the HTTP 200 is recorded.
+    assert budget.ledger.total_llm_calls == 1
+
+
+def test_llm_non_schema_400_does_not_trigger_format_fallback() -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"message": "context length exceeded"}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=client)
+    with pytest.raises(FatalError, match="HTTP 400") as exc_info:
+        provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+    assert len(calls) == 1
+    assert "context length exceeded" not in str(exc_info.value)
+
+
+def test_llm_markdown_fence_and_schema_repair_retry() -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return httpx.Response(200, json=_chat_payload("抱歉，我不能输出 JSON"))
+        assert any("failed validation" in m["content"] for m in calls[-1]["messages"])
+        return httpx.Response(
+            200, json=_chat_payload('```json\n{"title": "ok", "score": 0.7}\n```')
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    budget = _budget()
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), budget=budget, http_client=client)
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+    )
+    assert result.data.title == "ok"
+    assert len(calls) == 2
+    assert budget.ledger.total_llm_calls == 2  # both HTTP 200s consumed tokens
+
+
+def test_llm_schema_parse_exhaustion_raises() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_chat_payload('{"wrong": true}'))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(schema_parse_retries=0), http_client=client
+    )
+    with pytest.raises(SchemaValidationError):
+        provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+
+
+def test_budget_precheck_blocks_http_request_entirely() -> None:
+    http_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        http_calls.append(1)
+        return httpx.Response(200, json=_chat_payload('{"title":"a","score":1}'))
+
+    limits = BudgetLimits(
+        max_total_llm_calls=10,
+        max_total_tokens=100,  # smaller than max_output_tokens
+        max_cost_usd=5.0,
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(), budget=BudgetGuard(limits), http_client=client
+    )
+    with pytest.raises(BudgetExceededError):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert http_calls == []
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_llm_fatal_errors_no_retry_no_body_leak(status: int) -> None:
+    canary = "sk-canary-SUPER-SECRET-987654321"
+    counter = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counter["n"] += 1
+        return httpx.Response(status, text=f"Provider error mentioning secret {canary}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=client)
+    with pytest.raises(FatalError) as exc_info:
+        provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+    assert counter["n"] == 1
+    full_trace = "".join(traceback.format_exception(exc_info.value))
+    assert canary not in full_trace
+
+
+def test_llm_transient_503_retries_and_bounds() -> None:
+    counter = {"n": 0}
+    delays: list[float] = []
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        counter["n"] += 1
+        if counter["n"] <= 2:
+            return httpx.Response(503, text="Service unavailable")
+        return httpx.Response(200, json=_chat_payload('{"title":"ok","score":1}'))
+
+    client = httpx.Client(transport=httpx.MockTransport(flaky))
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=2), http_client=client, sleep=delays.append
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="s"
+    )
+    assert result.data.title == "ok"
+    assert counter["n"] == 3
+    assert len(delays) == 2
+    assert all(0.0 <= d <= 20.0 for d in delays)
+
+    always_down = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    p2 = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=1), http_client=always_down, sleep=lambda _: None
+    )
+    with pytest.raises(RetryableError):
+        p2.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+
+
+def test_llm_missing_usage_is_estimated() -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json=_chat_payload('{"title":"a","score":1}', False))
+        )
+    )
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=client)
+    result = provider.complete_structured(
+        [{"role": "user", "content": "hello"}], SampleSchema, stage="s"
+    )
+    assert result.usage.estimated is True
+    assert result.usage.total_tokens > 0
+
+
+def test_llm_missing_model_raises_config_error() -> None:
+    provider = OpenAICompatibleLLMProvider(_llm_settings(model=""))
+    with pytest.raises(ConfigError):
+        provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+
+
+def test_embedding_batching_dim_normalization_and_retry() -> None:
+    batch_sizes = []
+    attempt = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        inputs = body["input"]
+        batch_sizes.append(len(inputs))
+        attempt["n"] += 1
+        if attempt["n"] == 1:
+            return httpx.Response(503, json={})
+        data = [{"index": idx, "embedding": [3.0, 4.0, 0.0, 0.0]} for idx in range(len(inputs))]
+        # Return out of order to verify index sorting.
+        data.reverse()
+        return httpx.Response(200, json={"data": data})
+
+    settings = EmbeddingSettings(
+        model="emb-model",
+        base_url="http://localhost:11434/v1",
+        dim=4,
+        batch_size=2,
+        max_retries=2,
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleEmbeddingProvider(settings, http_client=client, sleep=lambda _: None)
+    vectors = provider.embed(["a", "b", "c", "d", "e"])
+    assert len(vectors) == 5
+    assert batch_sizes[0] == 2  # first failed batch still counted its request
+    for vec in vectors:
+        assert len(vec) == 4
+        assert math.sqrt(sum(x * x for x in vec)) == pytest.approx(1.0, abs=1e-5)
+    assert provider.embed([]) == []
+
+
+def test_embedding_dim_mismatch_rejected() -> None:
+    settings = EmbeddingSettings(model="emb", dim=4, max_retries=2)
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 2.0]}]})
+        )
+    )
+    provider = OpenAICompatibleEmbeddingProvider(settings, http_client=client, sleep=lambda _: None)
+    with pytest.raises(SchemaValidationError, match="dimension mismatch"):
+        provider.embed(["hello"])
+
+
+def test_scripted_mock_llm_queue_handler_and_errors() -> None:
+    budget = _budget()
+    mock = ScriptedMockLLM(
+        [
+            {"title": "first", "score": 0.1},
+            RetryableError("simulated transient failure"),
+            SampleSchema(title="third", score=0.9),
+        ],
+        budget=budget,
+    )
+    r1 = mock.complete_structured([{"role": "user", "content": "p1"}], SampleSchema, stage="writer")
+    assert r1.data.title == "first"
+    with pytest.raises(RetryableError):
+        mock.complete_structured([{"role": "user", "content": "p2"}], SampleSchema, stage="writer")
+    r3 = mock.complete_structured([{"role": "user", "content": "p3"}], SampleSchema, stage="writer")
+    assert r3.data.title == "third"
+    assert len(mock.calls) == 3
+    assert mock.calls[2].messages[0]["content"] == "p3"
+    assert budget.ledger.total_llm_calls == 2  # exception item did not bill tokens
+
+    with pytest.raises(AssertionError, match="exhausted"):
+        mock.complete_structured([{"role": "user", "content": "p4"}], SampleSchema, stage="writer")
+
+    with pytest.raises(SchemaValidationError):
+        ScriptedMockLLM([{"bad_field": 1}]).complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="s"
+        )
+
+    handler_mock = ScriptedMockLLM(
+        lambda i, stage, msgs, schema: {"title": f"{stage}-{i}", "score": i}
+    )
+    out = handler_mock.complete_structured(
+        [{"role": "user", "content": "z"}], SampleSchema, stage="dedup"
+    )
+    assert out.data.title == "dedup-1"
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def test_hashing_mock_embedding_semantic_proxy() -> None:
+    emb = HashingMockEmbedding(dim=256)
+    v1, v2, v3 = emb.embed(
+        [
+            "information entropy uncertainty measurement",
+            "information entropy and uncertainty measure",
+            "quantum particle spin tunneling",
+        ]
+    )
+    assert emb.dim == 256
+    assert len(v1) == 256
+    assert _cosine(v1, v2) > _cosine(v1, v3)
+    assert emb.embed(["information entropy uncertainty measurement"])[0] == v1
+    assert HashingMockEmbedding(dim=256).embed(["quantum particle spin tunneling"])[0] == v3

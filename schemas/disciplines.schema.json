@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "Discipline": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 5,
+          "title": "Description",
+          "type": "string"
+        },
+        "discipline_id": {
+          "title": "Discipline Id",
+          "type": "string"
+        },
+        "name_en": {
+          "minLength": 1,
+          "title": "Name En",
+          "type": "string"
+        },
+        "name_zh": {
+          "minLength": 1,
+          "title": "Name Zh",
+          "type": "string"
+        },
+        "reference_standard": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Standard"
+        },
+        "subdisciplines": {
+          "items": {
+            "$ref": "#/$defs/Subdiscipline"
+          },
+          "minItems": 1,
+          "title": "Subdisciplines",
+          "type": "array"
+        },
+        "target_share": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Share"
+        }
+      },
+      "required": [
+        "discipline_id",
+        "name_zh",
+        "name_en",
+        "description",
+        "subdisciplines"
+      ],
+      "title": "Discipline",
+      "type": "object"
+    },
+    "Subdiscipline": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 5,
+          "title": "Description",
+          "type": "string"
+        },
+        "name_en": {
+          "minLength": 1,
+          "title": "Name En",
+          "type": "string"
+        },
+        "name_zh": {
+          "minLength": 1,
+          "title": "Name Zh",
+          "type": "string"
+        },
+        "subdiscipline_id": {
+          "title": "Subdiscipline Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subdiscipline_id",
+        "name_zh",
+        "name_en",
+        "description"
+      ],
+      "title": "Subdiscipline",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/disciplines.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+    },
+    "disciplines": {
+      "items": {
+        "$ref": "#/$defs/Discipline"
+      },
+      "minItems": 1,
+      "title": "Disciplines",
+      "type": "array"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "description",
+    "disciplines"
+  ],
+  "title": "DisciplinesFile",
+  "type": "object"
+}

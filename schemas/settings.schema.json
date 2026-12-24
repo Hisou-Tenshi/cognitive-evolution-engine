@@ -1,0 +1,723 @@
+{
+  "$defs": {
+    "AssessmentSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension_weights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Dimension Weights",
+          "type": "object"
+        },
+        "max_count": {
+          "default": 8,
+          "maximum": 8,
+          "minimum": 4,
+          "title": "Max Count",
+          "type": "integer"
+        },
+        "min_count": {
+          "default": 4,
+          "maximum": 8,
+          "minimum": 4,
+          "title": "Min Count",
+          "type": "integer"
+        },
+        "multi_select_partial_credit": {
+          "default": false,
+          "title": "Multi Select Partial Credit",
+          "type": "boolean"
+        },
+        "multiple_choice_probability": {
+          "default": 0.35,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Multiple Choice Probability",
+          "type": "number"
+        },
+        "target_count": {
+          "default": 6,
+          "maximum": 8,
+          "minimum": 4,
+          "title": "Target Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dimension_weights"
+      ],
+      "title": "AssessmentSettings",
+      "type": "object"
+    },
+    "BudgetSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "max_cost_usd": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "title": "Max Cost Usd",
+          "type": "number"
+        },
+        "max_total_llm_calls": {
+          "default": 30,
+          "exclusiveMinimum": 0,
+          "title": "Max Total Llm Calls",
+          "type": "integer"
+        },
+        "max_total_tokens": {
+          "default": 400000,
+          "exclusiveMinimum": 0,
+          "title": "Max Total Tokens",
+          "type": "integer"
+        }
+      },
+      "title": "BudgetSettings",
+      "type": "object"
+    },
+    "CandidatesSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "dedup_max_judge": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Dedup Max Judge",
+          "type": "integer"
+        },
+        "min_valid_count": {
+          "default": 3,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Min Valid Count",
+          "type": "integer"
+        },
+        "recall_top_k": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Recall Top K",
+          "type": "object"
+        },
+        "target_count": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Target Count",
+          "type": "integer"
+        },
+        "zpd_top_k": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Zpd Top K",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "recall_top_k"
+      ],
+      "title": "CandidatesSettings",
+      "type": "object"
+    },
+    "EmbeddingSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "base_url": {
+          "default": "http://127.0.0.1:11434/v1",
+          "title": "Base Url",
+          "type": "string"
+        },
+        "batch_size": {
+          "default": 32,
+          "exclusiveMinimum": 0,
+          "maximum": 256,
+          "title": "Batch Size",
+          "type": "integer"
+        },
+        "dim": {
+          "default": 1024,
+          "exclusiveMinimum": 0,
+          "maximum": 8192,
+          "title": "Dim",
+          "type": "integer"
+        },
+        "inherit_llm_key": {
+          "default": false,
+          "title": "Inherit Llm Key",
+          "type": "boolean"
+        },
+        "max_retries": {
+          "default": 2,
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "default": "openai_compatible",
+          "title": "Provider",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "title": "Timeout Seconds",
+          "type": "number"
+        }
+      },
+      "title": "EmbeddingSettings",
+      "type": "object"
+    },
+    "FeedbackSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "base_weight": {
+          "default": 0.8,
+          "exclusiveMinimum": 0,
+          "title": "Base Weight",
+          "type": "number"
+        },
+        "confidence_half_saturation": {
+          "default": 5.0,
+          "exclusiveMinimum": 0,
+          "title": "Confidence Half Saturation",
+          "type": "number"
+        },
+        "max_weight_per_article": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "title": "Max Weight Per Article",
+          "type": "number"
+        },
+        "max_weight_per_question": {
+          "default": 0.8,
+          "exclusiveMinimum": 0,
+          "title": "Max Weight Per Question",
+          "type": "number"
+        },
+        "prior_alpha": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "title": "Prior Alpha",
+          "type": "number"
+        },
+        "prior_beta": {
+          "default": 2.0,
+          "exclusiveMinimum": 0,
+          "title": "Prior Beta",
+          "type": "number"
+        },
+        "recent_signal_window": {
+          "default": 20,
+          "maximum": 500,
+          "minimum": 5,
+          "title": "Recent Signal Window",
+          "type": "integer"
+        },
+        "unknown_unsolvable_weight_factor": {
+          "default": 0.5,
+          "exclusiveMinimum": 0,
+          "maximum": 1.0,
+          "title": "Unknown Unsolvable Weight Factor",
+          "type": "number"
+        }
+      },
+      "title": "FeedbackSettings",
+      "type": "object"
+    },
+    "GitSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "public_auto_commit": {
+          "default": false,
+          "title": "Public Auto Commit",
+          "type": "boolean"
+        },
+        "public_push": {
+          "default": false,
+          "title": "Public Push",
+          "type": "boolean"
+        }
+      },
+      "title": "GitSettings",
+      "type": "object"
+    },
+    "LLMSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "base_url": {
+          "default": "https://api.openai.com/v1",
+          "title": "Base Url",
+          "type": "string"
+        },
+        "max_output_tokens": {
+          "default": 8192,
+          "exclusiveMinimum": 0,
+          "maximum": 128000,
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 2,
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        },
+        "pricing": {
+          "$ref": "#/$defs/PricingSettings"
+        },
+        "provider": {
+          "default": "openai_compatible",
+          "title": "Provider",
+          "type": "string"
+        },
+        "schema_parse_retries": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Schema Parse Retries",
+          "type": "integer"
+        },
+        "stage_overrides": {
+          "additionalProperties": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Stage Overrides",
+          "type": "object"
+        },
+        "supports_json_schema": {
+          "default": true,
+          "title": "Supports Json Schema",
+          "type": "boolean"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0.4,
+          "title": "Temperature"
+        },
+        "timeout_seconds": {
+          "default": 120.0,
+          "exclusiveMinimum": 0,
+          "title": "Timeout Seconds",
+          "type": "number"
+        }
+      },
+      "title": "LLMSettings",
+      "type": "object"
+    },
+    "PlannerSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "max_replan": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Max Replan",
+          "type": "integer"
+        }
+      },
+      "title": "PlannerSettings",
+      "type": "object"
+    },
+    "PricingSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "input_per_million": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Per Million"
+        },
+        "output_per_million": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Per Million"
+        }
+      },
+      "title": "PricingSettings",
+      "type": "object"
+    },
+    "PrivateStateSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_push": {
+          "default": true,
+          "title": "Auto Push",
+          "type": "boolean"
+        },
+        "dir": {
+          "default": "",
+          "title": "Dir",
+          "type": "string"
+        },
+        "git_max_retries": {
+          "default": 2,
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Git Max Retries",
+          "type": "integer"
+        },
+        "git_sync_timeout_seconds": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "title": "Git Sync Timeout Seconds",
+          "type": "number"
+        },
+        "repo": {
+          "default": "",
+          "title": "Repo",
+          "type": "string"
+        }
+      },
+      "title": "PrivateStateSettings",
+      "type": "object"
+    },
+    "ResearchSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_domains_priority": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Domains Priority",
+          "type": "array"
+        },
+        "crossref_mailto": {
+          "default": "",
+          "title": "Crossref Mailto",
+          "type": "string"
+        },
+        "fetch_timeout_seconds": {
+          "default": 15.0,
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "title": "Fetch Timeout Seconds",
+          "type": "number"
+        },
+        "max_chars_per_source": {
+          "default": 8000,
+          "minimum": 500,
+          "title": "Max Chars Per Source",
+          "type": "integer"
+        },
+        "max_kept_sources": {
+          "default": 12,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Kept Sources",
+          "type": "integer"
+        },
+        "max_pages_to_fetch": {
+          "default": 15,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max Pages To Fetch",
+          "type": "integer"
+        },
+        "max_results_per_query": {
+          "default": 8,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Results Per Query",
+          "type": "integer"
+        },
+        "max_search_queries": {
+          "default": 8,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Search Queries",
+          "type": "integer"
+        },
+        "max_total_material_chars": {
+          "default": 60000,
+          "minimum": 2000,
+          "title": "Max Total Material Chars",
+          "type": "integer"
+        },
+        "min_foundational_sources": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Min Foundational Sources",
+          "type": "integer"
+        },
+        "min_verified_sources": {
+          "default": 4,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Min Verified Sources",
+          "type": "integer"
+        },
+        "web_search_provider": {
+          "default": "none",
+          "enum": [
+            "none",
+            "tavily",
+            "brave"
+          ],
+          "title": "Web Search Provider",
+          "type": "string"
+        }
+      },
+      "title": "ResearchSettings",
+      "type": "object"
+    },
+    "ReviewSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "max_article_chars": {
+          "default": 12000,
+          "minimum": 1000,
+          "title": "Max Article Chars",
+          "type": "integer"
+        },
+        "max_revision_rounds": {
+          "default": 2,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Max Revision Rounds",
+          "type": "integer"
+        },
+        "min_article_chars": {
+          "default": 2200,
+          "minimum": 500,
+          "title": "Min Article Chars",
+          "type": "integer"
+        },
+        "on_exhausted": {
+          "default": "abort",
+          "enum": [
+            "abort",
+            "awaiting_approval"
+          ],
+          "title": "On Exhausted",
+          "type": "string"
+        }
+      },
+      "title": "ReviewSettings",
+      "type": "object"
+    },
+    "RuntimeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "recent_window": {
+          "default": 30,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Recent Window",
+          "type": "integer"
+        },
+        "save_full_contexts": {
+          "default": true,
+          "title": "Save Full Contexts",
+          "type": "boolean"
+        },
+        "timezone": {
+          "default": "Asia/Shanghai",
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "RuntimeSettings",
+      "type": "object"
+    },
+    "SelectionSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_new_case_only": {
+          "default": false,
+          "title": "Allow New Case Only",
+          "type": "boolean"
+        },
+        "cold_discipline_threshold": {
+          "default": 0.03,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Cold Discipline Threshold",
+          "type": "number"
+        },
+        "det_novelty_alpha": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Det Novelty Alpha",
+          "type": "object"
+        },
+        "mode_targets": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Mode Targets",
+          "type": "object"
+        },
+        "nov_beta": {
+          "default": 0.6,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Nov Beta",
+          "type": "number"
+        },
+        "weights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Weights",
+          "type": "object"
+        }
+      },
+      "required": [
+        "weights",
+        "det_novelty_alpha",
+        "mode_targets"
+      ],
+      "title": "SelectionSettings",
+      "type": "object"
+    },
+    "SiteSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "base_path": {
+          "default": "",
+          "title": "Base Path",
+          "type": "string"
+        },
+        "base_url": {
+          "default": "",
+          "title": "Base Url",
+          "type": "string"
+        },
+        "domain": {
+          "default": "",
+          "title": "Domain",
+          "type": "string"
+        },
+        "title": {
+          "default": "Cognitive Evolution Engine",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "title": "SiteSettings",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/settings.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assessment": {
+      "$ref": "#/$defs/AssessmentSettings"
+    },
+    "budgets": {
+      "$ref": "#/$defs/BudgetSettings"
+    },
+    "candidates": {
+      "$ref": "#/$defs/CandidatesSettings"
+    },
+    "embedding": {
+      "$ref": "#/$defs/EmbeddingSettings"
+    },
+    "feedback": {
+      "$ref": "#/$defs/FeedbackSettings"
+    },
+    "git": {
+      "$ref": "#/$defs/GitSettings"
+    },
+    "llm": {
+      "$ref": "#/$defs/LLMSettings"
+    },
+    "planner": {
+      "$ref": "#/$defs/PlannerSettings"
+    },
+    "private_state": {
+      "$ref": "#/$defs/PrivateStateSettings"
+    },
+    "research": {
+      "$ref": "#/$defs/ResearchSettings"
+    },
+    "review": {
+      "$ref": "#/$defs/ReviewSettings"
+    },
+    "runtime": {
+      "$ref": "#/$defs/RuntimeSettings"
+    },
+    "selection": {
+      "$ref": "#/$defs/SelectionSettings"
+    },
+    "site": {
+      "$ref": "#/$defs/SiteSettings"
+    }
+  },
+  "required": [
+    "selection",
+    "assessment"
+  ],
+  "title": "Settings",
+  "type": "object"
+}

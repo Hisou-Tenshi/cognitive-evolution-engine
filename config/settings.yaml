@@ -1,0 +1,136 @@
+# Cognitive Evolution Engine — non-secret structured configuration.
+# Secrets (API keys, tokens) are NEVER written here; they come only from environment variables
+# registered in config/env.py. General environment overrides are also declared there.
+
+runtime:
+  timezone: "Asia/Shanghai"
+  recent_window: 30
+  save_full_contexts: true
+
+private_state:
+  dir: ""                                # Prefer CE_PRIVATE_STATE_DIR; must resolve outside public repo
+  repo: ""                               # e.g. Hisou-Tenshi/cognitive-evolution-engine-state (set in Phase 6)
+  auto_push: true
+  git_sync_timeout_seconds: 60
+  git_max_retries: 2
+
+llm:
+  provider: "openai_compatible"
+  base_url: "https://api.openai.com/v1"
+  model: ""                              # Must be provided via YAML or LLM_MODEL before real calls
+  temperature: 0.4                       # Float in [0, 2] or null (omit parameter for reasoning models)
+  max_output_tokens: 8192
+  timeout_seconds: 120
+  max_retries: 2
+  schema_parse_retries: 1
+  supports_json_schema: true
+  stage_overrides: {}                    # e.g. writer: {model: "...", temperature: 0.6}
+  pricing:
+    input_per_million: null              # USD per 1M input tokens (null = token-only budget guard)
+    output_per_million: null
+
+embedding:
+  provider: "openai_compatible"
+  base_url: "http://127.0.0.1:11434/v1"
+  model: ""                              # Set via YAML or EMBEDDING_MODEL before real calls
+  dim: 1024
+  batch_size: 32
+  timeout_seconds: 60
+  max_retries: 2
+  inherit_llm_key: false                 # Only allowed if base_url host matches llm.base_url
+
+budgets:
+  max_total_llm_calls: 30
+  max_total_tokens: 400000
+  max_cost_usd: 2.0
+
+selection:
+  weights:
+    w_long: 0.16
+    w_recent: 0.20
+    w_know: 0.20
+    w_inter: 0.10
+    w_nov: 0.20
+    w_mode: 0.14
+  nov_beta: 0.6
+  det_novelty_alpha:
+    sem: 0.5
+    kw: 0.2
+    dom: 0.3
+  mode_targets:
+    deepening: 0.25
+    adjacent: 0.25
+    interdisciplinary: 0.25
+    frontier: 0.25
+  cold_discipline_threshold: 0.03
+  allow_new_case_only: false
+
+candidates:
+  target_count: 10
+  min_valid_count: 3
+  dedup_max_judge: 10
+  recall_top_k:
+    article_title: 5
+    article_summary: 5
+    concept_description: 8
+    topic_description: 5
+  zpd_top_k: 3
+
+planner:
+  max_replan: 1
+
+assessment:
+  min_count: 4
+  max_count: 8
+  target_count: 6
+  dimension_weights:
+    concept: 0.35
+    mechanism: 0.35
+    transfer: 0.30
+  multiple_choice_probability: 0.35
+  multi_select_partial_credit: false
+
+feedback:
+  prior_alpha: 2.0
+  prior_beta: 2.0
+  base_weight: 0.8
+  unknown_unsolvable_weight_factor: 0.5
+  # Weights of "guessing", "unknown_unreadable" and unanswered to mastery are hardcoded to 0.
+  max_weight_per_question: 0.8
+  max_weight_per_article: 2.0
+  confidence_half_saturation: 5.0
+  recent_signal_window: 20
+
+review:
+  max_revision_rounds: 2
+  on_exhausted: "abort"                  # abort | awaiting_approval
+  min_article_chars: 2200
+  max_article_chars: 12000
+
+research:
+  web_search_provider: "none"            # none | tavily | brave
+  max_search_queries: 8
+  max_results_per_query: 8
+  max_pages_to_fetch: 15
+  max_kept_sources: 12
+  min_verified_sources: 4
+  min_foundational_sources: 1
+  max_chars_per_source: 8000
+  max_total_material_chars: 60000
+  fetch_timeout_seconds: 15
+  crossref_mailto: ""
+  allowed_domains_priority:
+    - "plato.stanford.edu"
+    - "www.scholarpedia.org"
+    - "ocw.mit.edu"
+    - "www.britannica.com"
+
+site:
+  title: "Cognitive Evolution Engine"
+  domain: ""
+  base_url: ""
+  base_path: ""
+
+git:
+  public_auto_commit: false
+  public_push: false

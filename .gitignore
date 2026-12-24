@@ -1,0 +1,33 @@
+# Virtual environments and secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Python build/test caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.test-tmp/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Staging / atomic publication working directories and locks
+.staging/
+.backup/
+.publish.lock
+
+# Private state directories (MUST live outside this public repo in normal use)
+.private-state/
+private-state/
+
+# Defense in depth: never commit feedback records, profiles, or runtime traces
+data/feedback/
+data/runtime/
+.runtime/

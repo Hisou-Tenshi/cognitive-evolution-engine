@@ -1,0 +1,76 @@
+{
+  "$id": "https://cognitive-evolution-engine.local/schemas/budget_ledger.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Serializable accounting of resource usage for one run.",
+  "properties": {
+    "embedding_calls": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Embedding Calls",
+      "type": "integer"
+    },
+    "embedding_texts": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Embedding Texts",
+      "type": "integer"
+    },
+    "estimated_cost_usd": {
+      "default": 0.0,
+      "minimum": 0,
+      "title": "Estimated Cost Usd",
+      "type": "number"
+    },
+    "limits": {
+      "additionalProperties": true,
+      "title": "Limits",
+      "type": "object"
+    },
+    "llm_calls_by_stage": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Llm Calls By Stage",
+      "type": "object"
+    },
+    "pages_fetched": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Pages Fetched",
+      "type": "integer"
+    },
+    "search_queries_used": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Search Queries Used",
+      "type": "integer"
+    },
+    "total_input_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Total Input Tokens",
+      "type": "integer"
+    },
+    "total_llm_calls": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Total Llm Calls",
+      "type": "integer"
+    },
+    "total_output_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Total Output Tokens",
+      "type": "integer"
+    },
+    "total_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Total Tokens",
+      "type": "integer"
+    }
+  },
+  "title": "BudgetLedger",
+  "type": "object"
+}

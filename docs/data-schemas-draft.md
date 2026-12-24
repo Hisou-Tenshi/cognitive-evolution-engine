@@ -1,0 +1,734 @@
+# Cognitive Evolution Engine — 数据实体与 JSON Schema 初稿（Phase 1 修订稿 v1.1）
+
+> 配套文档：`docs/architecture.md`（v1.1）
+> 本文档定义全部 11 个任务书指定实体、过程实体、**双仓持久化位置**、ID 规范与 JSON Schema 初稿。
+> v1.1 变更要点：反馈由主观三题改为客观单/多选题（题量 4~8 可配，默认 6）+ 四态把握度 `confidence_state`；画像数值更新完全由代码判分与权重矩阵完成；画像、反馈记录与运行状态存于独立**私有仓库**，公开仓库仅存放客观文章与知识状态。
+
+---
+
+## 1. Schema 工程策略
+
+1. **唯一事实源**：Phase 2~3 在 `src/cognitive_engine/schemas/` 中用 **Pydantic v2** 定义实体，统一 `model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)`（拒绝未知字段——例如前端导出若被篡改夹带未知字段将直接拒绝；判分所需 `is_correct` 根本不在输入模型字段中，天然防止伪造）。
+2. **标准 JSON Schema 导出与校验**：`model_json_schema()` 导出 **Draft 2020-12** 到仓库根 `schemas/*.schema.json`（CLI `export-schemas` 生成，测试保证同步）。落盘 JSON 与 LLM 输出用 `jsonschema` 校验。
+3. **版本字段**：顶层持久化 JSON 含 `"schema_version": 1`（前端导出的反馈交换文件用 `"format_version": 1` 区分）。不兼容升级走纯函数迁移。
+4. **代码派生字段**：`schema_version`、时间戳、ID、判分结果 `is_correct`、权重 `weight_applied`、画像 `mean`/`evidence_weight`/`confidence` 等派生字段全部由代码计算回填，不接受 LLM 或前端传入值。
+
+---
+
+## 2. 通用约定与 ID 规范
+
+| 字段 / 标识 | 格式与生成规则（全部由固定代码生成/清洗） | 示例 |
+|---|---|---|
+| `discipline_id` | 受控大类 ID，`^[a-z][a-z0-9_]{1,63}$` | `"physics"`, `"computer_information"` |
+| `subdiscipline_id` | 受控小类 ID（全局唯一），`^[a-z][a-z0-9_]{1,79}$` | `"statistical_mechanics"` |
+| `keyword_id` | `"kw_" + sha256(canonical_utf8)[:10]` | `"kw_8f21a09b3c"` |
+| `canonical` (关键词) | NFKC → 去首尾空白 → 折叠空白 → 英文小写 | `"information entropy"` |
+| `concept_id` | `"cpt_" + sha256(canonical_name)[:12]` | `"cpt_4a9e1f02b83d"` |
+| `theory_id` | `"thy_" + sha256(canonical_name)[:12]` | `"thy_77b0c12e91aa"` |
+| `source_id` | `"src_" + sha256(规范化DOI小写或规范化URL)[:12]` | `"src_c91e4d70a8b2"` |
+| `candidate_id` / `topic_id` | 候选创建时 `"cand_" + sha256(candidate_title + run_id)[:12]`，选中发布后沿用不变 | `"cand_19b03fa2c411"` |
+| `article_id` | `<publish_date YYYYMMDD>-<ascii_slug>`（冲突加 `-2` 等后缀） | `"20261225-information-entropy"` |
+| `run_id` | UTC `YYYYMMDDTHHMMSSZ` + `"-"` + `secrets.token_hex(3)` | `"20261225T013000Z-a1b2c3"` |
+| `question_id` | 题内序号 `"q1"` ~ `"q8"`（正则 `^q[1-8]$`；默认目标 6 题） | `"q1"`, `"q6"` |
+| `option_id` | 题内稳定选项标识 `"o1"` ~ `"o5"`（代码规范化重编；**选项顺序打乱时 `option_id` 不变**） | `"o3"` |
+| `feedback_id` | **`"fb_" + sha256(article_id + canonical_responses_json)[:16]`**（**不含时间戳**，内容相同重复导入幂等不重复加分） | `"fb_09c31e88a72d4102"` |
+| 时间字段 | UTC ISO 8601 带 `Z`；纯日期 `YYYY-MM-DD`（按 `runtime.timezone`） | `"2026-12-25T01:30:00Z"` |
+| `exploration_mode` | `deepening` / `adjacent` / `interdisciplinary` / `frontier` | `"interdisciplinary"` |
+| `ability_dimension` | `concept`（概念理解）/ `mechanism`（原理解释）/ `transfer`（知识迁移） | `"mechanism"` |
+| `question_type` | `single_choice` / `multiple_choice` | `"single_choice"` |
+| `confidence_state` | `sure` / `guessing` / `unknown_unreadable` / `unknown_unsolvable` | `"guessing"` |
+
+---
+
+## 3. 双仓持久化文件布局总览
+
+代码通过 `StatePaths` 抽象解析两个根目录：
+- `public_data_dir`：默认 `<公开仓库>/data/`。
+- `private_state_dir`：由环境变量 `CE_PRIVATE_STATE_DIR` 或 `--private-state-dir` 指定（**必须在公开仓库工作区外部**，代码强制校验防误写；CI 中位于工作区 `.private-state` 时，须先写入 `.git/info/exclude` 并通过 `git ls-files` 隔离自检，且提交公开仓只走显式白名单路径）。
+
+| 逻辑路径（相对各自根目录） | 顶层类型 | 物理归属 | 原子写入 / 交换边界 |
+|---|---|---|---|
+| `<public>/data/articles/index.json` | `ArticleIndex` | 公开仓 | **公开侧 5 目录交换集合** |
+| `<public>/data/articles/<article_id>.json` | `Article`（含 `topic`、`sources`、`questions`、`body_markdown`） | 公开仓 | **公开侧 5 目录交换集合** |
+| `<public>/data/knowledge/concepts.json` | `ConceptRegistry` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/knowledge/theories.json` | `TheoryRegistry` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/knowledge/keywords.json` | `KeywordRegistry` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/knowledge/deltas/<article_id>.json` | `KnowledgeDeltaArchive` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/exploration/state.json` | `ExplorationState` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/exploration/candidates.json` | `TopicCandidatePool` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/embeddings/manifest.json` | `EmbeddingManifest` | 公开仓 | **公开侧交换集合** |
+| `<public>/data/embeddings/vectors/<namespace>.json` | `EmbeddingVectorFile` | 公开仓 | **公开侧交换集合** |
+| `<public>/site/**` | 静态 HTML/CSS/JS/字体 | 公开仓 | **公开侧交换集合**（与 `data` 4 目录合计 5 个交换单元） |
+| `<private>/feedback/domain_profiles.json` | `DomainProfileStore` | **私有仓** | 单文件原子写（写 `.tmp` + `os.replace`），独立 Git 仓提交推送 |
+| `<private>/feedback/records/<feedback_id>.json` | `FeedbackRecord` | **私有仓** | 单文件原子写，独立 Git 仓提交推送 |
+| `<private>/runtime/run_state.json` | `RunStatePointer` | **私有仓** | 单文件原子写 |
+| `<private>/runtime/runs/<run_id>/state.json` | `RunState` | **私有仓** | 单文件原子写 |
+| `<private>/runtime/runs/<run_id>/artifacts/*.json` | 各阶段 Schema | **私有仓** | 单文件原子写 |
+| `<private>/runtime/runs/<run_id>/events.jsonl` | JSONL 脱敏事件行 | **私有仓** | 追加写 |
+
+初始提交时，公开仓 `data/` 预置合法空 JSON（如 `{"schema_version": 1, "articles": []}` 等），私有仓骨架也预置空的 `domain_profiles.json` 使首次运行开箱即用。两仓通过公开 `Article.run_id` 做启动对账恢复（见架构文档 §12.2）。
+
+---
+
+## 4. 11 个核心实体定义
+
+### 4.1 Discipline 与 4.2 Subdiscipline
+
+存于 `config/disciplines.yaml`（受控配置，人工审核修改；运行时加载并校验自身合法性与双向引用一致）。
+
+`Discipline`：`discipline_id`（ID 正则）、`name_zh`、`name_en`、`description`、`target_share`（可选，默认 `1/N`，非空时全表和 = 1）、`subdisciplines`（小类 ID 列表）、`reference_standard`（可选，如 OECD FOS 编码）。
+
+`Subdiscipline`：`subdiscipline_id`、`parent_discipline_id`（必须存在）、`name_zh`、`name_en`、`description`。
+
+---
+
+### 4.3 Keyword（关键词）
+
+存于 `<public>/data/knowledge/keywords.json`（`KeywordRegistry`：`{schema_version, updated_at, keywords: {<canonical>: Keyword}}`）。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `keyword_id` | string | `"kw_" + 10 hex` |
+| `canonical` | string | 规范化主词（即字典键） |
+| `aliases` | list[string] | 已合并别名，不含 `canonical` 自身；全局不得与其他 canonical/alias 冲突 |
+| `created_from_article_id` | string \| null | 首次出现文章 ID |
+| `article_ids` | list[string] | 使用过该词（含别名并入）的文章 ID 列表 |
+
+同义词合并：代码规范化与精确映射 → 代码找出 n-gram 相似近义候选 → Knowledge Updater LLM 提议 `keyword_merges` → 代码查重无冲突后并入 `aliases` 并更新 `article_ids`。
+
+---
+
+### 4.4 Article（已发布文章记录）与内嵌 Topic / Question / Option / Source
+
+存于 `<public>/data/articles/<article_id>.json`；索引存 `index.json`。
+
+`Article` 字段：
+
+| 字段 | 类型 | 说明与约束 |
+|---|---|---|
+| `schema_version` | int | 常量 `1` |
+| `article_id` | string | 代码生成，唯一 |
+| `title` | string | 1~120 字符 |
+| `slug` | string | `^[a-z0-9]+(?:-[a-z0-9]+)*$` |
+| `summary` | string | 80~400 字 |
+| `published_at` / `publish_date` | string | UTC 时间戳 / `YYYY-MM-DD` |
+| `body_markdown` | string | 正文 Markdown（含原理、机制、案例、边界与 `[^src_xxx]` 引用标记，不含手打参考文献列表） |
+| `topic` | `Topic` | 主题与探索属性（§4.5） |
+| `discipline_ids` | list[string] | 1~4 个受控大类 ID |
+| `subdiscipline_ids` | list[string] | 0~8 个受控小类 ID（父类 ∈ `discipline_ids`） |
+| `discipline_weights` | object[string, number] | 键集合 = `discipline_ids`，值 > 0 且和 = 1 |
+| `keywords` | list[string] | 3~10 个 canonical 关键词 |
+| `concept_ids` | list[string] | 1~20 个 Concept ID，均在注册表中 |
+| `theory_ids` | list[string] | 0~8 个 Theory ID |
+| `exploration_mode` | enum | 与 `topic.exploration_mode` 一致 |
+| `sources` | list[`Source`] | 本文来源完整对象列表，`source_id` 唯一且数量 ≥ 最低来源数 |
+| `foundational_source_ids` | list[string] | 基础来源子集 |
+| `evidence_source_ids` | list[string] | 证据来源子集（与基础来源不相交） |
+| `questions` | list[`Question`] | **长度 ∈ [4, 8]**（发布门禁再按 `settings.assessment` 校验具体上下限），`question_id` 唯一，`concept`/`mechanism`/`transfer` 三维均至少出现 1 次 |
+| `teaching_spec` | `TeachingSpec` | 本篇教学难度参数快照（仅通用教学参数，不含个人作答隐私） |
+| `learning_objectives` | list[string] | 3~5 条教学目标 |
+| `html_path` / `url_path` | string | 代码生成 |
+| `run_id` | string | 产生本文的 Run ID（用于跨仓对账） |
+
+**`Question`（客观题，v1.1 新结构）**：
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| `question_id` | string | `^q[1-8]$`，本文内唯一 |
+| `question_type` | enum | `single_choice` \| `multiple_choice`（与出题计划一致） |
+| `dimension` | enum | `concept` \| `mechanism` \| `transfer`（与出题计划一致） |
+| `question` | string | 题干，5~300 字 |
+| `options` | list[`Option`] | 已按代码种子乱序；单选恰好 4 项，多选 4~5 项；`option_id` 唯一，规范化后 `text` 两两不同 |
+| `correct_option_ids` | list[string] | 正确选项 `option_id` 列表：单选恰 1 个；多选 2~(N-1) 个（至少 1 个干扰项，全选必错） |
+| `explanation` | string | 整题原理总结解析，20~500 字 |
+| `objective_index` | int | 对应 `learning_objectives` 下标，0~4 |
+
+**`Option`**：
+- `option_id`：`"o1"` ~ `"o5"`（正则 `^o[1-5]$`）。
+- `text`：选项文本（2~200 字）。
+- `note`：选项解析（为什么对或为什么错，4~300 字），在折叠“答案与逐项解析”中展示。
+- `misconception`：`string | null`——干扰项对应的**通用误区短语**（如 `"把信息熵等同于物理熵的混乱度直觉"`，≤ 120 字）；正确选项必须为 `null`；干扰项必须为非空字符串。当用户以 `sure` 正常作答错选该项时，代码将此字符串记入该学科画像的 `misconceptions`（是通用误区说明，不含任何用户输入隐私）。
+
+`Source` 子对象（与 v1.0 一致）：
+`source_id` (`src_`+12hex)、`title`（DOI 验证时由 Crossref 写入）、`url` (`^https?://`)、`doi`（`string|null`，`^10\.\d{4,9}/\S+$`）、`authors`（list[string]）、`published_year`（int|null，1500~2100）、`container_title`（string|null）、`source_category`（`foundational`|`evidence`）、`source_kind`（`textbook_course`|`encyclopedia_reference`|`institution_doc`|`journal_paper`|`preprint`|`dataset_report`|`web_article`）、`access_level`（`fulltext`|`abstract_and_metadata`|`landing_page`）、`verified_doi`（bool）、`url_reachable`（bool）、`http_status`（int|null）、`credibility_tier`（`high`|`medium`|`low`，代码规则判定）、`used_for`（string）、`retrieved_at`（UTC 时间）。
+
+`ArticleIndex`：`{"schema_version": 1, "updated_at": "...", "articles": [ArticleSummary...]}`（`ArticleSummary` 不含 `body_markdown` 与 `sources`，含标题、摘要、标签权重、概念/关键词、`run_id` 等轻量索引字段——补充包含 `run_id` 便于对账）。
+
+---
+
+### 4.5 Topic 与 4.11 TopicCandidate
+
+`Topic`（嵌入 `Article.topic`）：`topic_id`、`title`、`topic_description`（30~600 字）、`exploration_mode`、`primary_discipline_id`（=`discipline_ids[0]`）、`origin_candidate_id`、`selected_run_id`、`selection_score`（[0,1]）、`dedup_category`（`deepen`|`new_case`|`related_new`|`brand_new`）、`dedup_angle`（string）。
+
+`TopicCandidate`（存公开 `<public>/data/exploration/candidates.json`）：
+`candidate_id`、`run_id`、`created_at`、`title`、`topic_description`、`discipline_ids`（1~4）、`subdiscipline_ids`、`primary_discipline_id`、`keywords`（3~8）、`slug_hint`、`exploration_mode`（`interdisciplinary` 时学科数 ≥ 2）、`llm_scores`（object|null：`knowledge_value`, `interdisciplinary_value`, `novelty_value` ∈ [0,1] + `reasons`）、`scoring_features`（object|null）、`exploration_score`（number|null）、`dedup_verdict`（object|null：`category`, `overlapping_article_ids`, `reason`, `angle`, `status: "eligible"|"excluded"`）、`status`（`proposed`|`eligible`|`excluded`|`selected`|`expired`）。
+（候选池由公开探索历史驱动，不含任何个人画像字段，故可安全放公开仓。）
+
+---
+
+### 4.6 Concept 与 4.7 Theory
+
+`Concept`（存 `<public>/data/knowledge/concepts.json` 的 `concepts` 字典）：
+- `concept_id`、`name`、`canonical_name`、`aliases`（list[string]，全局唯一不冲突）
+- `description`（30~500 字，用于概念向量）、`discipline_ids`（1~4）
+- `article_ids`（讲解过本文的客观文章 ID 列表）
+- `deepening_notes`（`{article_id, note, added_at}`）
+- `relations`：`{target_concept_id, relation_type, note, source_article_id, created_at}`；`relation_type` ∈ `requires_prerequisite`（本概念需要先修目标概念）/ `part_of` / `related_to` / `contrasts_with` / `applies_to`。LLM Delta 中的 `prerequisite_of`（A 是 B 的先修）由代码统一转换为在 B 上追加 `requires_prerequisite → A` 并做 DFS 无环检查。
+- `first_seen_at` / `updated_at`
+
+`Theory`（存 `<public>/data/knowledge/theories.json`）：`theory_id`、`name`、`canonical_name`、`description`、`related_concept_ids`、`article_ids`、`discipline_ids`、`created_at` / `updated_at`。
+
+---
+
+### 4.8 Source
+
+定义见 §4.4 `Source`；研究阶段独立存于私有仓 `runtime/runs/<run_id>/artifacts/research_dossier.json`，发布时随 `Article.sources` 固化到公开仓。
+
+---
+
+### 4.9 Embedding
+
+存公开 `<public>/data/embeddings/`：
+- `manifest.json`（`EmbeddingManifest`）：`schema_version: 1`, `provider`, `model`, `dim`（int 1~8192）, `normalize: true`, `distance: "cosine"`, `format_version: 1`, `updated_at`, `namespaces`（4 个命名空间的文件名与计数）。
+- `vectors/<namespace>.json` 中每条 `Embedding`：`namespace`（`article_title`|`article_summary`|`concept_description`|`topic_description`）、`entity_type`（`article`|`concept`|`topic`，固定映射）、`entity_id`、`article_id`（string|null）、`text_hash`（64 hex SHA256）、`model`（须与 manifest 一致）、`vector`（长度 = `dim` 的 L2 归一化浮点数组，6 位小数）。
+
+---
+
+### 4.10 DomainProfile（用户领域理解能力画像 — 存私有仓）
+
+存于**私有仓** `<private>/feedback/domain_profiles.json`（`DomainProfileStore`）。绝不写入公开仓。
+
+完整实例示例（演示一次 `sure` 答对与一次 `unknown_unsolvable` 后的精确数值）：
+
+```json
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-25T03:00:00Z",
+  "is_system_inference": true,
+  "prior": {"alpha": 2.0, "beta": 2.0},
+  "profiles": {
+    "physics": {
+      "discipline_id": "physics",
+      "updated_at": "2026-12-25T03:00:00Z",
+      "dimensions": {
+        "concept": {
+          "alpha": 2.8, "beta": 2.0, "mean": 0.5833333333,
+          "evidence_weight": 0.8, "confidence": 0.1379310345, "evidence_count": 1
+        },
+        "mechanism": {
+          "alpha": 2.0, "beta": 2.4, "mean": 0.4545454545,
+          "evidence_weight": 0.4, "confidence": 0.0740740741, "evidence_count": 1
+        },
+        "transfer": {
+          "alpha": 2.0, "beta": 2.0, "mean": 0.5,
+          "evidence_weight": 0.0, "confidence": 0.0, "evidence_count": 0
+        }
+      },
+      "mean_overall": 0.5404040404,
+      "confidence_overall": 0.1935483871,
+      "misconceptions": [
+        {"text": "把信息熵简单等同于日常混乱度", "count": 1, "last_source_article_id": "20261225-information-entropy", "last_question_id": "q2", "last_seen_at": "2026-12-25T03:00:00Z"}
+      ],
+      "knowledge_gaps": [
+        {"topic_hint": "原理解释维度：看懂题干但暂时不会分析机制", "source_article_id": "20261225-information-entropy", "question_id": "q3", "recorded_at": "2026-12-25T03:00:00Z"}
+      ],
+      "response_signals": {
+        "guessing_count": 1,
+        "unreadable_count": 0,
+        "recent_events": [
+          {"confidence_state": "sure", "is_correct": true, "article_id": "20261225-information-entropy", "question_id": "q1", "at": "2026-12-25T03:00:00Z"},
+          {"confidence_state": "guessing", "is_correct": true, "article_id": "20261225-information-entropy", "question_id": "q4", "at": "2026-12-25T03:00:00Z"},
+          {"confidence_state": "unknown_unsolvable", "is_correct": null, "article_id": "20261225-information-entropy", "question_id": "q3", "at": "2026-12-25T03:00:00Z"}
+        ]
+      }
+    }
+  }
+}
+```
+
+字段与不变量（代码每次重算并强校验）：
+- `DimensionProfile`：`alpha > 0`、`beta > 0`；`mean = alpha/(alpha+beta)`；`evidence_weight = (alpha+beta) - (prior_alpha+prior_beta)`（≥ 0）；`confidence = evidence_weight / (evidence_weight + confidence_half_saturation)`（`[0,1)`）；`evidence_count` 为实际参与 α/β 更新的题次计数（`guessing` 与 `unknown_unreadable` 与跳过题不计入）。
+- `mean_overall`：三维度按当前有效 `evidence_weight` 加权平均（若三维全 0 权重则取先验均值 0.5；上例 `(0.5833...×0.8 + 0.4545...×0.4) / 1.2 = 0.5404040404`）；`confidence_overall`：三维度 `evidence_weight` 之和代入 `W/(W + c_half)` 计算（上例 `W_total = 0.8+0.4=1.2`，`C_overall = 1.2/(1.2+5) = 0.1935483871`）。
+- `misconceptions`：仅来自 `sure` 正常作答错选干扰项的 `misconception` 短语（代码去重合并、累计 `count`、更新最近来源），最多保留 20 条。通用误区文字，但仍只存私有仓。
+- `knowledge_gaps`：来自 `unknown_unsolvable` 的轻量提示（最多 20 条），供 ZPD 组装先修桥接参考。
+- `response_signals`：`guessing_count` 与 `unreadable_count` 为累计计数；`recent_events` 为最近 `recent_signal_window`（默认 20）条信号事件（用于精确计算近窗 `guessing_ratio` 与 `unreadable_ratio`）。`is_correct` 对无作答项为 `null`。
+
+---
+
+## 5. 关键过程实体
+
+### 5.1 TeachingSpec 与 ZPDReport
+
+`TeachingSpec`（六维整数 1~5）：`concept_intro_rate`、`prereq_explanation_depth`（1=先修解释最充分）、`derivation_depth`、`formalism_level`、`case_complexity`、`interdisciplinary_extension_depth`，加 `prerequisites_to_bridge`（`{name, why_needed, bridge_hint}`，≤12 条）、`intuition_anchors`（≤8）、`misconceptions_to_preempt`（通用误区短语，≤5）、`max_new_concepts`（3~10）、`profile_confidence_band`（`low`|`medium`|`high`）、`plain_language_emphasis`（bool，v1.1 新增：`unreadable_ratio` 偏高时由代码置 true 要求更直白表达）。
+
+`ZPDReport`（LLM 输出）：`in_zpd: bool`、`rationale: string`、`prerequisites_mastered: list[string]`、`prerequisites_to_bridge`、`intuition_anchors`、`scaffold_suggestions: list[string]`、`new_concept_budget: int(1~10)`、`teaching_dimensions`（六维 1~5 整数）。代码叠加冷启动/低置信度上限和 `plain_language_emphasis` 规则后封装为 `TeachingSpec`。
+
+### 5.2 KnowledgeDelta（知识更新提议）
+
+- `covered_topic_statement`（30~200 字）
+- `new_concepts`（≤10：`name, description, discipline_ids, aliases, suggested_prerequisite_names`）
+- `concept_mappings`（`{mentioned_name, existing_concept_id}`，ID 代码验证）
+- `deepened_concepts`（`{concept_id, note}`）
+- `covered_theories`（≤6：`name, description, discipline_ids, related_concept_names`）
+- `new_relations`（≤20：`subject_concept_name, relation_type: prerequisite_of|part_of|related_to|contrasts_with|applies_to, object_concept_name, rationale`）
+- `keyword_merges`（`{alias_keyword, canonical_keyword}`）
+- `future_exploration_leads`（2~4 条延伸线索字符串）
+
+### 5.3 ReviewReport
+
+- `verdict`：`pass | revise | fail`
+- `dimension_checks`：list[`{check_id, status: ok|minor|major|critical, note}`]，代码检查 `check_id` 集合等于固定 12 项（含 `questions_aligned`，其审核内容扩展为客观题干扰项合理性与正误唯一性/无歧义审核）
+- `issues`：`{category, severity: critical|major|minor, section, description, suggested_fix}`
+- `literature_review_tendency`：`none | mild | strong`
+- `questions_alignment`：list[`{question_id: string(^q[1-8]$), aligned: bool, note}`]——**代码校验其 ID 集合与本文 `questions` 的 ID 集合完全一致**（不再固定 q1/q2/q3）
+- `summary`、`code_override_reason`（代码强制降级时写入）
+
+### 5.4 反馈相关 Schema（`FeedbackSubmission` / `FeedbackRecord` / `MistakeExplanation`）
+
+**`FeedbackSubmission`**（用户从网页下载或 CLI 构造的输入文件，`format_version: 1`）：
+- `format_version`：整数常量 `1`
+- `article_id`：string（必须存在）
+- `exported_at`：string（UTC ISO 时间，可选/仅参考，不参与幂等 hash）
+- `responses`：list，1~N 项（可以只提交部分题目的反馈，未出现在 `responses` 里的题视同未作答不处理；同一 `question_id` 不重复），每项：
+  - `question_id`：`^q[1-8]$`
+  - `confidence_state`：`sure` | `guessing` | `unknown_unreadable` | `unknown_unsolvable`
+  - `selected_option_ids`：list[string]（`^o[1-5]$`，不重复；必须属于该题 `options` 的 ID 集合；若 `question_type == single_choice` 则 `len <= 1`——超过 1 个时代码直接拒绝该文件并给出清晰错误，防止导入文件被改坏）
+  - **注意**：模型 `extra="forbid"`，文件里若夹带 `is_correct`、`score`、`quality_score` 等字段会因未知字段被 Pydantic 直接拒绝导入！（比静默忽略更强硬、更安全。）
+
+**`FeedbackRecord`**（代码判分后存私有仓 `feedback/records/<feedback_id>.json`）：
+- `feedback_id`（不含时间戳内容哈希）、`article_id`、`received_at`（代码 UTC 时间）、`source`（`web_export` | `cli`）
+- `results`：list[`FeedbackItemResult`]，每项：
+  - `question_id`、`dimension`（`concept`/`mechanism`/`transfer`）
+  - `confidence_state`、`selected_option_ids`（原始勾选快照）
+  - `effective_selected_option_ids`（`unknown_*` 清空后的有效选项）
+  - `is_correct`（bool | null）
+  - `weight_applied`（number ≥ 0，按学科分摊后实际加到该画像的总权重，审计用；若多学科分摊则在 `per_discipline_weights` 记录明细，字段 `per_discipline_weights: object[string, number]`）
+  - `applied_to_profile`（bool：是否改了 α/β）
+  - `skipped_reason`（string | null：如 `"unanswered_sure"`, `"guessing_zero_weight"`, `"unreadable_question_zero_mastery_weight"`）
+- `profile_updated`：bool
+
+**`MistakeExplanation`**（可选 LLM 讲解输出，**不进画像**）：
+`question_id`、`plain_explanation`（通俗讲解）、`why_my_choice_is_wrong`（针对用户所选干扰项的说明，若用户选对则解释为什么对）、`key_takeaway`（一句话总结）。只输出到终端或私有仓运行目录，不回写 `DomainProfile`。
+
+### 5.5 RunState 与 BudgetLedger
+
+`RunState`（存私有仓 `runtime/runs/<run_id>/state.json`）：
+- `run_id`、`status`（6 态枚举）、`dry_run`、`live_llm`、`target_date`
+- `created_at` / `started_at` / `finished_at`、`current_stage`
+- `replan_count`（≤1）、`revision_count`（≤2）、`selected_candidate_id` / `selected_article_id`
+- `stages`：`{<stage_key>: {status, attempts, started_at, finished_at, input_hash, artifact_paths, error}}`（`artifact_paths` 相对私有仓路径，不含公开仓之外的绝对敏感路径泄露给公开日志）
+- `budget`（`BudgetLedger`）：`llm_calls_by_stage`, `total_llm_calls`, `total_input_tokens`, `total_output_tokens`, `total_tokens`, `estimated_cost_usd`, `embedding_calls`, `search_queries_used`, `pages_fetched`, `limits`
+- `git_status`（公开仓）：`{committed, commit_hash, pushed, error}`
+- `private_git_status`（私有仓）：`{committed, commit_hash, pushed, error}`
+- `reconciled`：bool（对账恢复补偿标记）
+- `error_summary`（代码生成脱敏摘要，不含用户作答或密钥）
+
+---
+
+## 6. JSON Schema 初稿（Draft 2020-12 核心示例）
+
+### 6.1 Article JSON Schema（含客观题 Option / Question 定义）
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-evolution-engine.local/schemas/article.schema.json",
+  "title": "Article",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "article_id", "title", "slug", "summary", "published_at",
+    "publish_date", "body_markdown", "topic", "discipline_ids", "subdiscipline_ids",
+    "discipline_weights", "keywords", "concept_ids", "theory_ids", "exploration_mode",
+    "sources", "foundational_source_ids", "evidence_source_ids", "questions",
+    "teaching_spec", "learning_objectives", "html_path", "url_path", "run_id"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "article_id": {"type": "string", "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 120},
+    "slug": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 64},
+    "summary": {"type": "string", "minLength": 80, "maxLength": 400},
+    "published_at": {"type": "string", "format": "date-time"},
+    "publish_date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "body_markdown": {"type": "string", "minLength": 500},
+    "topic": {"$ref": "#/$defs/Topic"},
+    "discipline_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+      "minItems": 1, "maxItems": 4, "uniqueItems": true
+    },
+    "subdiscipline_ids": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 8, "uniqueItems": true
+    },
+    "discipline_weights": {
+      "type": "object", "minProperties": 1, "maxProperties": 4,
+      "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+    },
+    "keywords": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 10, "uniqueItems": true},
+    "concept_ids": {"type": "array", "items": {"type": "string", "pattern": "^cpt_[0-9a-f]{12}$"}, "minItems": 1, "maxItems": 20, "uniqueItems": true},
+    "theory_ids": {"type": "array", "items": {"type": "string", "pattern": "^thy_[0-9a-f]{12}$"}, "maxItems": 8, "uniqueItems": true},
+    "exploration_mode": {"$ref": "#/$defs/ExplorationMode"},
+    "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}, "minItems": 1},
+    "foundational_source_ids": {"type": "array", "items": {"type": "string", "pattern": "^src_[0-9a-f]{12}$"}, "uniqueItems": true},
+    "evidence_source_ids": {"type": "array", "items": {"type": "string", "pattern": "^src_[0-9a-f]{12}$"}, "uniqueItems": true},
+    "questions": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 8,
+      "items": {"$ref": "#/$defs/Question"}
+    },
+    "teaching_spec": {"$ref": "#/$defs/TeachingSpec"},
+    "learning_objectives": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 5},
+    "html_path": {"type": "string", "pattern": "^articles/[A-Za-z0-9_-]+/index\\.html$"},
+    "url_path": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{6}$"}
+  },
+  "$defs": {
+    "ExplorationMode": {"type": "string", "enum": ["deepening", "adjacent", "interdisciplinary", "frontier"]},
+    "AbilityDimension": {"type": "string", "enum": ["concept", "mechanism", "transfer"]},
+    "Topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic_id", "title", "topic_description", "exploration_mode", "primary_discipline_id", "origin_candidate_id", "selected_run_id", "selection_score", "dedup_category", "dedup_angle"],
+      "properties": {
+        "topic_id": {"type": "string", "pattern": "^cand_[0-9a-f]{12}$"},
+        "title": {"type": "string", "minLength": 2, "maxLength": 120},
+        "topic_description": {"type": "string", "minLength": 30, "maxLength": 600},
+        "exploration_mode": {"$ref": "#/$defs/ExplorationMode"},
+        "primary_discipline_id": {"type": "string"},
+        "origin_candidate_id": {"type": "string", "pattern": "^cand_[0-9a-f]{12}$"},
+        "selected_run_id": {"type": "string"},
+        "selection_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "dedup_category": {"type": "string", "enum": ["deepen", "new_case", "related_new", "brand_new"]},
+        "dedup_angle": {"type": "string"}
+      }
+    },
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "title", "url", "doi", "authors", "published_year", "container_title", "source_category", "source_kind", "access_level", "verified_doi", "url_reachable", "http_status", "credibility_tier", "used_for", "retrieved_at"],
+      "properties": {
+        "source_id": {"type": "string", "pattern": "^src_[0-9a-f]{12}$"},
+        "title": {"type": "string", "minLength": 1},
+        "url": {"type": "string", "pattern": "^https?://"},
+        "doi": {"type": ["string", "null"], "pattern": "^10\\.\\d{4,9}/\\S+$"},
+        "authors": {"type": "array", "items": {"type": "string"}},
+        "published_year": {"type": ["integer", "null"], "minimum": 1500, "maximum": 2100},
+        "container_title": {"type": ["string", "null"]},
+        "source_category": {"type": "string", "enum": ["foundational", "evidence"]},
+        "source_kind": {"type": "string", "enum": ["textbook_course", "encyclopedia_reference", "institution_doc", "journal_paper", "preprint", "dataset_report", "web_article"]},
+        "access_level": {"type": "string", "enum": ["fulltext", "abstract_and_metadata", "landing_page"]},
+        "verified_doi": {"type": "boolean"},
+        "url_reachable": {"type": "boolean"},
+        "http_status": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+        "credibility_tier": {"type": "string", "enum": ["high", "medium", "low"]},
+        "used_for": {"type": "string", "minLength": 4},
+        "retrieved_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "Option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["option_id", "text", "note", "misconception"],
+      "properties": {
+        "option_id": {"type": "string", "pattern": "^o[1-5]$"},
+        "text": {"type": "string", "minLength": 2, "maxLength": 200},
+        "note": {"type": "string", "minLength": 4, "maxLength": 300},
+        "misconception": {"type": ["string", "null"], "maxLength": 120}
+      }
+    },
+    "Question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "question_type", "dimension", "question", "options", "correct_option_ids", "explanation", "objective_index"],
+      "properties": {
+        "question_id": {"type": "string", "pattern": "^q[1-8]$"},
+        "question_type": {"type": "string", "enum": ["single_choice", "multiple_choice"]},
+        "dimension": {"$ref": "#/$defs/AbilityDimension"},
+        "question": {"type": "string", "minLength": 5, "maxLength": 300},
+        "options": {"type": "array", "minItems": 4, "maxItems": 5, "items": {"$ref": "#/$defs/Option"}},
+        "correct_option_ids": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "pattern": "^o[1-5]$"}},
+        "explanation": {"type": "string", "minLength": 20, "maxLength": 500},
+        "objective_index": {"type": "integer", "minimum": 0, "maximum": 4}
+      }
+    },
+    "BridgePrereq": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "why_needed", "bridge_hint"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "why_needed": {"type": "string", "minLength": 2},
+        "bridge_hint": {"type": "string", "minLength": 2, "maxLength": 300}
+      }
+    },
+    "TeachingSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "concept_intro_rate", "prereq_explanation_depth", "derivation_depth",
+        "formalism_level", "case_complexity", "interdisciplinary_extension_depth",
+        "prerequisites_to_bridge", "intuition_anchors", "misconceptions_to_preempt",
+        "max_new_concepts", "profile_confidence_band", "plain_language_emphasis"
+      ],
+      "properties": {
+        "concept_intro_rate": {"type": "integer", "minimum": 1, "maximum": 5},
+        "prereq_explanation_depth": {"type": "integer", "minimum": 1, "maximum": 5},
+        "derivation_depth": {"type": "integer", "minimum": 1, "maximum": 5},
+        "formalism_level": {"type": "integer", "minimum": 1, "maximum": 5},
+        "case_complexity": {"type": "integer", "minimum": 1, "maximum": 5},
+        "interdisciplinary_extension_depth": {"type": "integer", "minimum": 1, "maximum": 5},
+        "prerequisites_to_bridge": {"type": "array", "items": {"$ref": "#/$defs/BridgePrereq"}, "maxItems": 12},
+        "intuition_anchors": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+        "misconceptions_to_preempt": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
+        "max_new_concepts": {"type": "integer", "minimum": 3, "maximum": 10},
+        "profile_confidence_band": {"type": "string", "enum": ["low", "medium", "high"]},
+        "plain_language_emphasis": {"type": "boolean"}
+      }
+    }
+  }
+}
+```
+
+**代码补充跨字段约束**：
+- `discipline_weights` 键集 = `discipline_ids` 且值之和 = 1（±1e-6）；小类父类 ∈ `discipline_ids`。
+- `question_id` 在本文唯一且集合等于 `q1..qN`（连续编号）；`concept`、`mechanism`、`transfer` 三个维度都至少出现 1 次；`question_type` 与出题计划一致。
+- 单选题：`len(options) == 4` 且 `len(correct_option_ids) == 1`；多选题：`len(correct_option_ids)` 在 `[2, len(options)-1]`。
+- `correct_option_ids` ⊆ `{opt.option_id}`；正确选项的 `misconception` 为 `null`；干扰项的 `misconception` 为非空字符串；选项规范化 `text` 两两不重复。
+- `objective_index` < `len(learning_objectives)`。
+- `foundational_source_ids` 与 `evidence_source_ids` 不相交且并集等于 `sources` 的 ID 集；所有来源 `verified_doi or url_reachable` 为 true；正文 `[^src_...]` 引用均在 `sources` 中。
+
+### 6.2 DomainProfileStore JSON Schema（存私有仓）
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-evolution-engine.local/schemas/domain_profiles.schema.json",
+  "title": "DomainProfileStore",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "updated_at", "is_system_inference", "prior", "profiles"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "updated_at": {"type": "string", "format": "date-time"},
+    "is_system_inference": {"type": "boolean", "const": true},
+    "prior": {
+      "type": "object", "additionalProperties": false,
+      "required": ["alpha", "beta"],
+      "properties": {
+        "alpha": {"type": "number", "exclusiveMinimum": 0},
+        "beta": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/DomainProfile"}
+    }
+  },
+  "$defs": {
+    "DimensionProfile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["alpha", "beta", "mean", "evidence_weight", "confidence", "evidence_count"],
+      "properties": {
+        "alpha": {"type": "number", "exclusiveMinimum": 0},
+        "beta": {"type": "number", "exclusiveMinimum": 0},
+        "mean": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_weight": {"type": "number", "minimum": 0},
+        "confidence": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
+        "evidence_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "MisconceptionEntry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["text", "count", "last_source_article_id", "last_question_id", "last_seen_at"],
+      "properties": {
+        "text": {"type": "string", "minLength": 1, "maxLength": 120},
+        "count": {"type": "integer", "minimum": 1},
+        "last_source_article_id": {"type": "string"},
+        "last_question_id": {"type": "string"},
+        "last_seen_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "KnowledgeGapEntry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["topic_hint", "source_article_id", "question_id", "recorded_at"],
+      "properties": {
+        "topic_hint": {"type": "string", "maxLength": 120},
+        "source_article_id": {"type": "string"},
+        "question_id": {"type": "string"},
+        "recorded_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "SignalEvent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["confidence_state", "is_correct", "article_id", "question_id", "at"],
+      "properties": {
+        "confidence_state": {"type": "string", "enum": ["sure", "guessing", "unknown_unreadable", "unknown_unsolvable"]},
+        "is_correct": {"type": ["boolean", "null"]},
+        "article_id": {"type": "string"},
+        "question_id": {"type": "string"},
+        "at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "DomainProfile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["discipline_id", "updated_at", "dimensions", "mean_overall", "confidence_overall", "misconceptions", "knowledge_gaps", "response_signals"],
+      "properties": {
+        "discipline_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "updated_at": {"type": "string", "format": "date-time"},
+        "dimensions": {
+          "type": "object", "additionalProperties": false,
+          "required": ["concept", "mechanism", "transfer"],
+          "properties": {
+            "concept": {"$ref": "#/$defs/DimensionProfile"},
+            "mechanism": {"$ref": "#/$defs/DimensionProfile"},
+            "transfer": {"$ref": "#/$defs/DimensionProfile"}
+          }
+        },
+        "mean_overall": {"type": "number", "minimum": 0, "maximum": 1},
+        "confidence_overall": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
+        "misconceptions": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/MisconceptionEntry"}},
+        "knowledge_gaps": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/KnowledgeGapEntry"}},
+        "response_signals": {
+          "type": "object", "additionalProperties": false,
+          "required": ["guessing_count", "unreadable_count", "recent_events"],
+          "properties": {
+            "guessing_count": {"type": "integer", "minimum": 0},
+            "unreadable_count": {"type": "integer", "minimum": 0},
+            "recent_events": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/SignalEvent"}}
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+### 6.3 TopicCandidate JSON Schema
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-evolution-engine.local/schemas/topic_candidate.schema.json",
+  "title": "TopicCandidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "candidate_id", "run_id", "created_at", "title", "topic_description",
+    "discipline_ids", "subdiscipline_ids", "primary_discipline_id", "keywords",
+    "slug_hint", "exploration_mode", "llm_scores", "scoring_features",
+    "exploration_score", "dedup_verdict", "status"
+  ],
+  "properties": {
+    "candidate_id": {"type": "string", "pattern": "^cand_[0-9a-f]{12}$"},
+    "run_id": {"type": "string", "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{6}$"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "title": {"type": "string", "minLength": 2, "maxLength": 120},
+    "topic_description": {"type": "string", "minLength": 30, "maxLength": 600},
+    "discipline_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+      "minItems": 1, "maxItems": 4, "uniqueItems": true
+    },
+    "subdiscipline_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 8, "uniqueItems": true},
+    "primary_discipline_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+    "keywords": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 8, "uniqueItems": true},
+    "slug_hint": {"type": "string", "pattern": "^[a-z0-9-]*$"},
+    "exploration_mode": {"type": "string", "enum": ["deepening", "adjacent", "interdisciplinary", "frontier"]},
+    "llm_scores": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["knowledge_value", "interdisciplinary_value", "novelty_value", "reasons"],
+          "properties": {
+            "knowledge_value": {"type": "number", "minimum": 0, "maximum": 1},
+            "interdisciplinary_value": {"type": "number", "minimum": 0, "maximum": 1},
+            "novelty_value": {"type": "number", "minimum": 0, "maximum": 1},
+            "reasons": {"type": "string", "maxLength": 500}
+          }
+        }
+      ]
+    },
+    "scoring_features": {"type": ["object", "null"]},
+    "exploration_score": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "dedup_verdict": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["category", "overlapping_article_ids", "reason", "angle", "status"],
+          "properties": {
+            "category": {"type": "string", "enum": ["fully_covered", "deepen", "new_case", "related_new", "brand_new"]},
+            "overlapping_article_ids": {"type": "array", "items": {"type": "string"}},
+            "reason": {"type": "string"},
+            "angle": {"type": "string"},
+            "status": {"type": "string", "enum": ["eligible", "excluded"]}
+          }
+        }
+      ]
+    },
+    "status": {"type": "string", "enum": ["proposed", "eligible", "excluded", "selected", "expired"]}
+  }
+}
+```
+
+### 6.4 FeedbackSubmission JSON Schema（网页导出 → CLI 导入文件）
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-evolution-engine.local/schemas/feedback_submission.schema.json",
+  "title": "FeedbackSubmission",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "article_id", "exported_at", "responses"],
+  "properties": {
+    "format_version": {"type": "integer", "const": 1},
+    "article_id": {"type": "string", "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "exported_at": {"type": "string", "format": "date-time"},
+    "responses": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["question_id", "confidence_state", "selected_option_ids"],
+        "properties": {
+          "question_id": {"type": "string", "pattern": "^q[1-8]$"},
+          "confidence_state": {
+            "type": "string",
+            "enum": ["sure", "guessing", "unknown_unreadable", "unknown_unsolvable"]
+          },
+          "selected_option_ids": {
+            "type": "array",
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^o[1-5]$"}
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+## 7. Schema 一致性不变量与测试清单（Phase 3/4 落实）
+
+1. `Article` 发布前必须通过 `article.schema.json` 及 §6.1 全部代码跨字段约束（含三维覆盖、单/多选选项数与正确项数、干扰项误区字段、无伪造引用）。
+2. `DomainProfileStore` 数值派生字段（`mean`、`evidence_weight`、`confidence`）由代码每次重算，与公式误差 < 1e-9；`response_signals.recent_events` 长度 ≤ `recent_signal_window`。
+3. **防蒙与幂等不变量**：
+   - `confidence_state == "guessing"` 时，`applied_to_profile` 必为 `false` 且该条对 `alpha`、`beta` 的增量必为 0；
+   - `confidence_state == "unknown_unreadable"` 时，对 `alpha`、`beta` 的增量必为 0，`is_correct` 必为 `null`；
+   - `confidence_state == "sure"` 且 `effective_selected_option_ids` 为空时，`applied_to_profile` 为 `false`；
+   - 相同 `(article_id, responses)` 内容哈希的提交重复导入，第二次起画像哈希保持不变。
+4. `FeedbackSubmission` 拒绝任何未知字段（尤其禁止夹带 `is_correct` 或分数）；单选题若 `selected_option_ids` 长度 > 1 直接拒绝导入；`responses` 内 `question_id` 不可重复（代码校验 `len(ids) == len(set(ids))`）。
+5. `TopicCandidate` 在 `exploration_mode == "interdisciplinary"` 时 `len(discipline_ids) >= 2`。
+6. `ConceptRegistry` 的 `canonical_name`/`aliases` 全局无冲突，`requires_prerequisite` 图无环；`ArticleIndex` 与磁盘 `Article` 一一对应且字段一致。
+7. 所有公开 `data/` 与 `site/` 文件通过隐私泄露扫描：不含 `private_state_dir` 路径、不含 `.private-state`、不含任何环境变量 Token 值；`DomainProfile` 与 `FeedbackRecord` 只出现在私有仓目录树中。

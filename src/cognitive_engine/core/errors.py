@@ -1,0 +1,46 @@
+"""Exception taxonomy separating retryable transient failures from fatal conditions."""
+
+
+class EngineError(Exception):
+    """Base class for all domain-specific engine errors."""
+
+
+class ConfigError(EngineError):
+    """Invalid or missing configuration."""
+
+
+class RetryableError(EngineError):
+    """Transient external failure (network timeout, HTTP 429/5xx, temporary I/O)."""
+
+
+class FatalError(EngineError):
+    """Unrecoverable error (bad credentials, model not found, invalid invariant)."""
+
+
+class BudgetExceededError(EngineError):
+    """A token, cost, call-count, or resource budget limit would be exceeded."""
+
+
+class SchemaValidationError(EngineError):
+    """Payload failed Pydantic or JSON Schema validation."""
+
+
+class StateTransitionError(EngineError):
+    """Attempted an illegal RunState or StageState status transition."""
+
+
+class PrivacyViolationError(EngineError):
+    """Private state would be written inside the public repository or leaked to logs."""
+
+
+class LockAcquisitionError(EngineError):
+    """Could not acquire an exclusive file lock."""
+
+
+class CommandExecutionError(EngineError):
+    """External subprocess command failed (carries only redacted output)."""
+
+    def __init__(self, message: str, returncode: int, redacted_stderr: str = "") -> None:
+        super().__init__(message)
+        self.returncode = returncode
+        self.redacted_stderr = redacted_stderr

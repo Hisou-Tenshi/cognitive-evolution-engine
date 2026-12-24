@@ -1,0 +1,875 @@
+# Cognitive Evolution Engine — 架构设计文档（Phase 1 修订稿 v1.1）
+
+> 状态：已按用户第一轮审阅意见修订，待最终审阅确认（不含业务实现代码）
+> 适用 Python 版本：3.13（锁定 `>=3.13,<3.14`）
+> 许可证：AGPL-3.0（公开仓库）
+> 关联文档：`docs/data-schemas-draft.md`（数据实体与 JSON Schema 初稿 v1.1）
+
+---
+
+## 0. 已确认决策与对任务书原文的调整
+
+| 项目 | 用户已确认决策 | 对任务书默认设计的影响 |
+|---|---|---|
+| 本地目录 / 远端仓库名 | `/Users/page/Documents/GitHub/cognitive-evolution-engine`；公开远端仓库名 `cognitive-evolution-engine` | Python 包名 `cognitive_engine`（`src/` 布局） |
+| 公开仓库可见性与许可证 | GitHub 公开仓库（Public），AGPL-3.0 | Phase 2 放入标准 `LICENSE`；本地 vendor 的 KaTeX 附带其 MIT LICENSE 声明 |
+| Git 署名 | 沿用全局 `緋想天子 <97383295+Hisou-Tenshi@users.noreply.github.com>` | 不修改仓库级或全局 Git 署名配置 |
+| GitHub Pages | **不配置 GitHub Pages，仅做本地服务器渲染验证** | 流程末端改为 `本地静态站点 site/`；由本地 HTTP 服务器预览与脚本验证。保留 `site.base_url` / `site.domain` 配置字段供未来扩展但不部署 Pages |
+| 建仓时机 | **延迟建库**（公开仓库与下述私有仓库均延迟创建） | Phase 2 仅本地创建目录、`git init`、写 `LICENSE`（可选本地提交）。公开仓库与私有仓库的实际 GitHub 远端创建推迟到 **Phase 6** 经用户最终确认后执行；Phase 7 试运行前完成建仓与 Secrets 配置 |
+| 隐私数据存储与 CI 同步 | **隐私数据存放于额外新建的私有仓库**，通过 Token 读取到 Actions 环境内；**Actions 日志不流出具体隐私信息内容** | 新增双仓库模型：公开仓库存放代码、配置、客观知识与文章产物；私有仓库（建议名 `cognitive-evolution-engine-state`，Private）存放 `feedback/`（作答记录与画像）与 `runtime/`（运行状态、Context、阶段产物与日志）。Actions 使用最小权限 Fine-grained PAT（Secret：`PRIVATE_STATE_TOKEN`）检出私有仓库，配合多层日志脱敏机制（见 §13） |
+| 用户反馈题型与防蒙机制 | **改用客观题（单选 / 多选随机）而非主观题，可多出题以降低回答成本；每题允许勾选“拿不准（大概推断）”或“完全不会（看不懂题干 / 看懂但不会做）”，防止乱猜蒙对造成能力幻觉** | 取代原“固定三道主观题 + LLM 判答案质量”设计：默认目标 **6 题**（代码校验范围 4~8 题，可配）；题型由代码按概率随机分配；**对错判定与画像更新全部由固定代码完成（默认反馈链路零 LLM 评分）**；引入四态 `confidence_state` 与差异化权重矩阵（见 §10），蒙对绝不涨掌握度 |
+| 选题与难度分离边界 | **同意** v1.0 边界方案 | ZPD 只产出 `TeachingSpec`（怎么教），不参与选题打分，不因难易淘汰候选；最多 1 次顺位重规划仅由“实质重复 / 标签非法 / 可靠来源不足”触发 |
+| 数学公式 KaTeX | **同意本地 vendor** | KaTeX 核心静态资源放入 `static/vendor/katex/`（附 MIT LICENSE），离线本地服务器完整渲染公式 |
+
+---
+
+## 1. 最高优先级设计原则落地
+
+1. **LLM 只负责语言智能**：统计、权重公式、标签合法性、Schema 校验、Embedding 调用与检索、**客观题判分与置信度计算**、预算与重试、文件与 Git、HTML 渲染、状态机与原子提交全部由固定 Python 代码完成。LLM 从不直接读写文件，也不直接修改持久化 JSON。
+2. **有限循环 Agent**：日更主流程为**固定 DAG + 严格有界循环**：
+   - Writer ↔ Reviewer 修订环：默认最多 **2 轮修订**（初稿 1 次 + 修订 ≤ 2 次，Reviewer 审核 ≤ 3 次）。
+   - Planner 重新规划：默认最多 **1 次**（运行最多依次尝试 2 个主题）。
+   - Researcher：固定 **3 步流水线**（生成检索计划 → 代码限量检索/抓取/核验 → LLM 综合证据库），**不用自由 ReAct 循环**。
+   - 所有 LLM 调用均有单次超时、有限重试、输出 Token 上限与阶段调用次数上限。
+3. **不建立角色扮演式记忆**：无人物日记、无聊天历史。只维护结构化客观事实与带置信度的系统推断（`DomainProfile`）。Context 是临时工作集，归档在私有仓库供审计恢复，不作为聊天历史回灌。
+4. **选题与难度完全分离（物理目录 + 签名隔离）**：
+   - `selection/` 包不接收、不 import `DomainProfile`、`FeedbackRecord` 或 `TeachingSpec`。
+   - 选题只由学科长短期覆盖、历史主题重复度、知识/跨学科/新颖性价值与四种探索模式平衡决定。
+   - 反馈与 DomainProfile **只流向 ZPD 评估与 TeachingSpec**（讲解深浅、先修桥接、直觉案例比重、题干与术语表述清晰度），绝不改变选题结果。
+5. **以真正理解知识为目标**：围绕原理、机制、因果关系与知识迁移写作；严禁文献综述、拼接摘要、按论文时间线罗列。Reviewer 把关 + 代码硬门禁双重约束。
+6. **隐私最小暴露面（新增架构原则）**：个人作答、能力画像、运行上下文只写入私有状态目录/私有仓库；公开仓库工作区内不驻留私有 Git 仓库数据文件，所有跨仓提交只走**显式路径白名单**；终端与 Actions 日志只输出白名单指标与公开 ID。
+
+---
+
+## 2. 固定代码与 LLM 职责边界（权威对照表 v1.1）
+
+| 工作项 | 执行者 | 实现位置 / 机制 | 说明与防越权约束 |
+|---|---|---|---|
+| 数据结构与 Schema 校验 | 固定代码 | `schemas/`（Pydantic v2）+ `jsonschema` | `extra="forbid"`；导出 Draft 2020-12 JSON Schema；LLM 输出与落盘 JSON 双重校验 |
+| 学科分类维护与标签合法性 | 固定代码 | `selection/taxonomy.py` | 受控 `Discipline` / `Subdiscipline` 存在性、父子归属校验；多标签权重归一 |
+| Keyword 规范化与别名合并 | 固定代码 + LLM 确认近义 | `selection/keywords.py` + `knowledge/apply.py` | NFKC 规范化、别名表精确映射由代码做；近义词归并由 LLM 提议、代码查重无冲突后执行 |
+| 历史文章与学科分布统计 | 固定代码 | `selection/coverage.py` | 多标签分数分摊、长期与近期窗口、4 种探索模式分布 |
+| 选题权重与候选排序数学 | 固定代码 | `selection/scoring.py` | 唯一公式文件，权重来自配置，代码校验非负且和为 1 |
+| Embedding 调用、向量库与相似度 | 固定代码 | `retrieval/` + `EmbeddingProvider` | `text_hash` 增量缓存、模型指纹一致性检查、余弦 Top-K |
+| 历史主题召回与去重初筛 | 固定代码 | `retrieval/dedup.py` | 四命名空间召回 Top-K 组成送审包；**绝不凭相似度直接删候选** |
+| 判断候选是否实质性重复 | **LLM** | 批量判重调用（`planner.md`） | 输出 5 类重复类别；代码将 `fully_covered` 等映射为 `exclude` 或保留角度约束 |
+| 提出候选主题与探索线索 | **LLM** | `Explorer`（`explorer.md`） | 输入学科统计、模式配额、近期主题与锚点，输出候选列表 |
+| 评估知识价值 / 跨学科价值 / 新颖性 | **LLM** | 批量价值评估（`planner.md`） | 批量输出 [0,1] 分值；代码做 Schema 校验 |
+| ZPD 判断与教学难度建议 | **LLM 判断 + 代码约束封装** | `ZPD Assessor` + `knowledge/zpd.py` | LLM 结合锚点/先修/画像摘要给六维建议；代码做冷启动与低置信度上限约束生成 `TeachingSpec` |
+| 文章 ID、日期、路径、URL 与选项乱序 | 固定代码 | `utils/ids.py`, `utils/time.py` | `article_id`、URL 代码生成；**选择题选项顺序由代码用确定性随机种子打乱**，防止正确答案位置偏差 |
+| 任务顺序、预算、重试、异常与状态机 | 固定代码 | `core/` | DAG 编排、BudgetGuard 预检、有限重试、6 态状态机与事件日志 |
+| Researcher 检索式与资料综合 | **LLM** | `researcher.md`（第 1、3 步） | 步骤①出检索词，步骤③从代码抓取并核验的限量材料提炼 `ResearchDossier` |
+| 网页/论文检索执行与 URL/DOI 核验 | 固定代码 | `research/` | OpenAlex / Crossref 免费接口 + 受控抓取；Crossref 覆盖权威书目元数据防编造 |
+| 撰写科普文章与客观选择题 | **LLM** | `Writer`（`writer.md`） | 按代码给的 `question_plan`（题量、题型、能力维度）产出正文与客观题；不得编造来源 |
+| 审核文章、审核客观题质量与目标对齐 | **LLM** | `Reviewer`（`reviewer.md`） | 输出 `ReviewReport`；代码对严重问题与“文献综述化”有强制否决覆盖权 |
+| 文章与题目硬门禁（题量、题型、选项数、正误项约束、引用存在） | 固定代码 | `publishing/gates.py` | 单选必须 4 选 1 且仅 1 个正确项；多选 4~5 项且正确项 2~(N-1) 个（防全选投机）；选项文本不重复 |
+| 总结新文章带来的知识状态变化 | **LLM 提议 + 代码 Apply** | `Knowledge Updater` + `knowledge/apply.py` | LLM 出 `KnowledgeDelta`；代码做 ID 映射、去重、先修图无环检查后事务性落盘 |
+| **客观题判分（单/多选正误）** | **固定代码（不再交 LLM）** | `feedback/grading.py` | 直接对比用户 `selected_option_ids` 与 Article 存储的 `correct_option_ids`，**不相信前端传来的任何正误字段** |
+| **用户信心状态解释与画像权重更新** | **固定代码** | `feedback/update.py` | 按四态 `confidence_state` 权重矩阵执行 Beta 更新；`guessing` 与未作答与看不懂题干绝不增加掌握度（见 §10.3） |
+| **干扰项误区归因与错题讲解** | 误区记录：**固定代码**；错题讲解（可选）：**LLM** | `feedback/update.py`；可选 `Mistake Explainer`（`mistake_explainer.md`） | 选错某干扰项 → 代码直接取该项出题时撰写的通用 `note` 记入误区；用户主动请求错题讲解时 LLM 只输出讲解文字，**绝不改画像数值** |
+| 日志隐私脱敏与双仓同步安全 | 固定代码 | `utils/logging.py`, `core/privacy.py`, `utils/subprocess_utils.py`, `core/state_sync.py` | 白名单日志 API + 敏感串动态过滤 + 子进程强制捕获输出过滤 + 私有仓白名单提交 |
+
+---
+
+## 3. 完整架构图
+
+### 3.1 分层组件与双仓库架构
+
+```mermaid
+flowchart TB
+    subgraph Entry["入口与自动化层"]
+        CLI["CLI (argparse)<br/>run / build-site / serve / feedback / validate"]
+        GHA["GitHub Actions (Phase 6)<br/>默认手动 workflow_dispatch + dry_run=true<br/>schedule 默认停用；不经 Pages"]
+        USER["本地浏览器阅读 + 客观题勾选<br/>（原生 HTML/JS 本地静态页）"]
+    end
+
+    subgraph Core["core/ — 确定性编排与运行治理"]
+        CFG["配置加载<br/>settings.yaml / disciplines.yaml / env.py"]
+        PIPE["Pipeline 有限 DAG 编排<br/>独立恢复 / input_hash 失效传播"]
+        STATE["状态机与对账恢复<br/>RunState / StageState（存私有侧）"]
+        BUD["BudgetGuard<br/>Token / 费用 / 调用次数预检"]
+        CTX["Context Assembly<br/>阶段最小工作集 + 字符预算"]
+        PRIV["PrivacyGuard<br/>日志白名单字段 / 敏感串过滤 / 子进程输出过滤"]
+    end
+
+    subgraph Agents["agents/ — 有限语言智能阶段（不含客观判分）"]
+        EXP["Explorer / 候选生成"]
+        EVA["批量价值评估与判重"]
+        PLN["Planner LearningPlan<br/>最多 1 次顺位重规划"]
+        ZPD["ZPD Assessor"]
+        RES["Researcher（固定 3 步）"]
+        WRI["Writer（含客观题，≤2 轮修订）"]
+        REV["Reviewer"]
+        KUP["Knowledge Updater（输出 Delta）"]
+        MEX["Mistake Explainer（可选讲解，不改画像）"]
+    end
+
+    subgraph Det["确定性领域服务"]
+        SEL["selection/（禁读 DomainProfile）"]
+        KN["knowledge/（知识图谱与 Delta Apply / ZPD）"]
+        RET["retrieval/（4 类向量与召回）"]
+        FDB["feedback/<br/>客观判分 grading.py / 权重矩阵 update.py<br/>私有仓幂等落盘 store.py"]
+        RSH["research/（OpenAlex / Crossref / 抓取 / DOI·URL 核验）"]
+    end
+
+    subgraph Providers["providers/ — 可插拔接口"]
+        LLMP["LLMProvider（OpenAI 兼容 httpx / Mock）"]
+        EMBP["EmbeddingProvider（独立配置 / Mock）"]
+        SRCP["SearchProvider（默认免费源 / 可选搜索 Key）"]
+    end
+
+    subgraph PublicRepo["公开仓库 cognitive-evolution-engine（AGPL-3.0 Public）"]
+        D_ART["data/articles/（客观文章记录，无个人答案）"]
+        D_KNW["data/knowledge/（概念/理论/关键词/Delta）"]
+        D_EXP["data/exploration/（覆盖/候选池/排除记录）"]
+        D_EBD["data/embeddings/（4 类向量缓存）"]
+        SITE["site/（静态 HTML + 本地 vendor KaTeX）"]
+    end
+
+    subgraph PrivateRepo["私有仓库 cognitive-evolution-engine-state（Private，独立目录）"]
+        D_FDB["feedback/（作答记录 + DomainProfile 推断画像）"]
+        D_RUN["runtime/（RunState / artifacts / Context / JSONL 日志）"]
+    end
+
+    subgraph Pub["publishing/ — 渲染与原子发布"]
+        GATE["硬门禁 + Schema + 交叉引用 + 选项结构校验"]
+        RND["Jinja2 + Markdown(arithmatex) + nh3"]
+        ATM["AtomicPublisher<br/>公开 5 目录两步 rename + Journal 回滚"]
+        SRV["本地只读 HTTP 服务器 (CLI serve)"]
+    end
+
+    CLI --> PIPE
+    GHA --> PIPE
+    PIPE --> CFG & STATE & BUD & CTX & PRIV
+    PIPE --> Agents
+    Agents --> LLMP
+    RET --> EMBP
+    RSH --> SRCP
+
+    CTX --> D_ART & D_KNW & D_EXP & D_FDB
+    SEL --> D_ART & D_EXP
+    KN --> D_KNW
+    RET --> D_EBD
+
+    WRI --> REV --> GATE --> RND --> ATM --> SITE
+    KN --> D_ART & D_KNW & D_EXP
+    ATM --> SITE --> SRV --> USER
+    USER -. "导出/复制客观题反馈 JSON" .-> CLI
+    CLI --> FDB
+    FDB --> D_FDB
+    STATE --> D_RUN
+    MEX -. "仅讲解文字，不回写数值" .-> USER
+```
+
+### 3.2 每日主流程（严格有限执行）
+
+```text
+Daily Trigger（本地手动 / 授权后的 Actions）
+  │  0. 启动恢复自检 + 文件锁 + 公开文章表对账（今日已发布 → status=skipped；若私有 RunState 中断在提交后则自动补偿为 completed）
+  ▼
+Load Configuration → 加载私有画像与运行状态 + 公开知识状态 → Context Assembly
+  ▼
+[1] Exploration Planning（代码算欠覆盖与 4 模式配额；LLM Explorer 提探索线索）
+  ▼
+[2] Topic Candidate Generation（LLM 生成默认 10 个候选；代码过滤非法标签）
+  ▼
+[3] Candidate Value Assessment（LLM 批量评 knowledge_value / interdisciplinary_value / novelty_value）
+  ▼
+[4] Deterministic Topic Scoring（代码算 exploration_score 并降序排列）★ 输入不含 DomainProfile / Feedback
+  ▼
+[5] Historical Similarity Retrieval & Dedup Judgment（代码四库召回 → LLM 判 5 类重复 → 代码标记 exclude/eligible）
+  │   └─ eligible 为空且 replan_count < 1 → 允许补 1 次候选规划；仍为空 → status=failed
+  ▼
+[6] ZPD Assessment（对排序前 zpd_top_k=3 个候选）
+  │   代码组装 DomainProfile 摘要（μ、置信度 C、直觉不稳信号 guessing 比例、题干晦涩信号 unreadable 比例、通用误区）
+  │   LLM 给六维建议 → 代码封装 TeachingSpec（不改 exploration_score，不因难易淘汰候选）
+  ▼
+[7] Topic Selection & Learning Plan（代码选 eligible 第一名 → 生成 article_id；LLM Planner 生成教学目标）
+  ▼
+[8] Research & Evidence Collection（固定 3 步：LLM 检索计划 → 代码限量检索/抓取/DOI·URL 核验 → LLM 出 ResearchDossier）
+  │   代码核验最低来源数；不足且 replan_count < 1 → 顺位递补下一位候选重跑 [6]~[8]（仅 1 次）；再失败 → status=failed
+  ▼
+[9] Question Plan + Article Writing & Review（有界修订闭环）
+  │   代码生成 question_plan（默认目标 6 题，范围 4~8 题；保证 concept/mechanism/transfer 全覆盖；按概率随机分配单/多选）
+  │   Write(初稿) → 代码硬门禁（含客观题结构门禁）→ Review(初稿)
+  │   循环 ≤ max_revision_rounds(=2) 轮修订，直到 pass 或额度耗尽 → 未通过按 on_exhausted（默认 abort → failed）
+  │   定稿后代码对每题 options 顺序做确定性乱序（保持 option_id 与 correct_option_ids 绑定）
+  ▼
+[10] Knowledge Update（LLM 提议 KnowledgeDelta，代码在内存暂存 Apply 结果）
+  ▼
+[11] Schema Validation & Staging Build（构建公开侧 5 目录新版本 + 新 Embedding；私有侧阶段产物原子写入私有目录）
+  │   全量 Schema、交叉引用、客观题正误约束、内部链接完整性校验
+  ▼
+[12] Atomic Publication（公开侧 5 目录两步 rename + Journal 原子提交）
+  │   任何失败 → 公开侧回滚或零改动，status=failed
+  │   提交成功 → 原子写私有侧 RunState=completed（若中途崩溃，下次启动凭公开 Article.run_id 对账恢复）
+  ▼
+[13] Run Finalize（白名单 git add 提交公开产物；私有目录单独提交推送私有仓；本地只读服务器渲染验证）
+```
+
+### 3.3 独立的用户反馈流程（客观题 + 把握度声明，默认零 LLM）
+
+```text
+用户在本地静态文章页作答（可不答任意题）：
+  - 每题选选项（单选用 radio / 多选用 checkbox），可不选
+  - 每题四选一信心标记 confidence_state（互斥 radio）：
+      [默认] sure（正常作答 / 按理解作答）
+      guessing（拿不准：半会不会、大概推断的选项）
+      unknown_unreadable（完全不会：看不懂题干表述）
+      unknown_unsolvable（完全不会：看懂了但不会做）
+  - 页面可折叠展开“答案与逐项解析”（纯查看，不自动打分上报）
+  - 点击“导出反馈 JSON”或“复制反馈 JSON”（纯前端 JS 只收集 question_id / confidence_state / selected_option_ids）
+  ▼
+CLI: python -m cognitive_engine feedback submit --file feedback.json
+  │
+  ├─ 1. 代码校验：Article 存在、question_id 属于本文、selected_option_ids 属于该题选项、
+  │       单选题最多 1 个选项、confidence_state 枚举合法；按内容哈希幂等去重
+  ├─ 2. 代码客观判分 grading.py（以存储的 correct_option_ids 为准）：
+  │       单选：选中项 ∈ correct_option_ids → 对(1)，否则错(0)
+  │       多选：选中集合 == 正确集合 → 对(1)，否则错(0)（默认全对得分，防全选投机）
+  ├─ 3. 代码按 confidence_state 应用权重矩阵（见 §10.3）更新私有 DomainProfile：
+  │       - guessing：判分结果可展示给用户，但画像权重 w = 0，蒙对绝不涨 μ 与 C！
+  │       - unknown_unreadable：不罚知识掌握（w = 0），只累加该学科“题干晦涩信号”计数
+  │       - unknown_unsolvable：按温和负向权重（0.5×基础权重）更新 β，标记真实未掌握信号
+  │       - sure 未选任何选项（未作答）：完全跳过，零更新
+  │       - sure 有作答：按判分结果正常权重更新 α/β，答错则记入对应干扰项通用误区说明
+  ├─ 4. 单文件原子写私有目录 feedback/domain_profiles.json 与原始 FeedbackRecord
+  ├─ 5. 向用户输出本次客观判分摘要与（可选）解析；若需深度错题讲解，用户显式执行 `feedback explain`
+  │     （此时才调 LLM Mistake Explainer，只输出讲解文字，绝不改画像数值）
+  └─ 6. 按配置将私有仓库 `feedback/` 提交并推送到远端私有仓（默认同步，可配 auto_push）
+```
+
+---
+
+## 4. 目录结构与模块职责
+
+调整说明（相对 v1.0）：
+- Prompt 目录用 **`mistake_explainer.md`** 取代 `feedback_assessor.md`（客观题判分不需要 LLM；仅在用户主动请求错题讲解时使用该可选 prompt）。
+- `feedback/` 包新增 **`grading.py`**（纯代码客观判分）与 **`plan.py`**（或放在 `selection` 之外独立 `assessment/`？放 `feedback/plan.py` 或 `knowledge/question_plan.py`：题量与题型随机计划属于“出题教学目标”，放在 `knowledge/question_plan.py` 供 Writer 阶段调用；反馈目录保持纯反馈处理）。
+- 新增 **`core/privacy.py`**（日志敏感串注册表与白名单指标校验）与 **`core/state_sync.py`**（私有仓库同步与跨仓状态对账恢复）、**`utils/subprocess_utils.py`**（所有子进程统一 `capture_output` + 脱敏包装器）。
+- 持久化目录在**代码逻辑路径**与**物理根目录**上分离：
+  - 逻辑 `public_data`：默认 `<公开仓库>/data/`（含 `articles/`、`knowledge/`、`exploration/`、`embeddings/`）；
+  - 逻辑 `private_data`：由 `private_state.dir` / 环境变量 `CE_PRIVATE_STATE_DIR` 指向的独立私有目录（**禁止默认指向公开仓库内部的子目录**；若检测到 `private_data_dir` 位于 `public_repo` 工作区内部，代码仅允许在 CI 特殊路径且强制校验 `.git/info/exclude` 与白名单提交保护，否则启动报错防止隐私落进公开仓）。
+
+```text
+cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客观数据 + 静态站）
+├── .github/workflows/daily.yml              # Phase 6：测试 + 私有仓检出 + 脱敏运行 + 白名单提交；默认手动 dry_run
+├── config/
+│   ├── settings.yaml
+│   ├── disciplines.yaml
+│   ├── env.py
+│   └── prompts/
+│       ├── explorer.md
+│       ├── planner.md
+│       ├── zpd_assessor.md
+│       ├── researcher.md
+│       ├── writer.md
+│       ├── reviewer.md
+│       ├── knowledge_updater.md
+│       └── mistake_explainer.md             # 可选错题讲解 prompt（不参与画像打分）
+├── data/                                    # 公开数据（仅客观事实与公开知识状态）
+│   ├── articles/                            # index.json + <article_id>.json（含客观题题干/选项/正误ID/解析）
+│   ├── knowledge/                           # concepts.json, theories.json, keywords.json, deltas/
+│   ├── exploration/                         # state.json, candidates.json
+│   └── embeddings/                          # manifest.json, vectors/<namespace>.json
+├── schemas/                                 # 导出的 JSON Schema 文件
+├── docs/
+├── src/cognitive_engine/
+│   ├── cli.py                               # run / build-site / serve / feedback(submit, explain, list) / validate / export-schemas
+│   ├── agents/                              # explorer, planner, zpd_assessor, researcher, writer, reviewer, knowledge_updater, mistake_explainer（+ base.py）
+│   ├── core/
+│   │   ├── config.py, pipeline.py, state.py, budget.py, context.py, retry.py, errors.py
+│   │   ├── privacy.py                       # PrivacyGuard：白名单日志指标、敏感串注册与替换、URL token 清洗
+│   │   └── state_sync.py                    # 私有仓目录读写协调、跨仓对账恢复、私有仓 git 同步
+│   ├── schemas/                             # common, taxonomy, article, knowledge, difficulty, feedback, review, runtime
+│   ├── providers/                           # base.py, openai_compatible.py, mock.py
+│   ├── retrieval/                           # store.py, similarity.py, service.py, dedup.py
+│   ├── selection/                           # taxonomy.py, keywords.py, coverage.py, scoring.py, policy.py（禁引用 feedback）
+│   ├── knowledge/                           # store.py, graph.py, apply.py, zpd.py, question_plan.py（题型/维度随机计划）
+│   ├── feedback/                            # store.py（私有侧读写）, grading.py（客观判分）, service.py, update.py（权重矩阵与 Beta 更新）
+│   ├── research/                            # search.py, fetch.py, verify.py, pipeline.py
+│   ├── publishing/                          # gates.py（含客观题硬门禁）, option_shuffle.py, markdown_render.py, renderer.py, linkcheck.py, atomic.py
+│   └── utils/                               # ids.py, time.py, text.py, logging.py（接 PrivacyGuard）, subprocess_utils.py
+├── templates/                               # base, 首页, 文章列表, 学科总览, 学科详情, 文章详情, 知识索引, macros
+├── static/
+│   ├── css/style.css
+│   ├── js/site.js                           # 列表筛选、选项勾选交互（信心状态与选项联动）、导出/复制反馈 JSON、显示解析开关
+│   └── vendor/katex/                        # 本地 vendor 的 KaTeX CSS/JS/字体 + MIT LICENSE（Phase 5 放入）
+├── tests/
+├── scripts/                                 # serve_site.py, verify_local_site.py
+├── pyproject.toml, requirements.txt, .python-version, .env.example, .gitignore, LICENSE, README.md
+```
+
+**私有状态仓库目录结构**（独立 Git 仓库，根目录记为 `<private_state_dir>`）：
+
+```text
+<private_state_dir>/
+├── feedback/
+│   ├── domain_profiles.json                 # DomainProfileStore（系统推断画像）
+│   └── records/<feedback_id>.json           # FeedbackRecord（原始作答记录）
+├── runtime/
+│   ├── run_state.json                       # RunStatePointer（单文件原子写）
+│   └── runs/<run_id>/
+│       ├── state.json                       # RunState（含 BudgetLedger、阶段状态）
+│       ├── events.jsonl                     # 私有详细事件日志（完整保存于私有仓，但仍默认脱敏 API Key）
+│       ├── artifacts/<stage>.json           # 各阶段产物（草稿、Dossier、ReviewReport 等）
+│       ├── contexts/<stage>.json            # 可选：完整 Context 快照（默认在私有仓开启，仅本地/私有保存）
+│       └── dry_run_preview/                 # Dry Run 渲染的预览站点与模拟状态（绝不发布到公开仓）
+└── README.md                                # 说明本仓为私有状态仓，含 LICENSE 或私有声明
+```
+
+---
+
+## 5. 数据流与 Context Assembly
+
+### 5.1 五区持久化与双仓归属
+
+| 分区 | 逻辑内容 | 物理归属（公开 / 私有） | 写入者 |
+|---|---|---|---|
+| Article Record | 标题、摘要、日期、标签、关键词、概念/理论 ID、来源、正文、客观题与解析、教学六维参数快照 | **公开仓** `data/articles/` | 原子发布器（公开侧 5 目录交换） |
+| Knowledge Update | 概念/理论/关键词注册表、深化记录、关系边、Delta 归档 | **公开仓** `data/knowledge/` | 代码执行 LLM 的 `KnowledgeDelta` |
+| Exploration Update | 学科覆盖统计、探索模式占比、候选池、排除记录（主题与判重原因，不含用户画像） | **公开仓** `data/exploration/` | 代码计算 |
+| Embedding 索引 | 4 类向量缓存 | **公开仓** `data/embeddings/` | 代码（Embedding Provider 计算） |
+| 用户理解画像与作答 | `DomainProfile`（推断）、`FeedbackRecord`（用户客观作答） | **私有仓** `feedback/` | `feedback/` 固定代码 |
+| 运行状态与 Context | `RunState`、预算台账、阶段产物、Context 快照、详细运行日志 | **私有仓** `runtime/` | `core/` 代码 |
+
+**公开 Article 的隐私净化规则**：`Article.teaching_spec` 只持久化六维数值、通用先修桥接与非个人化教学标签；`misconceptions_to_preempt` 来源已改为通用误区库/干扰项 `note`（非用户自由输入文字），且任何来自私有反馈的用户自定义文本（若未来开放补充评论）**绝不写入公开 Article、公开 Delta 或公开事件字段**。公开 JSON 发布门禁会检查不含私有目录标识符与已知敏感串模式。
+
+### 5.2 Context Assembly（最小工作集 + 字符预算）
+
+| 阶段 | Context 只含这些 | 明确不包含 | 默认上限（可配） |
+|---|---|---|---|
+| Explorer | 受控学科树与目标占比、长/短期欠覆盖排名、探索模式配额、近期 20 篇（标题+摘要+标签）、知识锚点摘要 | DomainProfile、反馈、历史正文 | ≤ 8k tokens 估算 |
+| 价值评估 / 判重 | 候选列表；判重时附每候选召回的 Top-K 历史摘要与概念名 | 画像、历史全文 | 候选 ≤ 15/批；召回 ≤ 5 条/候选 |
+| ZPD Assessor | 当前候选、`profile_summary`（相关学科 μ、C、三维细分、`guessing_ratio`（近期拿不准比例）、`unreadable_ratio`（近期看不懂题干比例）、通用 `misconceptions`）、召回概念锚点与 2 跳内先修子图、已接触概念集合 | 用户具体选了哪个选项、原始 FeedbackRecord 列表、无关学科画像 | 锚点 ≤ 15；子图节点 ≤ 30 |
+| Planner（LearningPlan） | 选定候选、去重结论、探索权重分、ZPD 与 TeachingSpec | 选题打分之外的候选细节 | 单候选小工作集 |
+| Researcher | Topic + LearningPlan + 来源规范；第③步附代码截断后的核验材料包（每源 ≤ 8000 字符，总 ≤ 60k 字符） | DomainProfile、历史正文 | 查询 ≤ 8；抓取 ≤ 15；材料 ≤ 12 源 |
+| Writer | 选题元数据、LearningPlan、TeachingSpec（六维与先修桥接）、`question_plan`（题号、题型、目标维度）、ResearchDossier 与 `source_id` 白名单、客观题设计规范；（修订轮附）当前草稿与最新 ReviewReport | DomainProfile 原始数值与误区列表以外的个人数据（ZPD 已转成通用教学指令）、其他候选 | 篇幅预算内 |
+| Reviewer | 当前草稿全文（含客观题选项/正误/解析）、ResearchDossier、TeachingSpec 与 `question_plan`、审核规范 | 多轮前历史草稿流水账 | 单篇草稿 |
+| Knowledge Updater | 定稿正文与摘要、代码预匹配的已有 Concept Top-M、Keyword 近义候选对、已有 Theory 摘要 | DomainProfile、用户作答 | 已有概念 ≤ 40；近义关键词对 ≤ 30 |
+| Mistake Explainer（可选） | 单题题干、全部选项与解析、正确选项、用户所选选项与信心状态 | 其他文章与历史画像 | 单题小工作集 |
+
+所有 Context 仅保存在**私有仓** `runtime/runs/<run_id>/contexts/`（若 `settings.runtime.save_full_contexts` 为 true；默认 `true` 存私有仓，测试用临时私有目录），不写公开仓。LLM 调用均为独立无状态单轮 `messages`（修订轮组装“原始结构化输入 + 当前草稿 + 最新 ReviewReport”，不累积无限聊天数组）。
+
+---
+
+## 6. Agent 阶段及接口（输入 / 输出 / 预算 / 退出条件）
+
+所有 LLM Agent 继承 `agents/base.py` 的 `AgentStage`，统一由包装器执行 BudgetGuard 预检 → `LLMProvider.complete_structured()` → Schema 校验 → 真实 usage 记账 → 异常分类处理。以下是 v1.1 更新后的接口（客观判分不在此表，属于 `feedback/grading.py` 固定代码）：
+
+| Agent 角色 | 方法 | 输入 Context | 输出 Schema | 阶段 max_calls（默认） | 退出条件与代码收尾 |
+|---|---|---|---|---|---|
+| Explorer（探索线索） | `propose_exploration_hints` | `ExplorerContext` | `ExplorationHints`（方向建议映射到合法学科 ID、各模式线索、避开方向） | 1（硬顶 2） | 未知学科 ID 代码丢弃并记警告 |
+| Explorer（候选生成） | `generate_candidates` | `ExplorerContext` + 线索 + N=10 | `CandidateBatch`（title, description, 学科/小类/关键词、模式、`slug_hint`） | 1（硬顶 3，合法候选 < 60% N 时最多补 2 次） | 代码校验标签合法性与关键词归一；合法数 < 3 则失败 |
+| Planner-价值评估 | `assess_candidates` | 合法候选列表 | 每候选 `knowledge_value` / `interdisciplinary_value` / `novelty_value`（0~1）与理由 | 1（硬顶 2） | 越界或漏候选触发 ≤1 次格式修正，否则按规则失败或裁剪（默认拒越界走重试） |
+| Planner-判重 | `judge_duplicates` | 候选 + 代码召回 Top-K | 每候选 5 类 `category` + 重合文章 ID + 理由 + `angle` | 1（硬顶 2） | `fully_covered` → exclude；重合文章 ID 必须 ∈ 召回集否则剔除 |
+| ZPD Assessor | `assess` | `ZPDContext`（含 `guessing_ratio` / `unreadable_ratio`） | `ZPDReport`（先修掌握/待补、直觉锚点、支架建议、`in_zpd`、`teaching_dimensions` 六维 1~5） | 对 `zpd_top_k`（默认 3）候选各 1 次，硬顶 3 | 代码校验六维 1~5；低置信度或高 `unreadable_ratio` 时下调术语/引入速度冒进上限 |
+| Planner-教学规划 | `build_learning_plan` | 选定候选、去重结论、探索分、ZPD、TeachingSpec | `LearningPlan`（3~5 个 `learning_objectives`、核心问题、`core_thesis`、`research_focus`） | 1（replan 时至多共 2 次，硬顶 2） | 代码忽略其任何改标签/改权重输出 |
+| Researcher ① | `plan_research` | Topic + LearningPlan | `ResearchPlan`（查询词、优先权威域名、基础/证据问题、种子 URL 建议 ≤5） | 1 | 代码截断查询至 `max_search_queries=8` |
+| Researcher ③ | `synthesize` | 研究计划 + 核验材料包 | `ResearchDossier`（机制/因果/事实/数据/争议/边界/误区/类比 + 分基础与证据的 `source_ids`） | 1（硬顶 2 含分批合并） | 所有 `source_id` 必须 ∈ 代码白名单；无来源 `data_points` 代码丢弃；核验来源不足触发顺位 replan（≤1 次）或失败 |
+| Writer | `write` / `revise` | `WriterContext`（含代码生成的 `question_plan`） | `DraftArticle`（title, summary, body_markdown, `core_concept_names`, `questions: list[DraftQuestion]`） | 初稿 1 + 修订 ≤ 2 ⇒ 硬顶 3 | `DraftQuestion` 的 `question_type`、`dimension` 必须与 `question_plan` 对应项完全一致（代码硬校验）；客观题结构门禁通过后送 Reviewer |
+| Reviewer | `review` | 草稿全文 + Dossier + TeachingSpec + `question_plan` | `ReviewReport`（verdict + 12 项检查 + issues + `questions_alignment` 对每道 `question_id` 对齐度评价） | 与草稿数 1:1，硬顶 3 | 代码交叉检查：任一 critical 或文献综述化 `strong` → 强制 verdict ≠ pass；只有最终 pass 才定稿 |
+| Knowledge Updater | `summarize` | 定稿正文、已有 Concept Top-M、Keyword 近义对、Theory 摘要 | `KnowledgeDelta`（新概念、映射、深化、理论、关系、`keyword_merges`、探索延伸线索、`covered_topic_statement`） | 1（硬顶 2） | 代码执行合并、ID 映射、先修无环检查后 Apply 到 staging |
+| Mistake Explainer（可选，不入日更） | `explain` | 单题题干/选项/正误/解析 + 用户所选与信心状态 | `MistakeExplanation`（`plain_explanation`, `why_my_choice_is_wrong`, `key_takeaway`） | 每次用户显式调用 ≤ 错题数且单次命令上限 5 次 | 结果只返回给终端/用户，**不写 `DomainProfile`** |
+
+### 6.1 客观题题目契约（`DraftQuestion` → 定稿 `Question`）
+
+- `DraftQuestion`（LLM 输出）：
+  - `question_id`：`"q1"` ~ `"q8"`（由 `question_plan` 指定）
+  - `question_type`：`"single_choice"` | `"multiple_choice"`（必须等于 `question_plan`）
+  - `dimension`：`"concept"` | `"mechanism"` | `"transfer"`（必须等于 `question_plan`）
+  - `question`：题干（5~300 字；要求清晰直白，避免双重否定与超纲术语堆砌——与 `unknown_unreadable` 信号联动）
+  - `options`：选项列表，每项 `{option_id, text, note}`：
+    - `option_id`：题内唯一短标识（如 `"o1"` ~ `"o5"`，代码强制按输入顺序重编为 `"o1".."ok"`，防 LLM 乱写 ID）；
+    - `text`：选项文本（2~200 字，互不重复）；
+    - `note`：该选项为什么正确或为什么错误的解析；对干扰项，`note` 即对应的通用误区说明（同时以代码生成的 `misconception_tag` 字段记录该干扰项误区短语，LLM 在 `DraftQuestion` 中为每个干扰项额外给 `misconception` 字符串，正确项该字段为 null）。
+  - `correct_option_ids`：正确选项 `option_id` 列表。
+  - `explanation`：整题原理总结解析（20~500 字，说明这题对应文章哪个核心原理）。
+  - `objective_index`：对应 `learning_objectives` 下标（整数）。
+- 代码转换为定稿 `Question`（写入 `Article.questions`）：
+  - 将 `option_id` 规范化为 `"o1".."ok"`，同步修正 `correct_option_ids`。
+  - 单选硬校验：`len(options) == 4`，`len(correct_option_ids) == 1`。
+  - 多选硬校验：`4 <= len(options) <= 5`，`2 <= len(correct_option_ids) <= len(options) - 1`（**至少 2 个正确项、至少 1 个干扰项，杜绝“全选即对”**）。
+  - 所有选项 `text` 经过去空白规范化后两两不同；每个干扰项必须有非空 `misconception` 说明。
+  - 代码选项乱序：`random.Random(int.from_bytes(sha256(f"{article_id}:{question_id}".encode()).digest()[:8], "big")).shuffle(options)`（只打乱 `options` 数组顺序；`option_id` 不变，所以 `correct_option_ids` 无需任何修改！前端按数组位置渲染 A/B/C/D，判分按 `option_id` 集合比对，彻底消除位置错乱风险）。
+
+---
+
+## 7. 学科分类与选题算法（不变，保留 v1.0 已确认方案）
+
+本节完全沿用已获你确认的 v1.0 设计，要点复述如下（完整公式与参数见原文档对应公式，实现时以本节与 `selection/scoring.py` 为准）：
+
+- **三级分类**：受控 `Discipline`（初始 12~14 个大类，Phase 3 完整 YAML 交审）与 `Subdiscipline`（父子归属强校验）来自 `config/disciplines.yaml`；`Keywords` 自由生成 + 规范化/别名表/近义确认合并。
+- **分数分摊**：多标签文章对 `discipline_ids`（1~4 个）分配权重 `w_{i,d}`（默认等权 `1/k`，总和 = 1），等效文章数 $C(d)=\sum_i w_{i,d}$ 满足 $\sum_d C(d)=N$ 守恒；同时统计长期与近期窗口（默认最近 30 篇，`recent_window` 可配）占比。
+- **四种探索模式**：`deepening`（深化）、`adjacent`（相邻拓展）、`interdisciplinary`（跨学科，代码强制 `len(discipline_ids) >= 2`）、`frontier`（陌生领域，`P_long(d) < cold_threshold(=0.03)`）。模式目标配额 `mode_targets`（默认各 0.25，和为 1）→ 模式赤字 $D_{\text{mode}}(m)=\text{clip}(0.5 + 2(T_m - P_{\text{mode}}(m)), 0, 1)$（冷启动用 $T_m$）。
+- **确定性新颖度**：$N_{\text{det}} = \text{clip}(1 - (0.5 S_{\text{sem}} + 0.2 J_{\text{kw}} + 0.3 S_{\text{dom}}), 0, 1)$。语义相似度只做召回和打分特征，不直接删候选。
+- **综合选题分（$S(c) \in [0,1]$）**：
+  $$S(c) = w_{\text{long}}\tilde{U}_{\text{long}} + w_{\text{recent}}\tilde{U}_{\text{recent}} + w_{\text{know}}V_{\text{know}} + w_{\text{inter}}V_{\text{inter}} + w_{\text{nov}}(0.6 N_{\text{llm}} + 0.4 N_{\text{det}}) + w_{\text{mode}}B_{\text{mode}}$$
+  默认权重：`w_long=0.16, w_recent=0.20, w_know=0.20, w_inter=0.10, w_nov=0.20, w_mode=0.14`（总和 1，加载校验）。
+  其中 $\tilde{U}$ 为相对目标占比 $T_d$ 的欠覆盖分映射到 [0,1]（0 覆盖得正收益，超配 50% 得负惩罚，候选层面 `0.7*学科均值 + 0.3*主学科`）。
+- **物理隔离**：`selection/` 不读取 `DomainProfile`、反馈记录、ZPD 难度分；配置测试用 AST 检查 + 极端画像对比回归测试保证。
+
+---
+
+## 8. Embedding 检索方案（沿用已确认方案）
+
+- 四个独立命名空间文件：`article_title`、`article_summary`、`concept_description`、`topic_description`，对应实体与用途同 v1.0。
+- `manifest.json` 记录 `provider / model / dim / normalize=true / distance="cosine" / format_version=1`；模型或维度不一致拒绝混算，提示 `reindex-embeddings` 全量重建。
+- `text_hash`（SHA256）增量复用向量；L2 归一化后保留 6 位小数存 JSON，`numpy` 矩阵点积算余弦 Top-K；`VectorBackend` 接口预留未来二进制 `.npz` 扩展。
+- 去重：四库分别召回 Top-K（默认 5 / 5 / 8 / 5）→ 代码聚合为 RecallPacket → LLM 判 5 类（`fully_covered`, `deepen`, `new_case`, `related_new`, `brand_new`）→ 代码映射 `exclude` / `eligible`（`new_case` 受 `selection.allow_new_case_only=false` 默认规则控制）。**绝不凭 Embedding 阈值直接删除候选。**
+- ZPD 锚点召回：用候选 Topic 描述查 `concept_description`（Top-12）与 `article_summary`（Top-6），代码拉取先修闭包与后继概念构成子图交 ZPD Assessor；Embedding 相似度不作难度分。
+- Mock：确定性字符 n-gram 哈希向量，离线测试可复现语义近邻关系。
+
+---
+
+## 9. ZPD 评估与难度系统（结合新反馈信号的微调）
+
+- **六维 `TeachingSpec`**（整数 1~5）沿用：`concept_intro_rate`（概念引入速度）、`prereq_explanation_depth`（先修解释程度，1=解释最充分）、`derivation_depth`（推导深度）、`formalism_level`（数学与术语形式化程度）、`case_complexity`（案例复杂度）、`interdisciplinary_extension_depth`（跨学科延伸深度）；外加 `prerequisites_to_bridge`、`intuition_anchors`、`misconceptions_to_preempt`（通用误区说明）、`max_new_concepts`、`profile_confidence_band`。
+- **v1.1 画像新信号如何影响 TeachingSpec（全部由代码计算比率，供 ZPD 参考并做硬约束）**：
+  1. **`unreadable_ratio`（看不懂题干比例）**：最近窗口（默认该学科最近 20 次有信号反馈）中 `unknown_unreadable` 占比。若 ≥ 0.3 且样本数 ≥ 5，代码在 `TeachingSpec` 中附加硬性教学约束 `plain_language_emphasis: true`（要求 Writer 进一步白话解释专业术语、减少嵌套长句定义，出题题干也更直白；Reviewer 检查术语解释是否充分）。这调整的是**表达与概念引入教学**，**不降低掌握度 μ**。
+  2. **`guessing_ratio`（拿不准比例）**：近期作答中 `guessing` 占比。若偏高（≥ 0.4 且样本 ≥ 5），代码向 ZPD/Writer 传递“该领域直觉锚点尚不稳固”信号，倾向在 `intuition_anchors` 和 `case_complexity` 上优先选贴近日常直觉的支架案例帮助建立扎实直觉（而非堆抽象公式）。同样不改变 `μ` 的数值、不参与选题。
+  3. **`profile_confidence_band` 冷启动保护**：`C < 0.2` 为 `low`（含冷启动），强制 `formalism_level` 与 `concept_intro_rate` 软上限 ≤ 3。难度无永久初/中/高级标签，随每次运行的画像动态生成。
+
+---
+
+## 10. 用户反馈系统（客观题 + 把握度标注，防蒙对幻觉）
+
+### 10.1 出题数量、题型与能力维度
+
+- **题量**：不再固定 3 题。配置 `assessment.questions.min_count = 4`、`max_count = 8`、`target_count = 6`（默认目标 6 题，代码在生成 `question_plan` 时固定题数，默认就是 6 题，除非配置修改；文章发布硬门禁要求 `min_count <= len(questions) <= max_count`）。
+- **题型随机分配（代码控制）**：`knowledge/question_plan.py` 使用种子化 RNG（`random.Random(seed)`，种子默认取 `run_id`，可通过 `--seed` 指定便于复现测试）：
+  1. 先为 `concept`（概念理解）、`mechanism`（原理解释）、`transfer`（知识迁移）各分配至少 1 题（保证三维全覆盖）；剩余题位按配置维度权重（默认 `0.35 / 0.35 / 0.30`）抽取，共生成 `target_count` 个计划项。
+  2. 为每个计划项按 `multiple_choice_probability`（默认 `0.35`）独立随机指定 `question_type` 为 `multiple_choice` 或 `single_choice`；若整批全是单选，允许保留（真随机）或配置 `min_multiple_choice`（默认 0，“单选多选随机”交给概率）。每个计划项包含 `question_id`（`q1`..`qN`）、`question_type`、`dimension`。
+- **用户答题成本**：点选选项 + 点一下把握状态即可提交，无需打字。
+
+### 10.2 四态信心标记与前端交互（原生 HTML/CSS/JS）
+
+每题渲染一个独立的单选组 `confidence_state`（互斥，彻底避免“既完全不会又半会不会”的矛盾状态）：
+
+| `confidence_state` 枚举值 | 页面中文标签 | 用户能否同时选答案选项 | 含义 |
+|---|---|---|---|
+| `sure`（默认选中） | 正常作答（有把握） | 是（也可留空表示不答） | 按自己理解作答；留空即跳过本题 |
+| `guessing` | 半会不会 / 拿不准（大概推断） | 是（鼓励选出直觉倾向选项以便对照解析） | 答案是蒙的或推断的，拿不准 |
+| `unknown_unreadable` | 完全不会：看不懂题干表述 | 选了此项，前端自动清空并禁用该题选项（代码端也强制忽略选项） | 题干或术语表述看不懂 |
+| `unknown_unsolvable` | 完全不会：看懂了但不会做 | 同上，自动清空并禁用选项，代码强制忽略选项 | 理解题意但知识上不会做 |
+
+- 前端交互细节：原生 JS 监听 `confidence_state` radio 变化，当选中非 `sure` 以外或需要清空的项时做友好禁用；即便用户禁用 JS，纯 HTML 表单仍可正常勾选，导出的 JSON 若出现 `unknown_*` 带选项的情况，**由后端代码强制忽略选项，不会因此报错拒绝用户**（健壮性设计）。
+- 选项呈现：主视图只显示题干与 A/B/C/D（或 E）选项文本。正确答案与逐项解析放在折叠 `<details class="answer-analysis">` 中供用户自对照（说明：静态站折叠是阅读防剧透设计，刻意查看 HTML 源码仍能看到文本，但判分完全以本地/CI 代码读取的 JSON 为准，前端不提供自动评分上报）。
+
+### 10.3 判分与画像更新权重矩阵（核心规则，全部固定代码）
+
+设单题基础权重 `base_weight = w_base`（默认 `0.8`），多选默认全对得分制 `multi_select_partial_credit = false`。
+
+对一道题，代码先根据用户提交计算 `selected_option_ids` 与 `is_correct`（`bool | null`）：
+
+1. **有效作答集合与状态归一化（代码）**：
+   - 若 `confidence_state ∈ {"unknown_unreadable", "unknown_unsolvable"}`：强制清空有效选项 `effective_selected = []`（用户即使误选了选项也不计入）。
+   - 否则 `effective_selected = selected_option_ids`。
+   - 计算 `is_correct`：仅当 `effective_selected` 非空时判分（单选：长度 1 且属于 `correct_option_ids`；多选：`set(effective_selected) == set(correct_option_ids)`），否则为 `None`（未选答案）。
+
+2. **四类分支对 `(discipline_id, dimension)` 画像的影响**（`discipline_ids` 取本文学科标签，按分摊权重 $w_{d}$ 分配到各关联大类，保证跨学科总权重守恒不放大；单篇文章对单个 `(d, dim)` 的总有效权重 $w$ 累计封顶 `max_weight_per_article`，默认 **2.0**，单题权重上限 `max_weight_per_question` 默认 **0.8**）：
+
+| `confidence_state` | 作答情况 | 是否改 `α/β`（掌握均值 μ） | 权重 $w$ | 是否涨置信度 `C`（`evidence_weight`） | 辅助信号记录（供 ZPD 用，不进 α/β） |
+|---|---|---|---|---|---|
+| `sure` | 未选选项（空答/跳过） | **不改** | 0 | **不涨** | 仅原始记录记 `skipped`，不推断没掌握 |
+| `guessing` | 选了选项（无论蒙对或蒙错） | **不改（蒙对 μ 纹丝不动！）** | **0** | **不涨**（掌握证据计数 `evidence_count` 也不加） | `guessing_count += 1`（及近窗 `guessing_ratio` 上升，提示 ZPD 加强直觉支架） |
+| `guessing` | 未选选项 | 不改 | 0 | 不涨 | 视同跳过（不重复累加 guessing 率分母之外负担，计入 `guessing_count` 可配——默认只在有选择时计，保持简单：**只要 confidence_state==guessing 就累加 guessing 计数，不动 μ**） |
+| `unknown_unreadable` | 无需选项 | **不改（绝不因看不懂题干惩罚知识掌握）** | 对 μ 权重 **0** | **不涨**（掌握置信度 C 不变） | `unreadable_count += 1`（记录 `source_article_id` 与 `question_id`，近窗 `unreadable_ratio` 上升 → 触发后续表述直白化教学约束） |
+| `unknown_unsolvable` | 无需选项 | **温和下调 μ**：`α += 0`，`β += w` | `w = w_base × unknown_unsolvable_weight_factor`（默认因子 `0.5`，即 `w = 0.4`） | **小幅上升**（这是真实“还不会”的证据） | 记录对应考察概念到 `knowledge_gaps`（带时间，供 ZPD 后续桥接参考） |
+| `sure` | 有有效选择且判对 | `α += w` | `w = w_base`（`0.8`） | 上升 | `evidence_count += 1` |
+| `sure` | 有有效选择且判错 | `β += w` | `w = w_base`（`0.8`） | 上升 | 把所选干扰项的通用 `misconception` 说明（非用户自由文本）记入该学科 `misconceptions`；`evidence_count += 1` |
+
+> 对比效果（默认 α₀=β₀=2、`w_base=0.8`、`confidence_half_saturation=5.0`）：
+> - **蒙对一道题并勾选 `guessing`**：$\mu$ 保持原值不变，$C$ 保持原值不变（完全防止“乱猜蒙对导致能力幻觉”）。
+> - **勾 `unknown_unsolvable`（看懂不会做）**：单次 `w = 0.4`，若初始 $\mu=0.5$，更新后 $\mu = 2.0 / (4.0 + 0.4) = 0.455$（仅温和下降 0.045，不会因一次不会就判死刑），`C` 仅微升。
+> - **勾 `unknown_unreadable`（看不懂题干）**：$\mu$ 与 $C$ 完全不变，但该学科 `unreadable_count` 增加，后续系统会在该领域把术语与题干讲得更直白。
+> - **正常作答答对/答错（`sure`）**：`w = 0.8`，初始 $\mu$ 分别变为 `2.64/4.8 = 0.55` 或 `2.0/4.8 = 0.417`，$C \approx 0.138$。单次表现不会导致能力定论。
+
+- **多选部分分说明**：默认严格全对得分（`q=1` 或 `0`），防止用户把所有选项勾上蒙对。若希望漏选给部分鼓励，可在 `settings.yaml` 设 `assessment.multi_select_partial_credit: true`（此时漏选且无错选给 `q=0.5`、多选错选给 `q=0`），但默认关闭最严谨。
+- **幂等与无 LLM 评分**：`feedback_id = "fb_" + sha256(article_id + canonical_responses_json)[:16]`（同一用户对同一篇相同勾选重复导入直接返回“已处理，未重复更新”，幂等键不含时间戳，防止用户重复点导出刷画像！原 v1.0 把 `submitted_at` 放进 hash 会导致每次导出时间不同重复加分，v1.1 修正为**不含时间戳的内容哈希**——重要防刷修正！）。
+- **无惩罚性机制**：依然不设强制考试、遗忘曲线、强制复习、连续打卡或定期测验；不答没有任何负面后果。
+
+### 10.4 反馈记录与导出格式
+
+- 前端导出的原始文件（`feedback-<article_id>.json`）：
+  - `format_version: 1`
+  - `article_id`
+  - `exported_at`（客户端生成，仅参考）
+  - `responses`: 每题一项 `{question_id, confidence_state, selected_option_ids}`（**不含也不信 `is_correct`**）。
+- 入库 `FeedbackRecord`（存私有仓）字段：
+  - `feedback_id`（不含时间戳的内容哈希）
+  - `article_id`、`received_at`（代码当前 UTC 时间）
+  - `source`：`"web_export" | "cli"`
+  - `results`：每题代码计算后的完整判定结果 `{question_id, dimension, confidence_state, selected_option_ids（用户原始勾选）, effective_selected_option_ids, is_correct: bool|null, weight_applied: float, applied_to_profile: bool, skipped_reason: string|null}`
+  - `profile_updated`：bool（代码事务成功后置 true）。
+
+---
+
+## 11. Researcher 资料检索与证据核验（沿用已确认方案）
+
+- 固定 3 步流水线（1 次 LLM 研究计划 → 代码限量检索/抓取/核验 → 1 次 LLM 综合 Dossier），不用 ReAct 无限循环。
+- 默认免 Key 源：OpenAlex（论文检索、OA 链接、摘要还原）+ Crossref（DOI 存在性与标题/作者/年份/期刊核验覆盖）+ 权威域名直抓/种子 URL（SEP、Scholarpedia、Britannica、MIT OCW、机构文档等）。可选开启 `tavily` / `brave`（读对应 API Key）。
+- 来源分 `foundational`（基础框架）与 `evidence`（实验/数据证据）分开管理；`access_level` 区分 `fulltext` / `abstract_and_metadata` / `landing_page`，具体实验数字只能引用全文可读来源；反爬 403 但 DOI 验证通过的论文按摘要级证据使用。
+- 网页提取用标准库 `html.parser` 去噪；URL 检查 HEAD→GET 回退（超时、字节上限、重定向上限）；正文引用 token `[^src_xxx]` 由代码替换为文末锚点链接，文末参考文献列表完全由模板根据结构化 `Source` 生成。
+
+---
+
+## 12. 可靠性、预算与状态管理（含跨仓对账恢复）
+
+### 12.1 状态机与存放位置（全部在私有仓 `runtime/`）
+
+- `RunStatus` / `StageStatus`：`pending` / `running` / `completed` / `failed` / `awaiting_approval` / `skipped`。
+- 文件位置（全部在私有目录 `<private_state_dir>/runtime/`）：
+  - `run_state.json`：最近运行指针（写 `.tmp` + `os.replace` 原子替换）。
+  - `runs/<run_id>/state.json`：完整 `RunState`（阶段状态、`input_hash`、`replan_count`、`revision_count`、`BudgetLedger`、`git_status`、`private_git_status`）。
+  - `runs/<run_id>/artifacts/<stage>.json`：各阶段通过 Schema 校验的输出（供独立恢复/重放）。
+  - `runs/<run_id>/events.jsonl`：追加写详细事件日志（**即使存私有仓，也统一走 PrivacyGuard 脱敏 API Key/Token，且敏感用户内容只存于结构化 JSON 文件而不冗余刷进日志文本**）。
+
+### 12.2 独立执行、恢复与跨仓对账
+
+- `--resume <run_id>`：从首个非 `completed` 阶段继续；上游阶段只有同时满足“状态 completed + 产物文件存在且过 Schema + `input_hash` 与当前上游一致”才复用，不重复调 LLM。
+- `--from-stage <stage> --run-id <id>`：重跑指定阶段，代码自动将该阶段及所有下游阶段标记 `pending`（防止用旧草稿配新审核）。
+- **跨仓对账（Reconciliation on Startup）**：由于文章与公开知识状态在公开仓原子提交，而 `RunState` 存私有仓，两者无法在同一目录 rename 事务内，采用**以公开仓事实为准的对账机制**：
+  1. 任何运行启动时，代码读取公开 `articles/index.json` 中所有 `(article_id, publish_date, run_id)` 集合。
+  2. 若发现私有 `RunState.status` 为 `running`（或非终态）且其 `run_id` 已出现在公开已发布 `Article` 记录中，且对应 `data/knowledge`、`data/exploration` 中也包含该文章关联记录 → 说明上次在“公开侧已提交、私有状态未更新”之间中断：代码自动将私有 `RunState` 补偿标记为 `completed`（备注 `reconciled_from_public_commit`），不重复执行文章生成与发布。
+  3. 若私有 `RunState` 为 `completed` 但公开 `articles` 中没有该 `selected_article_id` → 视为状态异常不一致：代码拒绝盲目跳过，将该 Run 标记回 `failed` 并输出告警（只含 run_id 与 article_id）。
+  4. “每日最多一次发布”判定**同时检查**公开 `articles/index.json` 的 `publish_date`（主依据，不可伪造）与当日 `completed` RunState。即使私有状态丢失或回滚，也绝不会在同一天重复发布文章。此特性支持 `--allow-multiple-today` 人工显式覆盖（默认关闭，CI 不开启）。
+
+### 12.3 预算限制与有限重试（BudgetGuard）
+
+沿用 v1.0 指标：`max_total_llm_calls = 30`、阶段 `max_calls` 硬顶、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 检索 8 / 抓取 15 / 保留 12；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP 重试 ≤ 2 次（仅超时与 429/5xx，指数退避封顶 20s，`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。401/403/404、预算耗尽、审核超轮（默认 `abort`）均立即终止不重试。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+
+### 12.4 Dry Run 模式（与私有仓零副作用兼容）
+
+1. **默认 `--dry-run`（纯离线 Mock）**：使用 Mock LLM 与 Mock Embedding，跑通统计、选题、召回、Context、各阶段 Prompt 渲染检查、Mock 输出、知识更新内存模拟与 HTML 渲染，**所有产物只写入用户指定 `--out-dir`（未指定则写入系统临时目录 `tempfile.mkdtemp()`）**。运行前后对公开 `data/`、`site/` 及配置的私有状态目录计算递归文件哈希，测试断言**三者全部 100% 不变**。
+2. **`--dry-run --live-llm`（显式双参数真实模型演练）**：真实调用 LLM/Embedding 与检索，但全部输出隔离写入指定临时目录/`--out-dir`，不替换正式公开数据，也不更新正式私有画像（DomainProfile 只读不写）。供 Phase 7 试运行验收审阅。
+
+---
+
+## 13. 双仓库同步、Token 安全与 Actions 日志脱敏（v1.1 核心新增节）
+
+### 13.1 私有仓库接入方式
+
+- **本地运行**：
+  - 私有仓库 clone 到**公开仓库外部**的独立路径，例如 `/Users/page/Documents/GitHub/cognitive-evolution-engine-state`。
+  - 通过环境变量 `CE_PRIVATE_STATE_DIR`（注册在 `config/env.py`）告诉系统私有状态根目录；未设置时本地命令报错并给出指引（防止误把画像写到默认公开目录），或者测试显式传入 `--private-state-dir <tmpdir>`。检查器强制校验：`private_state_dir` 解析后的真实路径（`Path.resolve()`）**绝不能位于公开仓库工作区 `repo_root` 之内**——从根上阻断隐私文件落进公开 Git 仓库（测试专用临时目录除外，同样隔离在系统 `/tmp` 下）。
+- **远端私有仓访问凭证（Token）**：
+  - 用户创建一个 **GitHub Fine-grained Personal Access Token**（推荐，不用经典全权限 `repo` token）：
+    - `Resource owner`：用户本人（`Hisou-Tenshi`）；
+    - `Repository access`：选 **Only select repositories** → 仅勾选私有仓库 `cognitive-evolution-engine-state`；
+    - `Permissions` → `Repository permissions`：**`Contents: Read and write`**（读取与回写画像/运行状态必需），其余权限全部 `No access`（`Metadata: Read-only` 为 GitHub 自动附带必需项）；
+    - 设置合理过期时间（如 90 天或自定义），到期前在私有仓库 `README`/运维文档提示轮换。
+  - 将该 Token 存到**公开仓库的 GitHub Secrets**，名称 `PRIVATE_STATE_REPO_TOKEN`（清晰区别于默认 `GITHUB_TOKEN`）。私有仓库名属于非机密信息，存 GitHub Actions **Variables** `PRIVATE_STATE_REPO`（值如 `Hisou-Tenshi/cognitive-evolution-engine-state`）。
+  - 若 Token 同时具备读取私有仓与推送私有仓权限，Actions 内只需这一个 Secret 即可完成检出与回写，权限严格限定在这一个私有仓库，即便泄露也不能操作你的其他公开/私有仓库。本地运行则使用用户本地已登录的 `gh` 凭据或本地 SSH/HTTPS 凭据助手（本机 `gh auth` 已具备 repo 权限，无需额外配置 PAT）。
+
+### 13.2 GitHub Actions 中的检出与回写步骤（Phase 6 实现细节预览）
+
+```text
+1. actions/checkout（公开仓，persist-credentials: true）
+2. actions/checkout（私有仓）：
+     with:
+       repository: ${{ vars.PRIVATE_STATE_REPO }}
+       token: ${{ secrets.PRIVATE_STATE_REPO_TOKEN }}
+       path: .private-state
+       persist-credentials: true      # token 存于 .private-state/.git/config 的 http.extraheader，由 checkout 自动注入
+3. 立即将该目录加入公开仓本地 git 排除（不修改公开仓任何已跟踪文件）：
+     echo ".private-state/" >> .git/info/exclude
+   同时运行代码自检命令 `python -m cognitive_engine validate --check-workspace-isolation`
+     断言 .private-state 未被公开仓 git 跟踪、未出现在 git ls-files 中。
+4. 配置 Python 环境（setup-python 3.13 + 安装依赖 + 先跑 pytest 单元测试，测试全离线 Mock 绝不触碰私有目录）
+5. 设置环境变量运行主程序：
+     CE_PRIVATE_STATE_DIR=${{ github.workspace }}/.private-state
+     LLM_API_KEY=${{ secrets.LLM_API_KEY }}
+     EMBEDDING_API_KEY=${{ secrets.EMBEDDING_API_KEY }}
+     ... 执行 python -m cognitive_engine run [--dry-run] ...
+6. 若正式运行成功（非 dry-run）：
+   a) 私有仓回写：python -m cognitive_engine state sync --push-private
+      （固定代码进入 .private-state 执行：git pull --rebase（带冲突保护与超时）→ git add feedback runtime（显式路径白名单！）→
+        git diff --cached --quiet 判断无变更则跳过 → git commit -m "chore(state): sync run <run_id>"（message 不含画像/答案内容）
+        → GIT_TERMINAL_PROMPT=0 git push（捕获输出脱敏，超时 60s，最多重试 2 次））
+   b) 公开仓提交：固定代码只执行
+      git add data/articles data/knowledge data/exploration data/embeddings site
+      随后运行代码断言：`git status --porcelain` 输出的所有路径 100% 属于上述白名单前缀（绝不用 `git add .` 或 `git add -A`）；
+      断言通过才 git commit 与 git push。
+7. 收尾步骤（`if: always()`）：
+   - 运行 `python -m cognitive_engine validate --audit-public-repo` 检查公开仓待提交/已提交文件不含 `domain_profiles`、`feedback/records`、私有仓路径引用等禁用模式（若发现立即报错并阻止公开 push）。
+   - 清理工作区临时私有检出目录（runner VM 本身一次性销毁）。
+```
+
+### 13.3 Actions Log 不流出隐私的四层防护（PrivacyGuard）
+
+仅靠 GitHub Actions 自动打码 Secrets 不够（用户作答内容、画像数值不是 GitHub Secrets，平台不会自动打码），因此设计四层确定性防线：
+
+1. **第一层：结构化白名单日志 API（源头不生产隐私日志）**
+   - 禁止业务代码直接调用 `logger.info(f"...{context}...")`、`print(prompt)` 或 `logger.debug(payload)`。
+   - 所有运行日志统一通过 `run_logger.event(event_type, stage=..., status=..., public_ids=[...], metrics={...})` 发出。该函数对字段做**类型与白名单强制校验**：
+     - `event_type` / `stage` / `status`：必须属于预定义常量枚举；
+     - `public_ids`：每个值必须匹配公开 ID 正则（`article_id`、`discipline_id`、`subdiscipline_id`、`concept_id`、`source_id`、`run_id`、`candidate_id`、`question_id`）；
+     - `metrics`：只允许 `int`、`float`、`bool`（或预定义英文枚举字符串如 `"pass"`、`"interdisciplinary"`），数值代表数量、耗时、token 数、分数，**不接收任意自然语言字符串**。
+   - 未通过校验的字段一律替换为 `"[SUPPRESSED]"` 并记录一次内部审计计数。因此**用户选了什么选项、画像均值多少、LLM 返回了什么文字，根本没有通道进入标准运行日志**。标准日志只可能出现诸如：
+     `{"ts":"...","stage":"zpd","event":"stage_completed","status":"completed","metrics":{"duration_ms":2410,"candidates_evaluated":3}}`。
+2. **第二层：敏感串动态注册与实时替换（防异常堆栈/意外回显）**
+   - `core/privacy.py` 维护进程内 `SensitiveDataRegistry`：启动时自动登记所有环境变量密钥（`LLM_API_KEY`、`EMBEDDING_API_KEY`、`PRIVATE_STATE_REPO_TOKEN`、`TAVILY_API_KEY`、`BRAVE_API_KEY`）以及私有仓配置里的敏感标记。
+   - 当读取用户作答记录或构造 Context 时，对长度 ≥ 12 的用户原始作答选项相关文本不登记（我们选项是公开文章里的文字！真正需要防的是：用户的私有运行文件内容、Token、以及私有画像里的特殊备注——选项文字本身来自公开文章，不算隐私，但**用户选了哪几个选项**是隐私）。因此额外把运行时拼出的私有片段（如 FeedbackRecord JSON 序列化片段）加入临时敏感集合。
+   - 所有 logging Handler 与顶层异常钩子挂载 `RedactionFilter`：用 Aho-Corasick 或高效多模式替换把文本中出现的任何已登记敏感串（≥ 8 字符）替换为 `[REDACTED]`；同时正则替换所有 `https://<非空白@>+@` 形式的 URL 凭证为 `https://[REDACTED]@`（防 git URL 带 token 泄露）、替换 `Authorization: Bearer xxx` 为 `Authorization: Bearer [REDACTED]`。
+3. **第三层：子进程输出强制捕获与清洗（防 git 命令绕过 Python 日志）**
+   - 代码中禁止 `subprocess.run(...)` 不带 `capture_output=True` 直接让子进程继承终端 stdout/stderr。
+   - 统一通过 `utils/subprocess_utils.py` 执行所有外部命令（git 等）：设置 `capture_output=True, text=True, timeout=<配置超时>` 与 `env`（含 `GIT_TERMINAL_PROMPT=0`），拿到 `stdout`/`stderr` 后**先经 RedactionFilter 过滤 token/URL 凭证**，再只把退出码与脱敏后的简短摘要写入日志；stdout/stderr 原文（若含敏感路径内容）不原样转发。
+   - HTTP 客户端异常处理同理：遇到非 2xx 响应，日志只记录 `status_code`、URL 的 `scheme://host/path`（**剥掉 query string**，防止 `?api_key=` 泄露）和响应头中的 `x-request-id`；**绝不把响应 body 原文打进日志**（某些 API 报错会回显请求片段）。调试所需的响应片段如确需留存，只写私有仓 `runtime/runs/<id>/debug/` 的截断文件。
+4. **第四层：CI 汇总报告与测试蜜罐验证**
+   - GitHub Actions Step Summary（`$GITHUB_STEP_SUMMARY`）也只写公开文章标题/ID、公开统计指标、token 用量与状态，不写画像变化细节或答题正确率明细。
+   - 单元测试 `tests/test_privacy_logging.py` 使用“蜜罐隐私数据”（如把模拟用户私有备注 `MY_SECRET_NOTE_DO_NOT_LEAK`、伪造 token `ghp_FAKESECRETTOKEN1234567890` 放入私有仓文件、API 报错响应体、git stderr URL），触发正常流程、异常抛出、子进程失败、HTTP 400 四条路径，捕获全部 stdout/stderr/logging 输出，**断言任何一处均不包含蜜罐明文**。
+
+### 13.4 公开产物门禁的隐私检查
+
+`publishing/gates.py` 增加 `privacy_leak_check`：
+- 检查所有写入公开 `data/` 的 JSON 文本不包含 `private_state_dir` 的绝对路径字符串（如 `/Users/page/...`），不包含 `.private-state` 字样，不包含环境变量中的 Token 值。
+- 公开文章中只含客观通用误区说明（出题选项自带的 `note`），不含任何用户私有标记。
+
+---
+
+## 14. 原子发布与失败恢复方案（公开侧 5 目录原子提交）
+
+- **一致性不变量**：`data/articles/index.json` 与 `<article_id>.json`、知识库概念/理论引用、探索统计、`site/` 全部 HTML 与索引始终一致（四者全部在公开仓内，一次性交换）。私有侧 `RunState` 通过 §12.2 的跨仓对账保证最终一致。
+- **Staging 隔离构建**：在公开仓库根 `.staging/<run_id>/`（与公开 `data/`、`site/` 同一文件系统；`.staging/` 写入公开 `.gitignore`）生成新版 `articles/`、`knowledge/`、`exploration/`、`embeddings/`、`site/` 五个完整目录。先计算好新向量（拿锁前完成 Embedding 网络调用），拿锁后只做本地文件生成与校验，缩短临界区。
+- **发布前硬门禁（全过才提交）**：
+  1. JSON Schema 全量校验（Pydantic + `jsonschema`）；
+  2. 学科标签合法性与父子归属、`discipline_weights` 总和为 1；
+  3. 交叉引用完整（`concept_ids`/`theory_ids` 在注册表存在、`Article`↔`Concept` 反向列表一致、正文 `[^src_]` 引用均在本文 `sources` 白名单）；
+  4. 文章篇幅（默认 2200~12000 中文字符）与无模板占位残留；
+  5. **客观题硬门禁**：题数 ∈ `[min_count, max_count]`（默认 4~8）；`concept`/`mechanism`/`transfer` 三个能力维度均至少有 1 题覆盖；单选 4 选项 1 正确，多选 4~5 选项 2~(N-1) 正确，选项文本不重复，`option_id` 唯一，`correct_option_ids` 均存在，干扰项均有 `note`；正文与选项通过引用来源验证；
+  6. 来源门禁：所有 `Source` 满足 `verified_doi == true` 或 `url_reachable == true`，无 `verified == false` 来源；
+  7. HTML 渲染成功与全站内部链接检查（`linkcheck.py` 零断链），首页含最新文章；
+  8. §13.4 隐私泄露扫描通过。
+- **两步目录 rename + Journal 回滚**（协议同 v1.0，技术正确性保证）：
+  - 因为 POSIX 下 `os.replace` 不能覆盖非空目录，按固定顺序对 5 个目标目录执行：`os.rename(正式目录 → .backup/<run_id>/<name>)`（目标路径此时不存在，原子）→ `os.rename(.staging/<run_id>/<name> → 正式目录)`（原子）；每步前后写 `journal.jsonl`（`O_APPEND` + `flush` + `os.fsync`）并记录 `backup_start/done`、`install_start/done`。
+  - 全程持有公开仓 `data/runtime` 之外的公开锁文件（例如公开仓库根 `.publish.lock` 或私有 runtime 锁文件——放 `<repo_root>/.publish.lock` 并用 `.gitignore` 忽略，防止公开 `data/` 里出现非交换集合的锁文件混乱）。
+  - 异常时按 journal 逆序恢复：已安装的新目录移回 `.staging` 并把 `.backup` 旧目录 rename 回原位；只有备份已移走而新的未装上的，直接把备份移回原位。
+  - 启动恢复 `recover_if_needed()`：发现 `manifest.json` 状态为 `committing` 的备份目录即按 journal 自动恢复至旧一致版本；为 `completed` 的则清理残留备份。
+  - 提交成功后原子更新 manifest 为 `completed` 并清理 `.backup`/`.staging`。
+
+---
+
+## 15. 前端渲染与本地服务器验证（客观题交互 + 本地 KaTeX）
+
+### 15.1 页面清单与展示字段
+
+| 页面 | 路径 | 展示内容 |
+|---|---|---|
+| 首页 | `site/index.html` | 系统介绍（探索而非考试、反馈自愿且不记仇）；最新文章主卡片；最近 6 篇卡片；长/短期学科覆盖概览条 |
+| 文章列表 | `site/articles/index.html` | 按时间倒序（年/月分组），原生 JS 关键词与学科筛选（无 JS 完整可读） |
+| 学科总览 / 详情 | `site/disciplines/index.html`、`site/disciplines/<id>/index.html` | 分数分摊等效篇数与占比、下属小类、跨学科文章同时关联展示并标注交叉标签 |
+| 文章详情 | `site/articles/<article_id>/index.html` | 标题、日期、学科标签链接、摘要、正文（含公式与来源角标）、核心概念、分基础/证据两组的参考资料（含可点 URL 与 DOI 链接）、**客观检验题区**、上一篇/下一篇 |
+| 历史知识索引 | `site/knowledge/index.html` | 核心概念列表（描述、首次/覆盖文章链接、相关概念、学科标签）与理论（Theory）列表、关键词索引 |
+
+### 15.2 客观检验题区域设计（零后端依赖，纯原生交互）
+
+每道题渲染一个 `<fieldset class="quiz-item" data-question-id="q1">`：
+1. 题目标签行：`第 1 题 · 单选题 · 概念理解`（多选标 `多选题（全部选对得分）`）。
+2. 题干文本。
+3. 选项列表（按代码乱序后的 `options` 数组顺序标注 **A / B / C / D (/ E)**）：
+   - 单选用 `<input type="radio" name="answer-q1" value="<option_id>">`；多选用 `<input type="checkbox" name="answer-q1" value="<option_id>">`。
+4. 把握状态选择组（`<div class="confidence-group" role="radiogroup" aria-label="本题把握程度">`）：4 个互斥 radio（默认勾选 `sure`）：
+   - `sure`：正常作答（不答可留空选项）
+   - `guessing`：拿不准 / 大概推断
+   - `unknown_unreadable`：完全不会 · 看不懂题干
+   - `unknown_unsolvable`：完全不会 · 看懂但不会做
+   - 原生 JS：切到 `unknown_unreadable` 或 `unknown_unsolvable` 时，自动清空并禁用该题选项 input；切回 `sure` 或 `guessing` 时重新启用选项 input。
+5. 折叠解析：`<details class="answer-analysis"><summary>查看答案与逐项解析</summary>` 内列出正确选项（用字母与文本标明）、每个选项为什么对/错的 `note` 与整题 `explanation`。不自动判分、不弹窗、不显示分数排名。
+6. 页面底部“导出本次作答反馈”卡片：两个按钮“下载反馈 JSON”（`Blob` + `<a download>`）与“复制反馈 JSON”（`navigator.clipboard.writeText`，带降级 `textarea` 复制方案），以及一行终端命令提示：`python -m cognitive_engine feedback submit --file <下载的文件路径>`。所有 JS 只在浏览器本地操作 DOM 与 Blob，**不发起任何 fetch/XHR 网络请求**（可在测试中静态检查 JS 源码无 `fetch(` / `XMLHttpRequest`）。
+
+### 15.3 视觉、公式与本地验证
+
+- 书籍式排版（正文栏宽约 `44rem`、行高 1.8、系统中文衬线/黑体字体栈不依赖外部字体 CDN、暖纸浅色 + `prefers-color-scheme` 深色、移动端流式布局与 ≥40px 触控热区、代码/表格横向滚动、语义化标签与跳转正文链接）。
+- Markdown：`markdown`（`extra`, `toc`, `sane_lists`）+ `pymdownx.arithmatex`（`generic: true` 保护 LaTeX 下划线）→ `nh3` 白名单消毒（允许排版/表格/代码/折叠标签，禁 script 与事件属性，外链 `rel="noopener noreferrer"`）。
+- 公式：本地 `static/vendor/katex/`（CSS、JS、auto-render 与字体，附 KaTeX MIT LICENSE），离线可用。
+- 本地只读服务器：`CLI serve`（标准库 `ThreadingHTTPServer` + `SimpleHTTPRequestHandler(directory="site")`，绑定 `127.0.0.1`，不支持 POST），配 `scripts/verify_local_site.py` 起临时端口服务器用 `httpx` 请求 5 类页面与静态资源断言 HTTP 200 与关键节点存在，并用 `linkcheck.py` 验证全站内部链接零断链。
+
+---
+
+## 16. 配置与环境变量抽象（更新 v1.1 配置项）
+
+`config/settings.yaml` 关键配置（已更新客观题与私有仓部分）：
+
+```yaml
+runtime:
+  timezone: "Asia/Shanghai"
+  recent_window: 30
+  save_full_contexts: true              # 只写入私有仓 runtime/.../contexts/
+
+private_state:
+  dir: ""                               # 建议通过环境变量 CE_PRIVATE_STATE_DIR 指定（必须在公开仓库外部）
+  repo: ""                              # 远端私有仓名（如 Hisou-Tenshi/cognitive-evolution-engine-state），Phase 6 填
+  auto_push: true                       # 本地提交反馈/状态后是否自动 push 私有仓（失败保留本地并记录 pending）
+  git_sync_timeout_seconds: 60
+  git_max_retries: 2
+
+llm:
+  provider: "openai_compatible"
+  base_url: "https://api.openai.com/v1"
+  model: ""                             # 用户配置或环境变量 LLM_MODEL
+  temperature: 0.4                      # 可设 null 兼容推理模型
+  max_output_tokens: 8192
+  timeout_seconds: 120
+  max_retries: 2
+  supports_json_schema: true
+  stage_overrides: {}                   # 如 writer.model / reviewer.model 独立模型
+  pricing: {input_per_million: null, output_per_million: null}
+
+embedding:
+  provider: "openai_compatible"
+  base_url: "http://127.0.0.1:11434/v1"
+  model: ""
+  dim: 1024
+  batch_size: 32
+  timeout_seconds: 60
+  max_retries: 2
+
+budgets: {max_total_llm_calls: 30, max_total_tokens: 400000, max_cost_usd: 2.0}
+
+selection:
+  weights: {w_long: 0.16, w_recent: 0.20, w_know: 0.20, w_inter: 0.10, w_nov: 0.20, w_mode: 0.14}
+  nov_beta: 0.6
+  det_novelty_alpha: {sem: 0.5, kw: 0.2, dom: 0.3}
+  mode_targets: {deepening: 0.25, adjacent: 0.25, interdisciplinary: 0.25, frontier: 0.25}
+  cold_discipline_threshold: 0.03
+  allow_new_case_only: false
+
+candidates:
+  target_count: 10
+  min_valid_count: 3
+  dedup_max_judge: 10
+  recall_top_k: {article_title: 5, article_summary: 5, concept_description: 8, topic_description: 5}
+  zpd_top_k: 3
+
+planner: {max_replan: 1}
+
+assessment:                             # 客观题出题与判分配置（新增/替代原固定三题配置）
+  min_count: 4
+  max_count: 8
+  target_count: 6
+  dimension_weights: {concept: 0.35, mechanism: 0.35, transfer: 0.30}
+  multiple_choice_probability: 0.35
+  multi_select_partial_credit: false
+
+feedback:                               # 画像 Beta 更新参数（固定代码）
+  prior_alpha: 2.0
+  prior_beta: 2.0
+  base_weight: 0.8                      # sure 正常作答单题权重
+  unknown_unsolvable_weight_factor: 0.5 # “看懂但不会做”折扣因子 → 实际 w=0.4
+  # guessing 与 unknown_unreadable 与未作答对掌握度的权重恒为 0（代码写死，不开放配置误开导致蒙对涨分）
+  max_weight_per_question: 0.8
+  max_weight_per_article: 2.0
+  confidence_half_saturation: 5.0
+  recent_signal_window: 20              # 计算 guessing_ratio / unreadable_ratio 的近期反馈样本窗口
+
+review:
+  max_revision_rounds: 2
+  on_exhausted: "abort"
+  min_article_chars: 2200
+  max_article_chars: 12000
+
+research:
+  web_search_provider: "none"
+  max_search_queries: 8
+  max_results_per_query: 8
+  max_pages_to_fetch: 15
+  max_kept_sources: 12
+  min_verified_sources: 4
+  min_foundational_sources: 1
+  max_chars_per_source: 8000
+  max_total_material_chars: 60000
+  fetch_timeout_seconds: 15
+  crossref_mailto: ""
+  allowed_domains_priority: ["plato.stanford.edu", "www.scholarpedia.org", "ocw.mit.edu", "www.britannica.com"]
+
+site:
+  title: "Cognitive Evolution Engine"
+  domain: ""
+  base_url: ""
+  base_path: ""
+
+git:
+  public_auto_commit: false             # 本地默认不自动 git 提交；Actions 中显式开启
+  public_push: false
+```
+
+- **`config/env.py`** 集中管理全部环境变量（业务代码不直接 `os.getenv`）：
+  - 密钥类：`LLM_API_KEY`、`EMBEDDING_API_KEY`、`TAVILY_API_KEY`、`BRAVE_API_KEY`；`PRIVATE_STATE_REPO_TOKEN` 在 Actions 中供 git/checkout 使用，Python 内部仅将其登记进 `SensitiveDataRegistry` 做脱敏（不把 token 拼进 remote URL）。
+  - 路径/仓库配置：`CE_PRIVATE_STATE_DIR`（私有状态目录）、`CE_PRIVATE_STATE_REPO`（远端私有仓名覆盖）。
+  - 非密一般配置覆盖：`LLM_BASE_URL`、`LLM_MODEL`、`LLM_PROVIDER`、`EMBEDDING_BASE_URL`、`EMBEDDING_MODEL`、`EMBEDDING_DIM`、`CE_TIMEZONE`、`CE_MAX_COST_USD` 等（在 `env.py` 中用映射表 `{env_name: (yaml_dotted_path, caster)}` 集中声明，由 `core/config.py` 统一覆盖）。
+  - 安全约束：`embedding` 默认不继承 `llm` 的 Key（防跨厂商发错密钥）；仅当 `embedding.inherit_llm_key: true` 且 `embedding.base_url` 与 `llm.base_url` 的 host 完全一致时才允许复用。
+  - 本地 `.env` 通过 `uv run --env-file .env ...` 加载（无需 `python-dotenv` 依赖），`.env` 在 `.gitignore` 中忽略，`.env.example` 提供模板。
+
+---
+
+## 17. 依赖清单
+
+构建后端 `hatchling`；Python `>=3.13,<3.14`。
+
+运行时直接依赖（9 个，无框架/ORM）：
+- `pydantic>=2.10,<3`、`jsonschema>=4.23,<5`、`PyYAML>=6.0,<7`、`Jinja2>=3.1,<4`、`httpx>=0.28,<1`、`numpy>=2.1,<3`、`markdown>=3.7,<4`、`pymdown-extensions>=10.14,<11`、`nh3>=0.2.21`。
+（题目乱序、Beta 数学、判分、加权统计、随机种子全部用 Python 标准库 `math`/`random`/`hashlib` 完成，零额外依赖。）
+
+开发依赖（`dev` extra）：`pytest>=8.3,<9`、`pytest-cov>=6.0,<7`、`ruff>=0.9`。
+
+前端无 npm 依赖；KaTeX 采用本地 vendor 静态文件（附 MIT LICENSE）。
+
+---
+
+## 18. 测试与质量保证计划（更新客观题与隐私测试）
+
+| 测试文件（规划） | 重点断言（全部 Mock / 离线，不调真实付费 API） |
+|---|---|
+| `test_taxonomy.py` / `test_keywords.py` | 标签合法性、父子归属、跨学科权重归一；关键词 NFKC/别名映射/合并不冲突 |
+| `test_coverage.py` | 多标签分数分摊守恒（总和 = N，窗口总和 = min(N,W)）；长短期窗口正确；空历史不除零 |
+| `test_scoring.py` / `test_feedback_isolation.py` | 选题权重和校验、分项单调性、S(c)∈[0,1]、模式赤字方向；**极端相反 DomainProfile（全高 vs 全低）选中主题与分数完全一致；AST 检查 `selection/` 不 import feedback** |
+| `test_retrieval.py` / `test_dedup.py` | Mock 向量余弦 Top-K、`text_hash` 缓存命中、模型/dim 变更拒读；5 类判重映射、`fully_covered` 排除、幻觉重合 ID 剔除、不凭相似度直接删候选 |
+| `test_question_plan.py`（新增） | 同种子完全可复现；默认目标 6 题且 ∈ [4,8]；`concept/mechanism/transfer` 三维全覆盖；按 `multiple_choice_probability` 随机分配单/多选 |
+| `test_question_gates.py`（新增） | 单选非 4 选项/非 1 正确项被拒；多选只有 1 正确项或全部选项皆正确（全选投机）被拒；重复选项文本被拒；干扰项缺 `misconception` 被拒；选项确定性乱序后 `correct_option_ids` 指向不变且分布统计均匀 |
+| `test_grading.py`（新增） | 单选对/错/空判分；多选全对=1、漏选=0、多选=0、全选=0（严格模式）；用户提交伪造 `is_correct` 字段被忽略；`unknown_*` 携带选项被代码忽略选项 |
+| `test_feedback.py`（防幻觉核心测试） | **勾 `guessing` 且蒙对 → μ、C、α、β 完全不变**（只加 guessing 信号计数）；勾 `unknown_unreadable` → μ 与 C 完全不变（unreadable 计数增加）；勾 `unknown_unsolvable` → μ 只小幅下降（如 0.5→0.455）且符合封顶；空答完全零变化；单篇权重封顶 2.0 生效；跨学科标签分摊总权重守恒；**相同答案重复导入（即使导出时间不同）因内容哈希幂等而不重复加分** |
+| `test_zpd.py` | 低置信度 C<0.2 时术语/引入速度上限约束；`unreadable_ratio` 高时附加直白表达约束；ZPD 不改探索分 |
+| `test_knowledge.py` | Delta 事务 Apply、同名概念去重、ID 校验、先修边 DFS 无环拒绝成环、Delta 归档 |
+| `test_schemas.py` | 所有实体合法/非法用例、Draft 2020-12 导出一致性 |
+| `test_budget.py` / `test_state_resume.py` | 预算超限阻断、重启继承 token 台账；401 不重试、503 限次退避；`--resume` 与 `--from-stage` 下游失效正确；**跨仓对账：公开已提交 + 私有 running 中断 → 启动自动补 completed 且不重复发布；公开索引判重保证每日最多一次** |
+| `test_atomic_publish.py` | Staging 门禁失败公开目录哈希零变化；第 3 次 rename 注入异常自动回滚；`kill` 残留 journal 启动恢复 |
+| `test_state_sync.py`（新增） | `private_state_dir` 位于公开仓库内时拒绝运行（防隐私落公开库）；私有 git 同步只 `add feedback runtime`；私有 push 失败保留本地一致状态并记录 `pending`；白名单检查拦截 `git add .` |
+| `test_privacy_logging.py`（新增） | **蜜罐测试**：模拟用户私有备注、伪造 PAT/API Key、URL 内嵌 token、git stderr 报错、HTTP 400 响应体回显 → 捕获所有 stdout/stderr/logging，断言 0 泄露；日志 API 传入非白名单字符串字段被替换为 `[SUPPRESSED]`；JS 源码静态检查无 `fetch(`/`XMLHttpRequest` |
+| `test_html_render.py` | 5 类页面生成、XSS 消毒（script/onerror 清除）、LaTeX 下标不被破坏、未声明引用拦截、内部链接零断链；客观题 radio/checkbox 名称与选项 value 正确、4 态信心标记齐全、解析折叠存在 |
+
+端到端 Mock 测试场景（`test_pipeline_mock_e2e.py`）：一次通过、两轮修订通过、超轮 abort 与 `awaiting_approval`、全候选重复触发仅 1 次 replan、研究来源不足顺位 replan 1 次、Dry Run 对公开与私有正式目录哈希 100% 零改变。
+
+---
+
+## 19. 主要风险与缓解措施
+
+| 风险 | 缓解措施 |
+|---|---|
+| **蒙对/乱猜污染能力画像** | 客观题代码判分 + 用户声明 `guessing` 权重硬置 0（代码写死不可被 LLM 改）+ 内容哈希幂等防重复提交刷分 + 选项代码乱序消除答案位置规律 |
+| **多选题“全选 ABCD”蒙对** | 判分默认严格全对制；出题硬门禁要求正确项数 ∈ [2, N-1]（至少 1 个错误干扰项，全选必错） |
+| **看不懂题干被误判为“知识差”** | 单列 `unknown_unreadable`：对 μ 权重 0 不惩罚知识，只累加 `unreadable` 表述信号驱动后续教学白话化 |
+| **Token 泄露或权限过大** | 只用 Fine-grained PAT（仅授权单一私有仓 `Contents: Read and write`）；存 GitHub Secrets；子进程强制捕获过滤 `https://***@`；日志四层 PrivacyGuard + 蜜罐测试 |
+| **Actions 误把私有目录提交进公开仓** | 私有仓 `private_state_dir` 本地强制在公开仓外部；CI 检出 `.private-state` 后立即写 `.git/info/exclude` + 启动检查 `git ls-files`；所有 git add 只走显式白名单且 commit 前断言 `git status --porcelain` 全属白名单；发布门禁与收尾审计扫描公开文件不含私有模式 |
+| **跨仓提交中途崩溃不一致** | 文章/知识/索引/网站全在公开侧一次原子交换；私有 RunState 通过公开 Article 中的 `run_id`/`publish_date` 对账自动补偿恢复；每日防重以公开文章表为主依据 |
+| **静态网页源码能看到答案** | 折叠 `<details>` 防无意剧透；判分严格在 Python CLI 端做，不依赖前端；不设置分数排行榜降低作弊动机（符合“不是考试系统”定位） |
+| 兼容 API 对 JSON Schema / temperature 差异 | `temperature: null` 支持；`response_format` 三级有界降级 + 1 次修正重试 |
+| 论文网页反爬 403 / 引用幻觉 | Crossref DOI 与标题核验、书目元数据代码覆盖、OpenAlex 摘要兜底、`access_level` 分级限制具体数字引用、白名单 `source_id` 校验 |
+| 知识图谱先修边成环或标签膨胀 | 代码 Apply + DFS 无环检查 + 名称/别名注册表 + 关键词近义确认合并 |
+| KaTeX 本地 vendor 增加仓库体积 | 仅 vendor 必需 minified CSS/JS 与 woff2 字体（约 1~3MB），附 MIT LICENSE，不进 git 二进制 LFS 复杂度 |
+
+---
+
+## 20. Phase 1 设计确认状态与剩余待办确认项
+
+以下核心事项**均已由你确认或按你的指令写入**：
+1. ✅ 选题与 ZPD/TeachingSpec 严格分离边界。
+2. ✅ 隐私数据放额外私有仓库，通过 Token 同步到 Actions 环境，Actions 日志多层防泄露。
+3. ✅ 客观题（单/多随机、默认目标 6 题可配 4~8 题）+ 四态把握/不会标记（含“看不懂题干”与“看懂不会做”区分）防蒙对幻觉。
+4. ✅ KaTeX 本地 vendor。
+5. ✅ 公开与私有远端仓库均延迟到 Phase 6 经确认后创建。
+
+**仅余 3 个小默认值供你顺手确认（若不指定即按括号内默认值进入 Phase 2）**：
+- 默认出题参数：目标 **6 题**（硬校验允许 4~8 题），多选题概率 **35%**（其余单选），多选严格全对得分（不开部分分）。
+- 私有远端仓库建议名称：`cognitive-evolution-engine-state`（Private；Phase 6 建库前你可随时改名，代码里全部走配置不写死）。
+- Phase 2 本地 `git init` 与初始骨架提交：默认在 Phase 2 完成并通过测试后，执行 `git init` 并做**一次本地初始 commit**（不添加任何 remote、不推送远端），方便后续阶段查看 diff；如果你不希望 Phase 2 做本地 commit，请指明。
