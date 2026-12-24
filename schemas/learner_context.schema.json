@@ -1,0 +1,285 @@
+{
+  "$defs": {
+    "CalibrationBucket": {
+      "additionalProperties": false,
+      "properties": {
+        "knowledge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DifficultyAxis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DifficultyAxis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "last_rated_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Rated At"
+        },
+        "sample_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Sample Count",
+          "type": "integer"
+        }
+      },
+      "title": "CalibrationBucket",
+      "type": "object"
+    },
+    "DifficultyAxis": {
+      "additionalProperties": false,
+      "description": "Aggregate rating on the same 1..5 scale shown to the learner.",
+      "properties": {
+        "mean": {
+          "maximum": 5.0,
+          "minimum": 1.0,
+          "title": "Mean",
+          "type": "number"
+        },
+        "sample_count": {
+          "minimum": 1,
+          "title": "Sample Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mean",
+        "sample_count"
+      ],
+      "title": "DifficultyAxis",
+      "type": "object"
+    },
+    "DifficultyCalibration": {
+      "additionalProperties": false,
+      "description": "Exponentially weighted self-ratings. Not a system-measured ability score.",
+      "properties": {
+        "by_discipline": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CalibrationBucket"
+          },
+          "title": "By Discipline",
+          "type": "object"
+        },
+        "overall": {
+          "$ref": "#/$defs/CalibrationBucket"
+        }
+      },
+      "title": "DifficultyCalibration",
+      "type": "object"
+    },
+    "InterestAnchor": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "const": "well_attested",
+          "title": "Confidence",
+          "type": "string"
+        },
+        "disciplines": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Disciplines",
+          "type": "array"
+        },
+        "domain": {
+          "maxLength": 180,
+          "minLength": 1,
+          "title": "Domain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "confidence"
+      ],
+      "title": "InterestAnchor",
+      "type": "object"
+    },
+    "LearnerPreference": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "guidance": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Guidance",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "guidance",
+        "confidence"
+      ],
+      "title": "LearnerPreference",
+      "type": "object"
+    },
+    "PriorKnowledgeHypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "disciplines": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Disciplines",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "subdisciplines": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Subdisciplines",
+          "type": "array"
+        },
+        "summary": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "use": {
+          "maxLength": 280,
+          "minLength": 1,
+          "title": "Use",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "summary",
+        "use",
+        "confidence"
+      ],
+      "title": "PriorKnowledgeHypothesis",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/learner_context.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One normalized JSON file; static qualitative context + dynamic calibration.",
+  "properties": {
+    "difficulty_calibration": {
+      "$ref": "#/$defs/DifficultyCalibration"
+    },
+    "interest_anchors": {
+      "items": {
+        "$ref": "#/$defs/InterestAnchor"
+      },
+      "maxItems": 12,
+      "title": "Interest Anchors",
+      "type": "array"
+    },
+    "is_system_inference": {
+      "const": false,
+      "default": false,
+      "title": "Is System Inference",
+      "type": "boolean"
+    },
+    "learning_preferences": {
+      "items": {
+        "$ref": "#/$defs/LearnerPreference"
+      },
+      "maxItems": 12,
+      "title": "Learning Preferences",
+      "type": "array"
+    },
+    "output_language": {
+      "pattern": "^[a-z]{2,3}(?:-[A-Z]{2})?$",
+      "title": "Output Language",
+      "type": "string"
+    },
+    "prior_knowledge": {
+      "items": {
+        "$ref": "#/$defs/PriorKnowledgeHypothesis"
+      },
+      "maxItems": 12,
+      "title": "Prior Knowledge",
+      "type": "array"
+    },
+    "profile_kind": {
+      "const": "normalized_learner_context",
+      "default": "normalized_learner_context",
+      "title": "Profile Kind",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "source_profile": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Source Profile",
+      "type": "string"
+    },
+    "source_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "updated_at",
+    "source_profile",
+    "source_sha256",
+    "output_language"
+  ],
+  "title": "LearnerContext",
+  "type": "object"
+}

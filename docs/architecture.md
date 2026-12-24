@@ -3,7 +3,7 @@
 > 状态：已确认并分阶段实现中（Phase 0~3 已完成，Phase 4 待授权）
 > 适用 Python 版本：3.13（锁定 `>=3.13,<3.14`）
 > 许可证：AGPL-3.0（公开仓库）
-> 关联文档：`docs/data-schemas-draft.md`（数据实体与 JSON Schema v1.2）
+> 关联文档：`docs/data-schemas-draft.md`（数据实体与 JSON Schema v1.3）
 
 > **v1.2 变更要点（Phase 3 授权时确认的三项调整 + 配置加载增强）**：
 > 1. **向量数据库改为 FAISS + SQLite**：SQLite（`data/embeddings/embeddings.sqlite`）作为持久事实源保存 L2 归一化 float32 向量 BLOB 与元数据；每个命名空间一个 FAISS 文件（`IndexIDMap2(IndexFlatIP)`，精确内积即余弦相似度）；`manifest.json` 升级 `format_version=2`、`backend="faiss_sqlite"`，带 `revision` 一致性校验与损坏自动从 SQLite 重建自愈。原 `vectors/<namespace>.json` 六位小数浮点数组方案废弃。
@@ -214,37 +214,50 @@ Load Configuration → 加载私有画像与运行状态 + 公开知识状态 �
 [13] Run Finalize（白名单 git add 提交公开产物；私有目录单独提交推送私有仓；本地只读服务器渲染验证）
 ```
 
-### 3.3 独立的用户反馈流程（客观题 + 把握度声明，默认零 LLM）
+### 3.3 独立的用户反馈流程（客观题 + 双难度刻度 + 把握度声明，默认零 LLM）
 
 ```text
-用户在本地静态文章页作答（可不答任意题）：
-  - 每题选选项（单选用 radio / 多选用 checkbox），可不选
-  - 每题四选一信心标记 confidence_state（互斥 radio）：
-      [默认] sure（正常作答 / 按理解作答）
+用户在本地静态文章页作答（读完正文后进入客观检验题区）：
+  - 开头可选两个 1~5 难度刻度：本文章的选题知识点难度、讲解语言难度；各为互斥 radio，
+    只有两项都填才进入反馈 JSON，填了一项不会静默当作完整信号
+  - 每题选选项（单选用 radio / 多选用 checkbox），也可留空表示未作答
+  - 选项展示顺序在每次加载页面时用浏览器侧 Fisher-Yates 随机打乱；稳定 option_id 不变，
+    页面选项字母、逐项解析的字母与顺序同步重算
+  - 每题四选一信心标记 confidence_state（互斥 radio，默认 sure）：
+      sure（正常作答 / 按理解作答）
       guessing（拿不准：半会不会、大概推断的选项）
       unknown_unreadable（完全不会：看不懂题干表述）
       unknown_unsolvable（完全不会：看懂了但不会做）
-  - 页面可折叠展开“答案与逐项解析”（纯查看，不自动打分上报）
-  - 点击“导出反馈 JSON”或“复制反馈 JSON”（纯前端 JS 只收集 question_id / confidence_state / selected_option_ids）
+  - 答案与逐项解析节点初始 hidden；作答后点击“查看结果与解析（仅本页）”，由原生 JS 本地判卷，
+    揭示所有题的正确选项、逐项理由与整题解析；未作答显式标“不计分”，完全不会不计分。
+    改选项或把握度会立即隐藏结果，需重新查看。该检查不请求任何接口、不需要登录、不上传、
+    不写入仓库，与“提交反馈”严格区分
+  - 点击“导出反馈 JSON”/“复制反馈 JSON”，或登录后点击社区提交按钮。前端只收集
+    question_id / confidence_state / selected_option_ids 与（完整的）difficulty_ratings
   ▼
+提交（本地判卷 ≠ 提交）：A. CLI；B. 社区登录后的受控工作流入库
 CLI: python -m cognitive_engine feedback submit --file feedback.json
   │
   ├─ 1. 代码校验：Article 存在、question_id 属于本文、selected_option_ids 属于该题选项、
-  │       单选题最多 1 个选项、confidence_state 枚举合法；按内容哈希幂等去重
+  │       单选题最多 1 个选项、confidence_state 枚举合法；difficulty_ratings 可选，但出现时
+  │       knowledge_difficulty 与 language_difficulty 均为 1~5 整数；按作答内容哈希幂等去重
   ├─ 2. 代码客观判分 grading.py（以存储的 correct_option_ids 为准）：
-  │       单选：选中项 ∈ correct_option_ids → 对(1)，否则错(0)
+  │       单选：选中项 ∈ correct_option_ids 且仅一个 → 对(1)，否则错(0)
   │       多选：选中集合 == 正确集合 → 对(1)，否则错(0)（默认全对得分，防全选投机）
-  ├─ 3. 代码按 confidence_state 应用权重矩阵（见 §10.3）更新私有 DomainProfile：
-  │       - guessing：判分结果可展示给用户，但画像权重 w = 0，蒙对绝不涨 μ 与 C！
-  │       - unknown_unreadable：不罚知识掌握（w = 0），只累加该学科“题干晦涩信号”计数
-  │       - unknown_unsolvable：按温和负向权重（0.5×基础权重）更新 β，标记真实未掌握信号
-  │       - sure 未选任何选项（未作答）：完全跳过，零更新
-  │       - sure 有作答：按判分结果正常权重更新 α/β，答错则记入对应干扰项通用误区说明
-  ├─ 4. 单文件原子写私有目录 feedback/domain_profiles.json 与原始 FeedbackRecord
-  ├─ 5. 向用户输出本次客观判分摘要与出题时预生成的逐项解析/误区/整题总结（纯代码 `build_pre_generated_review` 组装，零 LLM 调用）
-  └─ 6. 按配置将私有仓库 `feedback/` 提交并推送到远端私有仓（默认同步，可配 auto_push）
+  ├─ 3. 代码按 confidence_state 应用权重矩阵（见 §10.3）更新私有 DomainProfile；
+  │       若带完整的 difficulty_ratings，再按文章各学科覆盖权重做 EWMA，更新私有
+  │       profile/learner_context.json 的难度校准；残缺自评不入库
+  ├─ 4. 单文件原子写私有 feedback/domain_profiles.json、feedback/records/<feedback_id>.json，
+  │       以及（有完整自评时）profile/learner_context.json
+  ├─ 5. 向用户输出客观判分摘要与出题时预生成的逐项解析/误区/整题总结；零 LLM 调用
+  └─ 6. 按配置将私有 feedback/ 与 profile/ 提交并推送到远端私有仓
 ```
 
+社区提交路径：前端仅调用 Cloudflare Worker 的受限 API（Worker 持有 GitHub OAuth App 的会话密钥）；Owner 登录后，提交写入受保护的队列并 `repository_dispatch` 私有 `feedback.yml` 工作流，由工作流下载队列、校验来源、写入私有仓并推送。队列条目在被工作流消费前不是已入库记录；前端对 202 排队与 201 直接完成使用不同提示。Worker 的完整权限令牌不出现在浏览器或静态站点中。
+
+---
+
+## 4. 目录结构
 ---
 
 ## 4. 目录结构与模块职责
@@ -259,7 +272,7 @@ CLI: python -m cognitive_engine feedback submit --file feedback.json
 
 ```text
 cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客观数据 + 静态站）
-├── .github/workflows/daily.yml              # Phase 6：测试 + 私有仓检出 + 脱敏运行 + 白名单提交；默认手动 dry_run
+├── .github/workflows/daily-run.yml          # 测试 + 私有仓检出 + 脱敏运行 + 白名单提交；默认手动 dry_run
 ├── config/
 │   ├── settings.yaml
 │   ├── disciplines.yaml
@@ -277,7 +290,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 │   ├── knowledge/                           # concepts.json, theories.json, keywords.json, deltas/
 │   ├── exploration/                         # state.json, candidates.json
 │   └── embeddings/                          # manifest.json, embeddings.sqlite, <namespace>.faiss（4 个）
-├── schemas/                                 # 代码导出的 JSON Schema 文件（当前 31 个）
+├── schemas/                                 # 代码导出的 JSON Schema 文件（当前 32 个）
 ├── docs/
 ├── src/cognitive_engine/
 │   ├── cli.py                               # run / build-site / serve / feedback(submit, review, list) / validate / export-schemas（Phase 4/5 补齐子命令）
@@ -286,22 +299,24 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 │   │   ├── config.py, pipeline.py, state.py, budget.py, context.py, retry.py, errors.py
 │   │   ├── privacy.py                       # PrivacyGuard：白名单日志指标、敏感串注册与替换、URL token 清洗
 │   │   └── state_sync.py                    # 私有仓目录读写协调、跨仓对账恢复、私有仓 git 同步
-│   ├── schemas/                             # common, taxonomy, article, knowledge, difficulty, feedback, review, runtime
+│   ├── schemas/                             # common, taxonomy, article, knowledge, difficulty, feedback, learner, review, runtime
 │   ├── providers/                           # base.py, openai_compatible.py, mock.py
 │   ├── retrieval/                           # store.py, similarity.py, service.py, dedup.py
 │   ├── selection/                           # taxonomy.py, keywords.py, coverage.py, scoring.py, policy.py（禁引用 feedback）
 │   ├── knowledge/                           # store.py, graph.py, apply.py, zpd.py, question_plan.py（题型/维度随机计划）
-│   ├── feedback/                            # store.py（私有侧读写）, grading.py（客观判分）, explain.py（预生成讲解代码组装）, update.py（权重矩阵与 Beta 更新）
+│   ├── feedback/                            # store.py（私有侧读写）, grading.py（客观判分）, explain.py（预生成讲解代码组装）, update.py（权重矩阵与 Beta 更新）, learner_profile.py（私有学习背景清洗/难度 EWMA/教学提示）
 │   ├── research/                            # search.py, fetch.py, verify.py, pipeline.py
 │   ├── publishing/                          # gates.py（含客观题硬门禁）, option_shuffle.py, markdown_render.py, renderer.py, linkcheck.py, atomic.py
 │   └── utils/                               # ids.py, time.py, text.py, logging.py（接 PrivacyGuard）, subprocess_utils.py
 ├── templates/                               # base, 首页, 文章列表, 学科总览, 学科详情, 文章详情, 知识索引, macros
 ├── static/
-│   ├── css/style.css
-│   ├── js/site.js                           # 列表筛选、选项勾选交互（信心状态与选项联动）、导出/复制反馈 JSON、显示解析开关
+│   ├── favicon.svg                         # 单色太阳-水平线小图标
+│   ├── css/style.css                        # 从零设计的纸墨/朱砂观测台年鉴样式，含移动端与暗色 token
+│   ├── js/site.js                           # 列表筛选、选项随机/Fisher-Yates、信心状态、本地门控判卷、两刻度、导出/复制
 │   └── vendor/katex/                        # 本地 vendor 的 KaTeX CSS/JS/字体 + MIT LICENSE（Phase 5 放入）
+├── cloudflare/                              # Worker：Cron/dispatch、Owner OAuth、提交队列与社区反馈回调
 ├── tests/
-├── scripts/                                 # serve_site.py, verify_local_site.py
+├── scripts/                                 # prepare_public_root.py, publish_horizons.py, sync_private_state.py, derive_learner_context.py 等
 ├── pyproject.toml, requirements.txt, .python-version, .env.example, .gitignore, LICENSE, README.md
 ```
 
@@ -309,9 +324,11 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ```text
 <private_state_dir>/
+├── profile/
+│   └── learner_context.json                 # 从真实个人背景挑选的私有学习上下文（字段白名单规范化；只供模型读）
 ├── feedback/
 │   ├── domain_profiles.json                 # DomainProfileStore（系统推断画像）
-│   └── records/<feedback_id>.json           # FeedbackRecord（原始作答记录）
+│   └── records/<feedback_id>.json           # FeedbackRecord（原始作答记录，可选 difficulty_ratings）
 ├── runtime/
 │   ├── run_state.json                       # RunStatePointer（单文件原子写）
 │   └── runs/<run_id>/
@@ -346,10 +363,10 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 |---|---|---|---|
 | Explorer | 受控学科树与目标占比、长/短期欠覆盖排名、探索模式配额、近期 20 篇（标题+摘要+标签）、知识锚点摘要 | DomainProfile、反馈、历史正文 | ≤ 8k tokens 估算 |
 | 价值评估 / 判重 | 候选列表；判重时附每候选召回的 Top-K 历史摘要与概念名 | 画像、历史全文 | 候选 ≤ 15/批；召回 ≤ 5 条/候选 |
-| ZPD Assessor | 当前候选、`profile_summary`（相关学科 μ、C、三维细分、`guessing_ratio`（近期拿不准比例）、`unreadable_ratio`（近期看不懂题干比例）、通用 `misconceptions`）、召回概念锚点与 2 跳内先修子图、已接触概念集合 | 用户具体选了哪个选项、原始 FeedbackRecord 列表、无关学科画像 | 锚点 ≤ 15；子图节点 ≤ 30 |
+| ZPD Assessor | 当前候选、`profile_summary`（相关学科 μ、C、三维细分、`guessing_ratio`（近期拿不准比例）、`unreadable_ratio`（近期看不懂题干比例）、通用 `misconceptions`）、`learner_context`（人工挑选并规范化的学习背景、目标、资源/时间约束、偏好、自我评估及难度校准提示）、召回概念锚点与 2 跳内先修子图、已接触概念集合 | 用户具体选了哪个选项、原始 FeedbackRecord 列表、被清理掉的敏感/断联信息、无关学科画像 | 锚点 ≤ 15；子图节点 ≤ 30 |
 | Planner（LearningPlan） | 选定候选、去重结论、探索权重分、ZPD 与 TeachingSpec | 选题打分之外的候选细节 | 单候选小工作集 |
 | Researcher | Topic + LearningPlan + 来源规范；第③步附代码截断后的核验材料包（每源 ≤ 8000 字符，总 ≤ 60k 字符） | DomainProfile、历史正文 | 查询 ≤ 8；抓取 ≤ 15；材料 ≤ 12 源 |
-| Writer | 选题元数据、LearningPlan、TeachingSpec（六维与先修桥接）、`question_plan`（题号、题型、目标维度）、ResearchDossier 与 `source_id` 白名单、客观题设计规范；（修订轮附）当前草稿与最新 ReviewReport | DomainProfile 原始数值与误区列表以外的个人数据（ZPD 已转成通用教学指令）、其他候选 | 篇幅预算内 |
+| Writer | 选题元数据、LearningPlan、TeachingSpec（六维与先修桥接）、`question_plan`（题号/题型/目标维度）、`learner_context`（精选背景、偏好与两轴难度提示）、ResearchDossier 与 `source_id` 白名单、客观题设计规范；（修订轮附）当前草稿与最新 ReviewReport | DomainProfile 原始数值与误区列表以外的个人数据（ZPD 已转成通用教学指令）、未采纳的个人背景、其他候选 | 篇幅预算内 |
 | Reviewer | 当前草稿全文（含客观题选项/正误/解析）、ResearchDossier、TeachingSpec 与 `question_plan`、审核规范 | 多轮前历史草稿流水账 | 单篇草稿 |
 | Knowledge Updater | 定稿正文与摘要、代码预匹配的已有 Concept Top-M、Keyword 近义候选对、已有 Theory 摘要 | DomainProfile、用户作答 | 已有概念 ≤ 40；近义关键词对 ≤ 30 |
 | 错题讲解呈现（纯代码 `feedback/explain.py`，非 Agent） | 单题题干、全部选项 `note`/`misconception`、正确选项、整题 `explanation`、用户所选与信心状态 | 其他文章与历史画像 | 无 LLM 调用，零 Token 消耗 |
@@ -447,7 +464,15 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
   2. **`guessing_ratio`（拿不准比例）**：近期作答中 `guessing` 占比。若偏高（≥ 0.4 且样本 ≥ 5），代码向 ZPD/Writer 传递“该领域直觉锚点尚不稳固”信号，倾向在 `intuition_anchors` 和 `case_complexity` 上优先选贴近日常直觉的支架案例帮助建立扎实直觉（而非堆抽象公式）。同样不改变 `μ` 的数值、不参与选题。
   3. **`profile_confidence_band` 冷启动保护**：`C < 0.2` 为 `low`（含冷启动），强制 `formalism_level` 与 `concept_intro_rate` 软上限 ≤ 3。难度无永久初/中/高级标签，随每次运行的画像动态生成。
 
+### 9.1 私有学习上下文与两轴难度校准（Phase 7 第二补丁）
+
+- 私有仓 `profile/learner_profile.json` 可保留人工整理的真实个人背景原件（只作 provenance，不是 prompt）；`profile/learner_context.json` 是引擎唯一读取的、小得多的规范化视图，由 `normalize_learner_source()` / `scripts/derive_learner_context.py` 派生。原件及派生文件都只留在私有仓；公开站、公开数据、日志与话题选择/探索评分代码绝不读取它。
+- `LearnerContext`（`schema_version=1`，`profile_kind="normalized_learner_context"`、`is_system_inference=false`）的字段：`updated_at`、`source_profile`（私有仓相对路径）、`source_sha256`、`output_language`（BCP-47 形式）、`learning_preferences`（最多 12 条 `{id, guidance, confidence}`；只有受控 id 映射为运行时短指令，不携带原件长文/证据）、`prior_knowledge`（最多 12 条 `{id, summary, use, confidence, disciplines, subdisciplines}`，来自人工声明的 `prior_knowledge_hypotheses`）、`interest_anchors`（最多 12 条 `{domain, confidence="well_attested", disciplines}`）、`difficulty_calibration`（`overall` 与 `by_discipline.<id>` 的 `CalibrationBucket`，每个桶含可选 `knowledge`/`language` 的 `DifficultyAxis{mean:1..5, sample_count>=1}`、`sample_count`、`last_rated_at`）。
+- 原始个人档案不进入提示词：`learner_prompt_context()` 只投影 `output_language`、脱敏的 `learning_guidance` 短指令、与当前候选学科/子学科相交且置信度不为 low 的 `relevant_prior_knowledge`、与相关学科相交的 `optional_interest_anchors`，以及聚合后的两轴难度校准（`scope`、两轴均值、samples、1~5 自评含义）。探索/选题/判重的 Context 不调用它；ZPD/Writer 通过确定性规则将知识点/语言难度转为教学强度提示。`domain_profiles.json` 仍是系统由客观作答推导的统计，“我自报的背景与难度感受”与“系统推断的掌握概率”分开持久化。
+- 每次反馈携带完整 `difficulty_ratings` 时，`update_difficulty_calibration()` 更新 `difficulty_calibration`：总体 `step=0.35`，首次样本设原值；各学科仅对文章所属类别按覆盖权重分账，`step=0.35*clamp(weight,0.25,1.0)`（多学科更温和，不重复计总样本）。公式 `new = old + step*(value-old)`，裁剪到 1..5 并保留 4 位小数；每个桶的样本数、`last_rated_at` 同步更新。缺失的自我评估（None）不更新；没有校准样本时 `difficulty_hints_for()` 返回 `scope="none"`，不做硬性难度约束；有相关学科样本时用按样本数加权的多学科均值，否则回退 overall。难度校准不改变 DomainProfile μ 或 Beta 权重，也不影响选题。
+
 ---
+
 
 ## 10. 用户反馈系统（客观题 + 把握度标注，防蒙对幻觉）
 
@@ -456,10 +481,10 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 - **题量**：不再固定 3 题。配置 `assessment.questions.min_count = 4`、`max_count = 8`、`target_count = 6`（默认目标 6 题，代码在生成 `question_plan` 时固定题数，默认就是 6 题，除非配置修改；文章发布硬门禁要求 `min_count <= len(questions) <= max_count`）。
 - **题型随机分配（代码控制）**：`knowledge/question_plan.py` 使用种子化 RNG（`random.Random(seed)`，种子默认取 `run_id`，可通过 `--seed` 指定便于复现测试）：
   1. 先为 `concept`（概念理解）、`mechanism`（原理解释）、`transfer`（知识迁移）各分配至少 1 题（保证三维全覆盖）；剩余题位按配置维度权重（默认 `0.35 / 0.35 / 0.30`）抽取，共生成 `target_count` 个计划项。
-  2. 为每个计划项按 `multiple_choice_probability`（默认 `0.35`）独立随机指定 `question_type` 为 `multiple_choice` 或 `single_choice`；若整批全是单选，允许保留（真随机）或配置 `min_multiple_choice`（默认 0，“单选多选随机”交给概率）。每个计划项包含 `question_id`（`q1`..`qN`）、`question_type`、`dimension`。
+  2. 为每个计划项按 `multiple_choice_probability`（默认 `0.35`）独立随机指定 `question_type` 为 `multiple_choice` 或 `single_choice`。默认混合概率（`0 < p < 1`）且题量 ≥ 4 时，若整批恰好全为同一种题型，代码会再用同一 RNG 随机翻转一个计划项，**保证每篇文章真实同时包含单选与多选**；显式配置 `p=0.0` / `p=1.0` 则分别保留全单选 / 全多选，便于消融与测试。每个计划项包含 `question_id`（`q1`..`qN`）、`question_type`、`dimension`。
 - **用户答题成本**：点选选项 + 点一下把握状态即可提交，无需打字。
 
-### 10.2 四态信心标记与前端交互（原生 HTML/CSS/JS）
+### 10.2 四态信心标记、双刻度与前端交互（原生 HTML/CSS/JS）
 
 每题渲染一个独立的单选组 `confidence_state`（互斥，彻底避免“既完全不会又半会不会”的矛盾状态）：
 
@@ -471,7 +496,8 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 | `unknown_unsolvable` | 完全不会：看懂了但不会做 | 同上，自动清空并禁用选项，代码强制忽略选项 | 理解题意但知识上不会做 |
 
 - 前端交互细节：原生 JS 监听 `confidence_state` radio 变化，当选中非 `sure` 以外或需要清空的项时做友好禁用；即便用户禁用 JS，纯 HTML 表单仍可正常勾选，导出的 JSON 若出现 `unknown_*` 带选项的情况，**由后端代码强制忽略选项，不会因此报错拒绝用户**（健壮性设计）。
-- 选项呈现：主视图只显示题干与 A/B/C/D（或 E）选项文本。正确答案与逐项解析放在折叠 `<details class="answer-analysis">` 中供用户自对照（说明：静态站折叠是阅读防剧透设计，刻意查看 HTML 源码仍能看到文本，但判分完全以本地/CI 代码读取的 JSON 为准，前端不提供自动评分上报）。
+- 难度刻度：题目区开头渲染两项可选自评，分别为 `knowledge_difficulty`（本文章的选题知识点难度如何）与 `language_difficulty`（本文章的讲解语言难度如何），各为 1~5 的五档 radio（1 最浅 / 5 最难）。它们不是客观题、不参与本地得分，只在两项都选中时随 JSON 提交为 `difficulty_ratings`；只填一项时显示未完成提示，社区提交被阻止，导出也不写入不完整字段。后端用这两项作为后续选题之外的撰写难度校准信号。
+- 选项呈现与门控：主视图只显示题干与 A/B/C/D（或 E）选项文本。正确答案与逐项解析初始位于 `hidden` 的 `.answer-analysis` 节点，没有可提前展开的 `<details>`；每次加载页面时浏览器用 Fisher-Yates 随机打乱选项展示顺序并同步重算字母、正确项标注和逐项解析顺序（稳定 `option_id` 不变）。点击“查看结果与解析（仅本页）”后，纯前端 JS 按稳定 ID 判卷，对所有题揭示正确选项、逐项理由和整题解析；未作答/完全不会标为不计分，`拿不准` 可对照本地判卷但不增加后端掌握度。修改选择或把握度会隐藏解析。判卷不需要身份认证、不调用接口、不上传也不写仓库；CLI 与社区登录提交另属独立流程。说明：刻意查看 HTML 源码仍能看到文本，真正的画像判分只以本地/CI 代码读取的提交 JSON 为准。
 
 ### 10.3 判分与画像更新权重矩阵（核心规则，全部固定代码）
 
@@ -512,13 +538,16 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
   - `format_version: 1`
   - `article_id`
   - `exported_at`（客户端生成，仅参考）
-  - `responses`: 每题一项 `{question_id, confidence_state, selected_option_ids}`（**不含也不信 `is_correct`**）。
+  - `responses`: 每题一项 `{question_id, confidence_state, selected_option_ids}`（**不含也不信 `is_correct`**）
+  - `difficulty_ratings`（可选）：`{knowledge_difficulty: 1..5, language_difficulty: 1..5}`，只有两项自评都选时才由前端导出；后端模型也要求出现时两项齐全。
 - 入库 `FeedbackRecord`（存私有仓）字段：
-  - `feedback_id`（不含时间戳的内容哈希）
+  - `feedback_id`（不含时间戳的作答内容哈希；为兼容已存在的旧记录，不把可选刻度混入 ID）
   - `article_id`、`received_at`（代码当前 UTC 时间）
   - `source`：`"web_export" | "cli"`
   - `results`：每题代码计算后的完整判定结果 `{question_id, dimension, confidence_state, selected_option_ids（用户原始勾选）, effective_selected_option_ids, is_correct: bool|null, weight_applied: float, applied_to_profile: bool, skipped_reason: string|null}`
-  - `profile_updated`：bool（代码事务成功后置 true）。
+  - `difficulty_ratings`（可选）：用户完整自评；无自评的旧/新提交均为 null
+  - `profile_updated`：bool（掌握度画像代码事务成功后置 true）
+  - `learner_profile_updated`：bool（本次是否更新了私有 `profile/learner_context.json` 的难度校准）。
 
 ---
 
@@ -682,22 +711,22 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 ### 15.2 客观检验题区域设计（零后端依赖，纯原生交互）
 
 每道题渲染一个 `<fieldset class="quiz-item" data-question-id="q1">`：
-1. 题目标签行：`第 1 题 · 单选题 · 概念理解`（多选标 `多选题（全部选对得分）`）。
+1. 题目标签行：`第 1 题 · 单选题 · 概念理解`（多选标 `多选题（全部选对得分）`）；默认混合概率下每篇至少各有一道单选与多选（见 §10.1）。
 2. 题干文本。
-3. 选项列表（按代码乱序后的 `options` 数组顺序标注 **A / B / C / D (/ E)**）：
-   - 单选用 `<input type="radio" name="answer-q1" value="<option_id>">`；多选用 `<input type="checkbox" name="answer-q1" value="<option_id>">`。
+3. 选项列表（主视图按浏览器每次加载的 Fisher-Yates 随机顺序重新标注 **A / B / C / D (/ E)**；稳定 `option_id` 不变）：
+   - 单选用 `<input type="radio" name="answer-q1" value="<option_id>">`；多选用 `<input type="checkbox" name="answer-q1" value="<option_id>">`；选项附带 `data-correct` 供本地判分。
 4. 把握状态选择组（`<div class="confidence-group" role="radiogroup" aria-label="本题把握程度">`）：4 个互斥 radio（默认勾选 `sure`）：
    - `sure`：正常作答（不答可留空选项）
    - `guessing`：拿不准 / 大概推断
    - `unknown_unreadable`：完全不会 · 看不懂题干
    - `unknown_unsolvable`：完全不会 · 看懂但不会做
    - 原生 JS：切到 `unknown_unreadable` 或 `unknown_unsolvable` 时，自动清空并禁用该题选项 input；切回 `sure` 或 `guessing` 时重新启用选项 input。
-5. 折叠解析：`<details class="answer-analysis"><summary>查看答案与逐项解析</summary>` 内列出正确选项（用字母与文本标明）、每个选项为什么对/错的 `note` 与整题 `explanation`。不自动判分、不弹窗、不显示分数排名。
-6. 页面底部“导出本次作答反馈”卡片：两个按钮“下载反馈 JSON”（`Blob` + `<a download>`）与“复制反馈 JSON”（`navigator.clipboard.writeText`，带降级 `textarea` 复制方案），以及一行终端命令提示：`python -m cognitive_engine feedback submit --file <下载的文件路径>`。所有 JS 只在浏览器本地操作 DOM 与 Blob，**不发起任何 fetch/XHR 网络请求**（可在测试中静态检查 JS 源码无 `fetch(` / `XMLHttpRequest`）。
+5. 门控解析：题目区结束后有一个 `.quiz-check` 面板与“查看结果与解析（仅本页）”按钮；解析为 `hidden` 的 `.answer-analysis`，仅在点击后全部揭示（正确选项字母/文本、逐项 `note`/误区、整题 `explanation`），并显示“答对 X / Y 题”的本地结果。未作答和“完全不会”不计分；再改选项或把握度会立即隐藏结果，下次再查看。此过程不改后端画像、不需登录。
+6. 页面底部“本地导出 · 用于提交”卡片：两个按钮“下载反馈 JSON”（`Blob` + `<a download>`）与“复制反馈 JSON”（`navigator.clipboard.writeText`，带降级 `textarea` 复制方案），以及终端命令提示：`python -m cognitive_engine feedback submit --file <下载的文件路径>`。仅当开头两项难度自评都填时 JSON 才带 `difficulty_ratings`；按内容指纹附加静态资源版本，纯本地导出不依赖网络。`site.js` 自身不发起 fetch/XHR；云社区登录与提交放在独立的 `community.js` 与 Cloudflare Worker 路径中。
 
 ### 15.3 视觉、公式与本地验证
 
-- 书籍式排版（正文栏宽约 `44rem`、行高 1.8、系统中文衬线/黑体字体栈不依赖外部字体 CDN、暖纸浅色 + `prefers-color-scheme` 深色、移动端流式布局与 ≥40px 触控热区、代码/表格横向滚动、语义化标签与跳转正文链接）。
+- 独立编辑设计，不沿用个人主页或旧临时样式：纸墨/朱砂的观测台年鉴语言（暖纸浅色与 `prefers-color-scheme` 深色两套 token、零圆角细线网格、衬线标题、等宽目录与图版编号、字号与数值使用等宽数字），私有栏宽约 `44rem`、行高 1.8、系统中文衬线/黑体与随站分发的站名楷体子集、不依赖外部字体 CDN、移动端流式布局与 ≥44px 触控热区、代码/表格横向滚动、语义化标签与跳转正文链接。全站页眉为「主站鸟居 + 全人類の緋想天」—竖线—Horizons 标识；页脚保留主站署名/格言与 Horizons 版本信息；设置单色太阳-水平线 SVG favicon；首页图版 01 为内联矢量图模板，全站固定复用同一图版（404 使用静态错误变体），不会按文章/日期每次重绘或落盘。
 - Markdown：`markdown`（`extra`, `toc`, `sane_lists`）+ `pymdownx.arithmatex`（`generic: true` 保护 LaTeX 下划线）→ `nh3` 白名单消毒（允许排版/表格/代码/折叠标签，禁 script 与事件属性，外链 `rel="noopener noreferrer"`）。
 - 公式：本地 `static/vendor/katex/`（CSS、JS、auto-render 与字体，附 KaTeX MIT LICENSE），离线可用。
 - 本地只读服务器：`CLI serve`（标准库 `ThreadingHTTPServer` + `SimpleHTTPRequestHandler(directory="site")`，绑定 `127.0.0.1`，不支持 POST），配 `scripts/verify_local_site.py` 起临时端口服务器用 `httpx` 请求 5 类页面与静态资源断言 HTTP 200 与关键节点存在，并用 `linkcheck.py` 验证全站内部链接零断链。
@@ -1078,3 +1107,13 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - **渲染与前端**：`publishing/renderer.py` 用 YAML 中的名称与描述、文章中的实际二级标签动态生成覆盖和详情；缓冲区列出待审新标签（ID、篇数、说明），正式门类仅列固定标签。`templates/_macros.html`、`disciplines_index.html`、`discipline.html`、`index.html` 与 `static/css/style.css` 支持新布局；不硬编码旧 12/77 名称与数量。新文章与 14 门类展示、缓冲区开放标签均有单测覆盖。
 - **Schema 与迁移**：`schemas/disciplines.schema.json` 增加 `accepts_unlisted_tags`。升级后发现线上并非空数据，因此对既有验收样题做了显式一次性迁移：一级门类 `computer_information → engineering_technology_information`、`mathematics → math_natural_sciences`；二级标签 `computer_architecture_systems → computer_information`（归入工程与信息技术）、`mathematical_logic → mathematics`（归入数学与自然科学）。样题 article/index/concepts/topic.primary_discipline_id 与 exploration/state.json、私有 `feedback/domain_profiles.json`、`feedback/records/fb_26658def4f6816c1.json` 均已迁移；文章权重保持 0.7/0.3，画像分数不变，历史反馈权重仍为 0.56/0.24。旧验收样题不是正式管线产物，仍独立存于 Pages 验收路径；未触发付费运行或正式发布。
 - **验证**：`.venv/bin/python -m pytest -q` **151 passed**；`.venv/bin/ruff check src tests` 全绿。新增/更新覆盖：taxonomy 缓冲区边界与权重守恒、site 动态 14 门类和待审新标签页面、pipeline 与 CLI/feedback 测试对新 ID 的回归。迁移后 Pages build `c433ab6` 与 purge 均成功；线上首页显示 14 门类覆盖与 1 篇样题，新工程门类详情 200、旧 `/disciplines/physics/` 404，缓存已刷新。
+
+---
+
+## 25. 反馈与学习上下文的第二补丁（2026-12-24）
+
+- **真实个人背景 → 私有学习上下文**：人工整理的 `profile/learner_profile.json` 留作私有仓 provenance；`scripts/derive_learner_context.py` 白名单派生小型 `profile/learner_context.json`（`LearnerContext`，导出 `schemas/learner_context.schema.json`），保留规范化的学习偏好短指令、与当前学科相关的先修假设/兴趣锚点、语言与两轴难度 EWMA。原件、证据列表、低置信度猜测不直入模型；主题选择/判重永不读取它。
+- **难度刻度**：每篇文章开头有两道 1..5 级互斥自评（知识点难度、语言难度），与客观题分数分离；仅当两轴齐全时进入 `FeedbackSubmission.difficulty_ratings`，并写入 `FeedbackRecord` 与私有学习上下文。overall EWMA `step=0.35`，按文章学科覆盖权重分账的 per-discipline step 为 `0.35×clamp(weight,0.25,1.0)`；缺样本回退 overall，样本不足不做硬性难度约束，不改变 DomainProfile 的掌握度。
+- **作答体验**：选项在每次页面加载时由浏览器 Fisher-Yates 随机重排，同步更新字母、正确项标注与解析排序（稳定 `option_id` 不变）；题种默认混合概率且题量 ≥4 时保证每篇同时有单选与多选（显式概率 0/1 例外）。答案与解析初始隐藏，只有点击“查看结果与解析（仅本页）”后由纯前端本地判卷并全部揭示；“完全不会/未作答”不计分，“拿不准”只供本页对照。任何身份都可用本地判卷，不请求 API、不写入仓库；改答案立即隐藏结果。CLI/社区提交另有身份或权限边界。
+- **品牌与独立设计**：Horizons 继续使用从零设计的纸墨/朱砂观测台年鉴样式（不复用个人主页或旧模板）。页眉用主站同款鸟居/「全人類の緋想天」与 Horizons 标识组合并以竖线分隔；页脚融入主站署名、格言与版权延续信息；新增单色 SVG favicon；首页图版 01 全站复用同一内联图版，无逐次重绘与落盘。
+- **验证**：后端新增 6 个学习上下文/刻度测试（规范化白名单、旧记录兼容、完整自评入库、EWMA、部分自评拒绝、过期私有路径拒绝）并在前端断言/题种保证/QA 验证中覆盖；当前全量 **157 passed**、`ruff check .` 全绿、浏览器本地 12 次刷新确认选项顺序变化、10 个 rating input、空白不揭示、正确/错选反馈、修改自动隐藏、payload only-complete、无 JS 异常（最终截图与静态资源 hash 以本轮部署为准）。

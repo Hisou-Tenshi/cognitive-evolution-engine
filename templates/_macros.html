@@ -1,7 +1,9 @@
 {#- Shared editorial components for Horizons / 认知演化引擎. -#}
 
-{% macro horizon_plate(date='', mark='01') -%}
-<svg class="plate-svg" viewBox="0 0 420 330" role="img" aria-label="地平线图版：一枚半升的太阳停在水平线上，上方是网格与同心弧线{% if mark == '404' %}，图版中央写着 404{% endif %}">
+{#- 图版 01 是固定的参考图版，不随文章日期或期号重绘；404 仅切换为静态的错误图版。 -#}
+{% macro horizon_plate(variant='plate') -%}
+{%- set is_404 = variant == '404' -%}
+<svg class="plate-svg" viewBox="0 0 420 330" role="img" aria-label="地平线图版：一枚半升的太阳停在水平线上，上方是网格与同心弧线{% if is_404 %}，图版中央写着 404{% endif %}">
   <g fill="none" stroke="currentColor" stroke-width="1" opacity=".16" aria-hidden="true">
     <path d="M30 40h360M30 68h360M30 96h360M30 124h360M30 152h360M30 180h360M30 204h360"/>
     <path d="M60 24v206M150 24v206M270 24v206M360 24v206" opacity=".6"/>
@@ -11,7 +13,7 @@
     <path d="M90 230a120 120 0 0 1 240 0" stroke-width="1" opacity=".38" stroke-dasharray="2 6"/>
     <path d="M140 230a70 70 0 0 1 140 0" stroke-width="1" opacity=".3"/>
   </g>
-  {% if mark == '404' %}
+  {% if is_404 %}
   <text x="210" y="222" text-anchor="middle" class="plate-mark" font-size="86" font-weight="700" aria-hidden="true">404</text>
   {% else %}
   <path class="plate-sun" d="M166 230a44 44 0 0 1 88 0Z" aria-hidden="true"/>
@@ -25,10 +27,10 @@
     </g>
   </g>
   <g class="plate-labels" fill="currentColor" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.4" aria-hidden="true">
-    <text x="30" y="20">FIG. {{ mark }} · 地平线图版</text>
+    <text x="30" y="20">FIG. {{ '404' if is_404 else '01' }} · 地平线图版</text>
     <text x="390" y="20" text-anchor="end">HORIZONS</text>
     <text x="30" y="314">0° — 90°</text>
-    <text x="390" y="314" text-anchor="end">{{ date }}</text>
+    <text x="390" y="314" text-anchor="end">{{ 'NOT FOUND' if is_404 else 'REFERENCE PLATE' }}</text>
   </g>
 </svg>
 {%- endmacro %}
@@ -101,7 +103,7 @@
   <div class="quiz-options">
     {% for opt in q.options %}
     <label class="quiz-option">
-      <input type="{{ 'checkbox' if q.is_multiple else 'radio' }}" name="answer-{{ q.question_id }}" value="{{ opt.option_id }}" data-role="option">
+      <input type="{{ 'checkbox' if q.is_multiple else 'radio' }}" name="answer-{{ q.question_id }}" value="{{ opt.option_id }}" data-role="option" data-correct="{{ 'true' if opt.is_correct else 'false' }}">
       <span class="quiz-option-key" aria-hidden="true">{{ opt.letter }}</span>
       <span class="quiz-option-text">{{ opt.text }}</span>
     </label>
@@ -119,21 +121,22 @@
     <p class="confidence-hint">勾选“拿不准 / 完全不会”时，本题不计入掌握度提升，已选选项会被清空。</p>
   </div>
 
-  <details class="answer-analysis">
-    <summary>查看答案与逐项解析</summary>
+  <p class="quiz-item-check" data-role="item-result" hidden></p>
+
+  <div class="answer-analysis" data-role="analysis" hidden>
     <div class="analysis-body">
-      <p class="correct-answer">正确答案：{{ q.correct_letters|join('、') }}</p>
+      <p class="correct-answer">正确答案：<span data-role="correct-letters">{{ q.correct_letters|join('、') }}</span></p>
       <ul class="option-note-list">
         {% for opt in q.options %}
-        <li class="option-note{% if opt.is_correct %} is-correct{% endif %}{% if opt.misconception %} is-misconception{% endif %}">
-          <span class="option-note-key">{{ opt.letter }}.</span>
+        <li class="option-note{% if opt.is_correct %} is-correct{% endif %}{% if opt.misconception %} is-misconception{% endif %}" data-option-id="{{ opt.option_id }}" data-correct="{{ 'true' if opt.is_correct else 'false' }}">
+          <span class="option-note-key" data-role="note-letter">{{ opt.letter }}.</span>
           <span class="option-note-text">{{ opt.note }}{% if opt.is_correct %} <strong>（正确）</strong>{% endif %}{% if opt.misconception %} <span class="misconception">常见误区：{{ opt.misconception }}</span>{% endif %}</span>
         </li>
         {% endfor %}
       </ul>
       <p class="analysis-explain"><strong>整题解析：</strong>{{ q.explanation }}</p>
     </div>
-  </details>
+  </div>
 </fieldset>
 {%- endmacro %}
 

@@ -27,6 +27,7 @@ from cognitive_engine.feedback.grading import (
 from cognitive_engine.schemas.article import Article
 from cognitive_engine.schemas.common import AbilityDimension, ConfidenceState
 from cognitive_engine.schemas.feedback import (
+    DifficultyRatings,
     DimensionProfile,
     DimensionsMap,
     DomainProfile,
@@ -59,8 +60,12 @@ CONFIDENCE_MATRIX_HARD_ZERO: frozenset[ConfidenceState] = frozenset(
 )
 
 
-def compute_feedback_id(article_id: str, responses: list | tuple) -> str:
-    """Timestamp-free content hash: same article + same answer set is idempotent forever."""
+def compute_feedback_id(
+    article_id: str,
+    responses: list | tuple,
+    difficulty_ratings: DifficultyRatings | None = None,
+) -> str:
+    """Timestamp-free content hash; legacy submissions without ratings keep their old ID."""
     canonical_responses = [
         {
             "confidence_state": str(r.confidence_state),
@@ -69,7 +74,13 @@ def compute_feedback_id(article_id: str, responses: list | tuple) -> str:
         }
         for r in sorted(responses, key=lambda x: x.question_id)
     ]
-    digest = hash_object({"article_id": article_id, "responses": canonical_responses})
+    payload: dict = {"article_id": article_id, "responses": canonical_responses}
+    if difficulty_ratings is not None:
+        payload["difficulty_ratings"] = {
+            "knowledge_difficulty": difficulty_ratings.knowledge_difficulty,
+            "language_difficulty": difficulty_ratings.language_difficulty,
+        }
+    digest = hash_object(payload)
     return f"fb_{digest[:16]}"
 
 
@@ -411,11 +422,14 @@ def apply_feedback_to_profile_store(
 
     next_store = DomainProfileStore(updated_at=ts, prior=prior, profiles=profiles)
     record = FeedbackRecord(
-        feedback_id=compute_feedback_id(article.article_id, submission.responses),
+        feedback_id=compute_feedback_id(
+            article.article_id, submission.responses, submission.difficulty_ratings
+        ),
         article_id=article.article_id,
         received_at=ts,
         source=source,
         results=results,
         profile_updated=any(r.applied_to_profile for r in results),
+        difficulty_ratings=submission.difficulty_ratings,
     )
     return next_store, record

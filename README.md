@@ -51,7 +51,7 @@
   - 已导出 **31 个** Draft 2020-12 JSON Schema 至 `schemas/`；全量测试 **109 passed**（总覆盖率 91%，ruff 全绿）。
   - 真实接口实测备注：DeepSeek（`deepseek-v4.1-flash`）`json_schema` 可用，Explorer 3 候选真实冒烟 1 次调用 / 5,371 Token 成功；Qwen Embedding（`qwen3.7-text-embedding`）默认返回 1024 维（Phase 5 收尾已按用户决定切换为显式 **2560** 维并验证）。
 - [x] **Phase 5 — 文章渲染与本地静态网站**（已完成；含真实接口 Dry Run 预实测）：
-  - Jinja2 模板（`templates/`）：首页、文章列表（年/月分组 + 本地筛选）、文章详情（正文/公式/引用角标/核心概念/分基础与证据两组参考资料/客观检验题区含四态把握度交互与折叠解析/反馈 JSON 导出/上一篇下一篇）、学科总览与 14 个门类详情（缓冲区动态列出待审新标签）、知识索引（概念/理论/关键词）、关于页与 404。
+  - Jinja2 模板（`templates/`）：首页、文章列表（年/月分组 + 本地筛选）、文章详情（正文/公式/引用角标/核心概念/分基础与证据两组参考资料/客观检验题区含四态把握度、随机选项与门控解析/反馈 JSON 导出/上一篇下一篇）、学科总览与 14 个门类详情（缓冲区动态列出待审新标签）、知识索引（概念/理论/关键词）、关于页与 404。
   - 本地 vendor **KaTeX 0.19.1**（CSS/JS/auto-render/字体/MIT LICENSE，离线可用）；Markdown + `pymdownx.arithmatex` + `nh3` 白名单消毒；书籍式排版、移动端响应式、`prefers-color-scheme` 深色与 ≥44px 触控热区。
   - 发布层（`publishing/`）：全站内部链接检查、公开树隐私扫描、发布前数据硬门禁、公开 5 目录（`data/articles`、`data/knowledge`、`data/exploration`、`data/embeddings`、`site`）两步 rename 原子提交 + Journal 回滚 + 崩溃恢复；Dry Run 仅渲染私有 `dry_run_preview/site/` 且公开零写入。
   - CLI：`run`（默认离线 Mock Dry Run；`--dry-run --live-llm` 真实接口隔离 Dry Run；`--no-dry-run` 原子发布）、`build-site`、`serve`（`127.0.0.1` 只读）、`feedback submit/list/review`。
@@ -65,8 +65,13 @@
   - `scripts/publish_horizons.py`、`prepare_public_root.py`、`sync_private_state.py`、`github_summary.py` 分别负责 `/horizons/` 原子发布、隔离公开数据根、私有状态同步与脱敏摘要。
   - **Horizons 视觉从零重设计**：全部模板、`static/css/style.css`、`static/js/site.js` 与 `community.js` 独立实现（纸墨/朱砂/观测台设计语言，不复用个人主页或旧临时样式），已发布到 <https://hisoutenshi.uk/horizons/>。部署后修复了资源缓存与反馈 queued 状态文案：静态资源加内容指纹，根 Pages 仓 stamp 脚本跳过 `horizons/`，线上已实际登录并完成反馈提交。
   - `cloudflare/`：零运行时依赖 Worker 已实际部署并启用 UTC `0 20 * * *`（次日北京时间 04:00）Cron、Owner-only GitHub OAuth、反馈与手动运行 dispatch；64 项 Node 测试全过，真实 OAuth 回调、owner 限制与反馈入库均有一个端到端成功样本。**定时触发的首次实际 tick 尚未观测**；已启用配置为下一次北京时间 04:00 触发正式运行。
-  - **托管真实 Dry Run**：run [`51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915) 成功（17m50s，20 次 LLM 调用 / 276,503 Token，2 轮修订）；后续 run [`51590846386`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51590846386) 暴露正文数学 `}}` 被误判为模板占位符的发布门禁 bug，已修复并通过离线回归及对失败产物的验证，未再付费整跑。全量离线回归 **148 passed**。线上唯一文章是明确标注非正式的反馈验收手写样题，不是正式管线产物。
+  - **托管真实 Dry Run**：run [`51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915) 成功（17m50s，20 次 LLM 调用 / 276,503 Token，2 轮修订）；后续 run [`51590846386`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51590846386) 暴露正文数学 `}}` 被误判为模板占位符的发布门禁 bug，已修复并通过离线回归及对失败产物的验证，未再付费整跑。全量离线回归 **157 passed**（含分类 v2 与反馈第二补丁）。线上唯一文章是明确标注非正式的反馈验收手写样题，不是正式管线产物。
   - 交付细节、验收证据、密钥清单与剩余边界见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)；运维交接见 [`docs/phase6-handover.md`](docs/phase6-handover.md)。
+- [x] **后续补丁 — 学科分类 v2 与反馈/品牌（2026-12-24）**：
+  - 学科分类从 12 门类/77 标签改为 **14 个一级门类/13 个正式门类 112 个固定二级标签 + `buffer_emerging` 开放缓冲区**，等权 1/14；缓冲区的待审新标签在学科页与上下文动态显示。旧验收样题与私有画像已一次性迁移；公开/私有历史保留。
+  - 私有学习上下文：`profile/learner_profile.json` 仅作 provenance，`scripts/derive_learner_context.py` 通过白名单规范化生成 `profile/learner_context.json`（学习偏好短指令、相关先修假设/兴趣锚点、两轴难度 EWMA）；ZPD/Writer 只读投影，不进入选题/打掌握度分。每篇文章开头增加知识点难度、语言难度两个 1~5 可选刻度，仅两轴齐全时随 JSON 提交并更新私有校准。
+  - 作答与品牌：选项每次加载由浏览器 Fisher-Yates 随机重排，默认混合概率下每篇真实同时有单选与多选；答案/解析初始隐藏，只在“查看结果与解析（仅本页）”后由前端纯本地判卷揭示（无需登录、不调用接口、不写仓库），改答案即重新隐藏。Horizons 页眉合并主站鸟居/「全人類の緋想天」与 Horizons 标识、页脚延续主站署名与格言、设置单色 SVG favicon，首页图版 01 全站复用同一内联图版。
+  - 当前全量 **157 passed**、`ruff check .` 全绿、导出 **32 个** Schema；本地浏览器交互 QA 与视觉检查已完成（部署状态见交付文档/最终回复）。
 - [ ] **Phase 7 — 正式文章发布与长期运行验收**：尚未由完整正式管线成功发表并验证一篇文章；云端 Cron 已按用户要求配置为正式运行，下一次 04:00 会自动触发，无需也不应为之手动补跑。
 
 ## 核心设计原则
@@ -90,14 +95,14 @@ uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 # 若增量安装单个新依赖：uv pip install --python .venv/bin/python "faiss-cpu>=1.11,<2"
 
-# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 148 passed）
+# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 157 passed）
 .venv/bin/python -m pytest --cov=cognitive_engine --cov-report=term-missing
 
 # 3. 代码风格与静态检查
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
 
-# 4. 校验配置（不会打印任何密钥）并导出当前全部 JSON Schema（当前 31 个）
+# 4. 校验配置（不会打印任何密钥）并导出当前全部 JSON Schema（当前 32 个）
 .venv/bin/cognitive-engine validate-config
 .venv/bin/cognitive-engine export-schemas --output-dir schemas
 # 5. Cloudflare Worker 纯 Node 单测（无需 npm install）

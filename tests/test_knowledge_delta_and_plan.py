@@ -56,6 +56,14 @@ def test_question_plan_determinism_coverage_and_ranges() -> None:
             AbilityDimension.TRANSFER,
         }
 
+    # Seeded mixed mode is both reproducible and guaranteed to exercise both
+    # interaction patterns; real published articles always include both.
+    for n in range(4, 9):
+        for seed in range(20):
+            plan = generate_question_plan("seed", ass, seed=seed, count=n)
+            types = {p.question_type for p in plan}
+            assert types == {QuestionType.SINGLE_CHOICE, QuestionType.MULTIPLE_CHOICE}
+
     plans = {
         tuple((p.question_type, p.dimension) for p in generate_question_plan("seed", ass, seed=s))
         for s in range(20)
@@ -71,6 +79,11 @@ def test_question_plan_determinism_coverage_and_ranges() -> None:
     assert all(
         p.question_type == QuestionType.MULTIPLE_CHOICE
         for p in generate_question_plan("x", ass_multi, count=6)
+    )
+    ass_single = ass.model_copy(update={"multiple_choice_probability": 0.0})
+    assert all(
+        p.question_type == QuestionType.SINGLE_CHOICE
+        for p in generate_question_plan("x", ass_single, count=6)
     )
 
 

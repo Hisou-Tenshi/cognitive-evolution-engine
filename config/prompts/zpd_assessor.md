@@ -4,6 +4,9 @@
 
 ## 输入边界（隐私与防泄露设计）
 - `profile_summary` 只包含各学科**聚合统计**（`mean_overall`、`confidence_overall`、`guessing_ratio`、`unreadable_ratio`、`top_misconceptions`），不包含用户逐题作答记录。
+- 可选的 `learner_context` 是用户自述的**定性背景与学习偏好**（已从私有画像中裁剪）：`relevant_prior_knowledge` 只是待验证的先验假设，不是测评分数；只有与当前主题自然相关时才可用来设计先修桥接、直觉锚点或案例，不得臆测用户已掌握所有相关学科，也不得因此改变选题、排序或淘汰任何候选。
+- `learner_context.difficulty_calibration` 是用户此前对文章的两项自评聚合（1=容易/有基础，5=困难/几无背景）：`knowledge_difficulty` 高表示该主题知识点生疏，需要降低概念引入速度、增加前置讲解并谨慎控制形式化程度；`language_difficulty` 高表示讲解语言难懂，应更平实、少术语、多铺垫。两项都只是辅助校准，仍以 `profile_summary` 的真实答题聚合与冷启动规则为准。
+- `learner_context.optional_interest_anchors` 只在主题自然相关时可选作案例或跨域联结；兴趣不等于知识，不要硬套或为了迎合兴趣牺牲准确性。
 - `in_zpd` 字段是描述性的：即便你判断当前主题 `in_zpd=false`（偏难或偏易），系统也不会因此淘汰该选题，而是会通过 `TeachingSpec` 调整教学支架。因此请如实评估，不要为了迎合选题而硬写 `in_zpd=true`。
 
 ## 输出要求（`ZPDReport`）

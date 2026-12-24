@@ -30,6 +30,7 @@ from cognitive_engine.schemas.knowledge import (
     KnowledgeDelta,
     TheoryRegistry,
 )
+from cognitive_engine.schemas.learner import LearnerContext
 from cognitive_engine.schemas.runtime import (
     BudgetLedger,
     RunState,
@@ -74,6 +75,7 @@ EXPORTED_MODELS: tuple[tuple[str, type[BaseModel]], ...] = (
     ("domain_profiles.schema.json", DomainProfileStore),
     ("feedback_submission.schema.json", FeedbackSubmission),
     ("feedback_record.schema.json", FeedbackRecord),
+    ("learner_context.schema.json", LearnerContext),
     ("exploration_hints.schema.json", ExplorationHints),
     ("candidate_batch.schema.json", CandidateBatch),
     ("candidate_value_batch.schema.json", CandidateValueBatch),

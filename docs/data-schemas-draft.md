@@ -1,8 +1,9 @@
-# Cognitive Evolution Engine — 数据实体与 JSON Schema（修订稿 v1.2）
+# Cognitive Evolution Engine — 数据实体与 JSON Schema（修订稿 v1.3）
 
 > 配套文档：`docs/architecture.md`（v1.2）
 > 本文档定义全部 11 个任务书指定实体、过程实体、**双仓持久化位置**与 ID 规范。
 > v1.1 变更要点：反馈由主观三题改为客观单/多选题（题量 4~8 可配，默认 6）+ 四态把握度 `confidence_state`；画像数值更新完全由代码判分与权重矩阵完成；画像、反馈记录与运行状态存于独立**私有仓库**，公开仓库仅存放客观文章与知识状态。
+> **v1.3 变更要点（Phase 7 第二补丁）**：① 反馈增加可选的两轴自评 `DifficultyRatings`（`knowledge_difficulty` / `language_difficulty`，均 1..5 且出现时两项必须齐全）；`FeedbackRecord` 增 `difficulty_ratings`（可为 null）与 `learner_profile_updated`（默认 false）。不完整自评在输入 Schema 即被拒绝，旧的不带自评的提交仍兼容。② 新增私有 `LearnerContext`（`schemas/learner_context.schema.json`）与私有 `profile/learner_context.json`；当前代码导出 **32 个**权威 Draft 2020-12 Schema（历史阶段数量见下文各阶段的实测记录）。③ 学科分类 v2：14 门类（13 个正式 + 1 个开放缓冲区 `buffer_emerging`）、13 个正式门类共 112 个固定二级标签，未知标签只允许挂到缓冲区，详见 §4.1/4.2。
 > **v1.2 变更要点（Phase 3 落地）**：① 向量存储改为 **FAISS + SQLite**（`embeddings.sqlite` 存 L2 归一化 float32 BLOB + 4 个 `<namespace>.faiss` 文件，`EmbeddingManifest` 含 `backend="faiss_sqlite"` 与 `format_version=2`、`revision`）；② 取消 `MistakeExplanation` 运行时 LLM Schema/Agent，改为出题阶段预生成 `Option.note` / `Option.misconception` / `Question.explanation`，反馈后纯代码组装 `QuestionReviewBundle`（不导出为 LLM 输出 Schema）；③ 全部实体已在 `src/cognitive_engine/schemas/` 以 Pydantic v2 `StrictModel` 实现并通过代码导出 **22 个**权威 Draft 2020-12 JSON Schema 至 `schemas/*.schema.json`（`StrictModel` 统一 `extra="forbid", str_strip_whitespace=True`，并带跨字段 `model_validator` 约束）。
 
 ---
@@ -61,6 +62,8 @@
 | `<public>/data/embeddings/embeddings.sqlite` | SQLite（`meta` + `vectors` 表，存 float32 BLOB 向量） | 公开仓 | **公开侧交换集合**（SQLite 为事实源） |
 | `<public>/data/embeddings/<namespace>.faiss`（4 个） | FAISS `IndexIDMap2(IndexFlatIP)` 二进制索引 | 公开仓 | **公开侧交换集合**（损坏/漂移时自动从 SQLite 重建） |
 | `<public>/site/**` | 静态 HTML/CSS/JS/字体 | 公开仓 | **公开侧交换集合**（与 `data` 4 目录合计 5 个交换单元） |
+| `<private>/profile/learner_context.json` | `LearnerContext`（人工精选、规范化的学习上下文 + 难度校准） | **私有仓** | 单文件原子写；由 `profile/learner_profile.json` 白名单派生，反馈带完整自评时原子更新校准 |
+| `<private>/profile/learner_profile.json` | 人工整理的真实个人背景原件（provenance，不是引擎输入语言模型的内容） | **私有仓** | 只读；不进入任何 prompt/公开仓/日志 |
 | `<private>/feedback/domain_profiles.json` | `DomainProfileStore` | **私有仓** | 单文件原子写（写 `.tmp` + `os.replace`），独立 Git 仓提交推送 |
 | `<private>/feedback/records/<feedback_id>.json` | `FeedbackRecord` | **私有仓** | 单文件原子写，独立 Git 仓提交推送 |
 | `<private>/runtime/run_state.json` | `RunStatePointer` | **私有仓** | 单文件原子写 |
@@ -301,6 +304,7 @@
 - `format_version`：整数常量 `1`
 - `article_id`：string（必须存在）
 - `exported_at`：string（UTC ISO 时间，可选/仅参考，不参与幂等 hash）
+- `difficulty_ratings`（可选，`DifficultyRatings | null`）：`{knowledge_difficulty: int 1..5, language_difficulty: int 1..5}`。1 表示最容易/已有基础（语言：非常直白），5 表示最难/几乎无背景（语言：非常晦涩）；出现时两项都必须提供，落库后按学科覆盖权重驱动私有 `LearnerContext.difficulty_calibration`（EWMA step：overall=0.35，per-discipline=0.35×clamp(coverage_weight,0.25,1.0)），不改变 DomainProfile 的掌握度。
 - `responses`：list，1~N 项（可以只提交部分题目的反馈，未出现在 `responses` 里的题视同未作答不处理；同一 `question_id` 不重复），每项：
   - `question_id`：`^q[1-8]$`
   - `confidence_state`：`sure` | `guessing` | `unknown_unreadable` | `unknown_unsolvable`
@@ -318,6 +322,16 @@
   - `applied_to_profile`（bool：是否改了 α/β）
   - `skipped_reason`（string | null：如 `"unanswered_sure"`, `"guessing_zero_weight"`, `"unreadable_question_zero_mastery_weight"`）
 - `profile_updated`：bool
+- `difficulty_ratings`（可选，`DifficultyRatings | null`，默认 null）：本次完整自评
+- `learner_profile_updated`：bool（默认 false；本次是否原子更新了私有 `profile/learner_context.json` 的难度校准）
+
+**`LearnerContext`**（私有仓 `profile/learner_context.json`，导出为 `schemas/learner_context.schema.json`；不是 Frontend 输入，也绝不进入公开仓）：
+- `schema_version: 1`、`profile_kind: "normalized_learner_context"`、`is_system_inference: false`、`updated_at`、`source_profile`、`source_sha256`（64位小写 hex）、`output_language`
+- `learning_preferences: list[LearnerPreference]` ≤12：`{id, guidance(1..240), confidence: high|medium|low}`；仅受控 id 映射为运行时短指令，不携带原始证据列表
+- `prior_knowledge: list[PriorKnowledgeHypothesis]` ≤12：`{id, summary(1..400), use(1..280), confidence, disciplines, subdisciplines}`；由人工 `prior_knowledge_hypotheses` 的 `claim`/`possible_use` 与 taxonomy refs 规范化，非系统推断
+- `interest_anchors: list[InterestAnchor]` ≤12：`{domain, confidence: "well_attested", disciplines}`；只接收 `interest_anchors.well_attested`
+- `difficulty_calibration`：`{overall: CalibrationBucket, by_discipline: {<discipline_id>: CalibrationBucket}}`；`CalibrationBucket = {knowledge: DifficultyAxis|null, language: DifficultyAxis|null, sample_count>=0, last_rated_at: string|null}`，`DifficultyAxis = {mean:1..5, sample_count>=1}`。只供教学提示与后续撰写难度校准，不参与选题/打掌握度分。
+- 原始 `profile/learner_profile.json`（人工整理真实资料）保留在私有仓作 provenance，不作为 prompt 直接读取；`scripts/derive_learner_context.py` 可重复派生而不丢已有校准（`--reset-calibration` 才清空）。`learner_prompt_context()` 只向 ZPD/Writer 投影与当前候选学科相关的 qualitative 字段和聚合难度提示；`feedback/update.py` 在有完整 `difficulty_ratings` 时更新校准并写 `learner_profile_updated=true`。
 
 **错题/作答讲解呈现（v1.2：纯代码视图，非 LLM Schema、不落盘画像）**：
 - 原 `MistakeExplanation` LLM 输出 Schema 已取消。所有讲解素材在出题阶段随 `Article.questions` 一次性生成并公开存储：`Option.note`（4~300 字选项解析）、`Option.misconception`（干扰项通用误区 ≤120 字，正确项为 null）、`Question.explanation`（20~500 字整题原理总结）。
@@ -366,7 +380,7 @@
 
 ## 6. JSON Schema 初稿（Draft 2020-12 核心示例）
 
-> **v1.2 提示**：本节保留 Phase 1 设计期的手写 JSON Schema 节选用于说明字段结构；**权威、机器可执行且与代码严格同步的 Schema 文件位于仓库根 `schemas/*.schema.json`（共 22 个）**，由 `cognitive-engine export-schemas --output-dir schemas` 直接从 Pydantic v2 模型生成，测试同时用 Pydantic 与 `jsonschema` `Draft202012Validator` 双向验证真实实例。
+> **v1.2 提示**：本节保留 Phase 1 设计期的手写 JSON Schema 节选用于说明字段结构；**权威、机器可执行且与代码严格同步的 Schema 文件位于仓库根 `schemas/*.schema.json`（当前 32 个）**，由 `cognitive-engine export-schemas --output-dir schemas` 直接从 Pydantic v2 模型生成，测试同时用 Pydantic 与 `jsonschema` `Draft202012Validator` 双向验证真实实例。
 
 ### 6.1 Article JSON Schema（含客观题 Option / Question 定义）
 
@@ -753,6 +767,15 @@
           }
         }
       }
+    },
+    "difficulty_ratings": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["knowledge_difficulty", "language_difficulty"],
+      "properties": {
+        "knowledge_difficulty": {"type": "integer", "minimum": 1, "maximum": 5},
+        "language_difficulty": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
     }
   }
 }
@@ -769,7 +792,7 @@
    - `confidence_state == "unknown_unreadable"` 时，对 `alpha`、`beta` 的增量必为 0，`is_correct` 必为 `null`；
    - `confidence_state == "sure"` 且 `effective_selected_option_ids` 为空时，`applied_to_profile` 为 `false`；
    - 相同 `(article_id, responses)` 内容哈希的提交重复导入，第二次起画像哈希保持不变。
-4. `FeedbackSubmission` 拒绝任何未知字段（尤其禁止夹带 `is_correct` 或分数）；单选题若 `selected_option_ids` 长度 > 1 直接拒绝导入；`responses` 内 `question_id` 不可重复（代码校验 `len(ids) == len(set(ids))`）。
+4. `FeedbackSubmission` 拒绝任何未知字段（尤其禁止夹带 `is_correct` 或分数）；单选题若 `selected_option_ids` 长度 > 1 直接拒绝导入；`responses` 内 `question_id` 不可重复（代码校验 `len(ids) == len(set(ids))`）。`difficulty_ratings` 若出现，两轴都必须是 1..5 整数（缺一轴或超界直接拒绝）；完全缺省仍合法。旧的无自评记录 JSON 可正常读取，默认 `difficulty_ratings=null`、`learner_profile_updated=false`。完整自评的反馈使 `profile/learner_context.json` 的难度 EWMA 有一次且仅一次增量（重放同 `feedback_id` 幂等），而掌握度更新规则与无自评反馈相同。
 5. `TopicCandidate` 在 `exploration_mode == "interdisciplinary"` 时 `len(discipline_ids) >= 2`。
 6. `ConceptRegistry` 的 `canonical_name`/`aliases` 全局无冲突，`requires_prerequisite` 图无环；`ArticleIndex` 与磁盘 `Article` 一一对应且字段一致。
 7. 所有公开 `data/` 与 `site/` 文件通过隐私泄露扫描：不含 `private_state_dir` 路径、不含 `.private-state`、不含任何环境变量 Token 值；`DomainProfile` 与 `FeedbackRecord` 只出现在私有仓目录树中。

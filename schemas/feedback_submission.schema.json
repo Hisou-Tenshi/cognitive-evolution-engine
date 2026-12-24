@@ -10,6 +10,30 @@
       "title": "ConfidenceState",
       "type": "string"
     },
+    "DifficultyRatings": {
+      "additionalProperties": false,
+      "description": "Optional article-level self-report on two 1..5 scales.\n\n1 = easy / already familiar, 5 = hard / no useful background. (For language:\n1 = very plain, 5 = very difficult language.) Higher is always more difficult.",
+      "properties": {
+        "knowledge_difficulty": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Knowledge Difficulty",
+          "type": "integer"
+        },
+        "language_difficulty": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Language Difficulty",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "knowledge_difficulty",
+        "language_difficulty"
+      ],
+      "title": "DifficultyRatings",
+      "type": "object"
+    },
     "FeedbackResponse": {
       "additionalProperties": false,
       "properties": {
@@ -47,6 +71,17 @@
       "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$",
       "title": "Article Id",
       "type": "string"
+    },
+    "difficulty_ratings": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DifficultyRatings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "exported_at": {
       "title": "Exported At",

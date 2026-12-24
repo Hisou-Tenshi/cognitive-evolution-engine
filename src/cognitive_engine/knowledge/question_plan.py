@@ -55,6 +55,22 @@ def generate_question_plan(
         is_multi = rng.random() < settings.multiple_choice_probability
         qtype = QuestionType.MULTIPLE_CHOICE if is_multi else QuestionType.SINGLE_CHOICE
         plan.append(QuestionPlanItem(question_id=f"q{idx}", question_type=qtype, dimension=dim))
+
+    # Mixed-assessment mode should exercise both interaction patterns in every real
+    # article instead of occasionally producing an all-single or all-multiple set.
+    # Pure 0.0 / 1.0 probability settings are explicit test or authoring overrides.
+    probability = settings.multiple_choice_probability
+    if n >= 4 and 0.0 < probability < 1.0:
+        types = {item.question_type for item in plan}
+        if len(types) == 1:
+            flip_idx = rng.randrange(n)
+            current = plan[flip_idx]
+            flipped = (
+                QuestionType.SINGLE_CHOICE
+                if current.question_type == QuestionType.MULTIPLE_CHOICE
+                else QuestionType.MULTIPLE_CHOICE
+            )
+            plan[flip_idx] = current.model_copy(update={"question_type": flipped})
     return plan
 
 

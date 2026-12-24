@@ -11,6 +11,10 @@
    - `prerequisites_to_bridge` 中列出的桥接点要在正文中自然铺垫；`intuition_anchors` 用作直觉引入；`misconceptions_to_preempt` 要主动辨析纠偏；不超过 `max_new_concepts` 个全新核心概念。
    - 若 `plain_language_emphasis=true`，使用平实清晰的中文句式，减少未解释的术语与黑话，但不得降低机制准确性或把内容写成肤浅科普。
    - 明确写出机制的**适用边界与反例/局限**。
+5. **`learner_context` 的有限使用**：
+   - 它是私有、裁剪后的自述背景。`output_language` 决定行文语言（当前为简体中文）；`learning_guidance` 是表达与教学偏好，需与 `TeachingSpec` 一起落实，不能推翻 Schema、证据或审稿要求。
+   - `relevant_prior_knowledge` 只是待验证的先验，只在主题自然相关时用于案例、直觉锚点或桥接；不得在正文提及用户的个人背景、职业、健康等隐私，也不得把低置信先验说成事实。
+   - `difficulty_calibration` 是两维自评：`knowledge_difficulty` 高意味着知识点需要更多前置铺垫，`language_difficulty` 高意味着语言要更平实；具体数值调整已经体现在 `TeachingSpec` 中，请以它为准，不要自行另定难度或解释分数。`optional_interest_anchors` 只在贴题时选用，不要强行玩梗或跨域。
 
 ## 客观题要求（`questions`）——出题阶段预生成解析与选项点评
 1. **严格对齐 `question_plan`**：每道题的 `question_id`、`question_type`、`dimension` 必须与 `question_plan` 中对应项**完全相同**，不得增删题目，不得改题型或维度。

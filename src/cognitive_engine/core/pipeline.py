@@ -45,6 +45,10 @@ from cognitive_engine.core.errors import (
     StateTransitionError,
 )
 from cognitive_engine.core.state import RunStore
+from cognitive_engine.feedback.learner_profile import (
+    difficulty_hints_for,
+    load_learner_context,
+)
 from cognitive_engine.feedback.store import FeedbackStore
 from cognitive_engine.knowledge.articles import ArticleStore
 from cognitive_engine.knowledge.graph import related_subgraph
@@ -447,6 +451,7 @@ class DailyPipeline:
             profile_store = FeedbackStore(
                 self.private_state_dir, self.public_repo_root
             ).load_profiles(s.feedback)
+            learner_context = load_learner_context(self.private_state_dir)
 
             embedder = self._injected_embedder
             if embedder is None:
@@ -501,6 +506,7 @@ class DailyPipeline:
                 recent_summaries=recent_summaries,
                 coverage=coverage,
                 profile_store=profile_store,
+                learner_context=learner_context,
                 retrieval=retrieval,
                 art_store=art_store,
                 embedder=embedder,
@@ -608,7 +614,13 @@ class DailyPipeline:
                 interdisciplinary_extension_depth=2,
             ),
         )
-        return build_teaching_spec(report, signals=sig, settings=self.settings.feedback), report
+        hints = difficulty_hints_for(ctx.learner_context, cand.discipline_ids)
+        return (
+            build_teaching_spec(
+                report, signals=sig, settings=self.settings.feedback, learner_hints=hints
+            ),
+            report,
+        )
 
     def _load_plan_doc(self, run_id: str) -> dict[str, Any]:
         return self.run_store.load_artifact(run_id, "selection_plan.json")
@@ -813,6 +825,7 @@ class DailyPipeline:
                     anchor_concepts=anchors,
                     subgraph_nodes=subgraph,
                     already_exposed_names=[c.canonical_name for c in anchors],
+                    learner_context=ctx.learner_context,
                 )
             except BudgetExceededError as exc:
                 if exc.stage != "zpd":
@@ -969,6 +982,7 @@ class DailyPipeline:
             question_plan=qp,
             dossier=dossier,
             allowed_sources=allowed_sources,
+            learner_context=ctx.learner_context,
         )
         while True:
             self._save_json_artifact(ctx.run_id, "draft_current.json", draft, paths)
@@ -1011,6 +1025,7 @@ class DailyPipeline:
                     allowed_sources=allowed_sources,
                     current_draft=draft,
                     review_report=report,
+                    learner_context=ctx.learner_context,
                 )
                 continue
 

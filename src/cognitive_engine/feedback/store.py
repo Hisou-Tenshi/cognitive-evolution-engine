@@ -13,6 +13,12 @@ from typing import Literal
 from cognitive_engine.core.config import FeedbackSettings, assert_private_state_outside_public
 from cognitive_engine.core.errors import SchemaValidationError
 from cognitive_engine.feedback.grading import validate_submission_against_article
+from cognitive_engine.feedback.learner_profile import (
+    empty_learner_context,
+    load_learner_context,
+    update_difficulty_calibration,
+    write_learner_context,
+)
 from cognitive_engine.feedback.update import (
     apply_feedback_to_profile_store,
     compute_feedback_id,
@@ -91,7 +97,9 @@ class FeedbackStore:
         """
         # Validate before touching filesystem (invalid submissions create zero files).
         validate_submission_against_article(submission, article)
-        fb_id = compute_feedback_id(article.article_id, submission.responses)
+        fb_id = compute_feedback_id(
+            article.article_id, submission.responses, submission.difficulty_ratings
+        )
 
         with FileLock(self.lock_path):
             existing = self.load_record(fb_id)
@@ -108,6 +116,20 @@ class FeedbackStore:
                 partial_credit=partial_credit,
                 now_iso=now_iso or utc_now_iso(),
             )
+            updated_learner = None
+            if submission.difficulty_ratings is not None:
+                learner = load_learner_context(self.base_dir)
+                if learner is None:
+                    learner = empty_learner_context(now_iso=record.received_at)
+                updated_learner = update_difficulty_calibration(
+                    learner,
+                    submission.difficulty_ratings,
+                    discipline_weights=article.discipline_weights,
+                    now_iso=record.received_at,
+                )
+                record = record.model_copy(update={"learner_profile_updated": True})
             atomic_write_json(self.profiles_path, next_store, private=True)
+            if updated_learner is not None:
+                write_learner_context(self.base_dir, updated_learner)
             atomic_write_json(self.records_dir / f"{fb_id}.json", record, private=True)
             return record, True

@@ -175,9 +175,32 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     for state in ("sure", "guessing", "unknown_unreadable", "unknown_unsolvable"):
         assert f'value="{state}" data-role="confidence"' in art_html
     assert 'value="sure" data-role="confidence" checked' in art_html
-    assert '<details class="answer-analysis">' in art_html
+    # Answers/explanations are in the DOM only behind hidden containers and are
+    # revealed by the local check button; there is no always-open <details>.
+    assert '<details class="answer-analysis">' not in art_html
+    assert 'class="answer-analysis" data-role="analysis" hidden' in art_html
+    assert 'data-role="correct-letters"' in art_html
+    assert 'data-correct="true"' in art_html and 'data-correct="false"' in art_html
+    assert 'data-role="item-result" hidden' in art_html
+    assert 'id="check-answers"' in art_html and 'id="check-result"' in art_html
+    assert "仅在本页判卷" in art_html and "不会提交或写入任何仓库" in art_html
     assert "正确答案：" in art_html and "整题解析：" in art_html
+    # Two opening difficulty scales, each with all five anchors and a shared
+    # payload dimension. One radio is selected at a time by name.
+    assert 'data-role="difficulty-ratings"' in art_html
+    for dimension, question in (
+        ("knowledge", "本文章的选题知识点难度如何？"),
+        ("language", "本文章的讲解语言难度如何？"),
+    ):
+        assert question in art_html
+        for value in range(1, 6):
+            assert (
+                f'name="difficulty-{dimension}" value="{value}" '
+                f'data-role="difficulty-rating" data-dimension="{dimension}"'
+            ) in art_html
+    assert 'id="difficulty-status"' in art_html
     assert 'id="export-feedback"' in art_html and 'id="copy-feedback"' in art_html
+    assert "difficulty_ratings" in art_html
     assert "python -m cognitive_engine feedback submit --file" in art_html
     assert "20261220-first-article" in art_html  # prev article link
 
@@ -219,6 +242,12 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     js = (site_dir / "static/js/site.js").read_text("utf-8")
     assert "fetch(" not in js and "XMLHttpRequest" not in js
     assert "confidence_state" in js and "Blob" in js and "download" in js
+    # Browser-side Fisher-Yates shuffle, local check bridge, and rating fields.
+    assert "Math.random()" in js and "shuffleItemOptions" in js
+    assert "checkAnswers" in js and "hideCheckedView" in js
+    assert "getDifficultyRatings" in js and "knowledge_difficulty" in js
+    assert "language_difficulty" in js and "partialRatingNote" in js
+    assert "details" not in js  # no dependency on native disclosure for answer gating
     assert check_site_links(site_dir, base_path=settings.site.base_path) == []
     # Every page lives under the /horizons/ project-page subpath.
     assert re.search(r'href="/horizons/static/css/style\.css\?v=[0-9a-f]{8}"', index_html)

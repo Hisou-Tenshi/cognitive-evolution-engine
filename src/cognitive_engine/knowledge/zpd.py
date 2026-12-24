@@ -9,6 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from cognitive_engine.core.config import FeedbackSettings
+from cognitive_engine.feedback.learner_profile import (
+    KNOWLEDGE_EASY_THRESHOLD,
+    KNOWLEDGE_HARD_THRESHOLD,
+    KNOWLEDGE_VERY_HARD_THRESHOLD,
+    LANGUAGE_HARD_THRESHOLD,
+    LANGUAGE_VERY_HARD_THRESHOLD,
+    LearnerDifficultyHints,
+)
 from cognitive_engine.schemas.common import ConfidenceBand
 from cognitive_engine.schemas.difficulty import TeachingSpec, ZPDReport
 from cognitive_engine.schemas.feedback import DomainProfile, DomainProfileStore
@@ -79,6 +87,7 @@ def build_teaching_spec(
     *,
     signals: ProfileSignals,
     settings: FeedbackSettings,
+    learner_hints: LearnerDifficultyHints | None = None,
 ) -> TeachingSpec:
     """Wrap LLM ZPD proposal with deterministic cold-start and feedback-signal rules.
 
@@ -90,6 +99,10 @@ def build_teaching_spec(
        In ``low`` band, ``formalism_level`` and ``concept_intro_rate`` are capped at 3.
     3. High ``guessing_ratio`` is surfaced by callers in the ZPD context; anchors proposed by
        LLM are preserved here (code does not invent text).
+    4. Two article self-ratings (1 easy .. 5 hard) calibrate future scaffolds: high
+       knowledge-difficulty lowers pace/formalism and deepens prerequisite explanation; high
+       language-difficulty turns on plain language and caps formalism. Low knowledge-difficulty
+       relaxes limits only within the ZPD proposal's range. Self-ratings never select topics.
     """
     cold_start = signals.signal_sample_size == 0 and signals.confidence_overall == 0.0
     if cold_start or signals.confidence_overall < settings.low_confidence_band_ceiling:
@@ -110,14 +123,43 @@ def build_teaching_spec(
         signals.signal_sample_size >= settings.signal_min_samples
         and signals.unreadable_ratio >= settings.unreadable_ratio_threshold
     )
+    prereq_depth = dims.prereq_explanation_depth
+    derivation_depth = dims.derivation_depth
+    case_complexity = dims.case_complexity
+    if learner_hints is not None and learner_hints.samples > 0:
+        knowledge = learner_hints.knowledge
+        language = learner_hints.language
+        if knowledge is not None:
+            if knowledge >= KNOWLEDGE_VERY_HARD_THRESHOLD:
+                concept_intro_rate = min(concept_intro_rate, 2)
+                prereq_depth = 1  # 1 = most detailed prerequisite explanation
+                formalism_level = min(formalism_level, 2)
+                case_complexity = max(1, case_complexity - 1)
+                plain_emphasis = True
+            elif knowledge >= KNOWLEDGE_HARD_THRESHOLD:
+                concept_intro_rate = min(concept_intro_rate, 3)
+                prereq_depth = min(prereq_depth, 2)
+                formalism_level = min(formalism_level, 3)
+            elif knowledge <= KNOWLEDGE_EASY_THRESHOLD:
+                concept_intro_rate = min(5, max(concept_intro_rate, 3))
+                prereq_depth = max(prereq_depth, 3)
+        if language is not None:
+            if language >= LANGUAGE_VERY_HARD_THRESHOLD:
+                plain_emphasis = True
+                concept_intro_rate = min(concept_intro_rate, 2)
+                formalism_level = min(formalism_level, 2)
+                case_complexity = max(1, case_complexity - 1)
+            elif language >= LANGUAGE_HARD_THRESHOLD:
+                plain_emphasis = True
+                formalism_level = min(formalism_level, 3)
     max_new_concepts = max(3, min(10, report.new_concept_budget))
 
     return TeachingSpec(
         concept_intro_rate=concept_intro_rate,
-        prereq_explanation_depth=dims.prereq_explanation_depth,
-        derivation_depth=dims.derivation_depth,
+        prereq_explanation_depth=prereq_depth,
+        derivation_depth=derivation_depth,
         formalism_level=formalism_level,
-        case_complexity=dims.case_complexity,
+        case_complexity=case_complexity,
         interdisciplinary_extension_depth=dims.interdisciplinary_extension_depth,
         prerequisites_to_bridge=list(report.prerequisites_to_bridge)[:12],
         intuition_anchors=list(report.intuition_anchors)[:8],

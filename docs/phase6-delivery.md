@@ -1,6 +1,6 @@
 # Phase 6 交付说明：远端仓库、自动化与 Horizons 发布
 
-> 更新：2026-12-24 21:40 CST。Phase 6 已落地：公开/私有仓库、Pages/Horizons、Actions、Cloudflare Worker、定时配置、GitHub OAuth 与反馈入库均有实际验收证据。**尚未由正式管线发布文章**；线上唯一文章是明确标注「非正式、仅验收」的手写样题。云端定时已按用户要求配置为正式发布载荷，下一次 UTC 20:00 触发尚未观测。
+> 更新：2026-12-24 23:12 CST。Phase 6 已落地：公开/私有仓库、Pages/Horizons、Actions、Cloudflare Worker、定时配置、GitHub OAuth 与反馈入库均有实际验收证据。**尚未由正式管线发布文章**；线上唯一文章是明确标注「非正式、仅验收」的手写样题。云端定时已按用户要求配置为正式发布载荷，下一次 UTC 20:00 触发尚未观测。
 
 ## 1. 当前状态
 
@@ -142,3 +142,13 @@ Cloudflare Worker（`cee-horizons-feedback`）已设置加密 Secrets：
 - 单次真实 Dry Run 成功与后续一次门禁失败都已如实记录；最新门禁修复通过离线回归 + 对失败文章的实际数据验证，但没有再次付费整跑。
 - 外部模型、检索、GitHub/Cloudflare 的可用性无法保证未来每次 cron 成功；状态在私有仓，失败摘要会同步，可在恢复后重试。
 - 相关实现：`cloudflare/src/index.js`、`cloudflare/src/constants.js`、`cloudflare/wrangler.toml`；`scripts/prepare_public_root.py`、`scripts/publish_horizons.py`、`scripts/sync_private_state.py`；`src/cognitive_engine/publishing/publication.py`；`templates/`、`static/`。
+
+---
+
+## 8. 2026-12-24 晚间第二补丁（学科分类 v2、学习上下文、作答体验、品牌）
+
+- **学科分类 v2**：14 个一级门类（13 正式 + 1 个开放缓冲区 `buffer_emerging`）、13 个正式门类共 112 个固定二级基础标签；缓冲区不设固定标签，只接收待审新 snake_case ID。一级门类等权 1/14。线上旧验收样题和私有画像/记录已迁移到新 ID，文章学科覆盖权重 0.7/0.3 与画像数值保持不变；历史旧 ID 的测试 fixture 已切换。详见 `config/disciplines.yaml`、`docs/architecture.md` §21–24、`docs/data-schemas-draft.md` §4.1–4.2。
+- **学习上下文与自评**：私有仓人工整理的 `profile/learner_profile.json` 保留作 provenance；`scripts/derive_learner_context.py` 通过白名单派生出规范化 `profile/learner_context.json`（学习偏好短指令、相关先修假设/兴趣锚点、两轴难度 EWMA），新 Schema `schemas/learner_context.schema.json`。反馈新增可选 `difficulty_ratings{knowledge_difficulty,language_difficulty}`（均 1..5，出现时两轴齐全），旧记录兼容；整体 step 0.35、按覆盖权重分账的各学科 step 0.35×clamp(weight,0.25,1.0)，只调教学难度、不动掌握度 μ/Beta。
+- **作答与本地判卷**：每篇文章开头 10 个 rating radio（两轴 1..5）；选项在每次页面加载时由浏览器 Fisher-Yates 随机排序，题干字母与解析顺序同步；默认混合题种概率且题数 ≥4 时每篇至少各有一单选/多选。正确答案、逐项解析与整题解析初始 `hidden`，只在点击“查看结果与解析（仅本页）”后由纯前端本地判卷并揭示所有题；未作答/完全不会不计分、修改答案自动隐藏、无需登录/不调用接口/不写仓库。CLI 与社区登录提交仍是明确分开的流程。
+- **品牌**：保留从零设计的纸墨/朱砂观测台年鉴视觉，不复制主页或旧临时 CSS；页眉合并主站鸟居/「全人類の緋想天」与 Horizons 标识（竖线分隔）、页脚有主站格言/署名延续、单色太阳图版 favicon，首页图版 01 全站复用同一内联图版。随站 `LXGW WenKai` 子集字体保留 SIL OFL 许可证 `static/fonts/wenkai-OFL.txt`。
+- **最终离线验证（2026-12-24 23:10 CST）**：`pytest -q` **157 passed**；`ruff check .` 全绿；Cloudflare Worker `node --test` **64/64 pass**；`git diff --check` 无空白错误；导出 JSON Schema **32 个**。真实浏览器（隔离 headless Chrome + 本地静态服）实测：6 题中 6 个解析初始全部 `display:none`；12 次刷新观察到 q1 9 种/q2 11 种不同选项序列；填入 1 对 1 漏选后本地判卷显示答对 1/2、揭示全部 6 题解析；修改把握度后全部自动隐藏并需重查；两刻度 10 个 radio，填满两轴才导出 `difficulty_ratings`，只填一项不导出；无 JS 异常，390px 移动端 `scrollWidth===innerWidth`。**

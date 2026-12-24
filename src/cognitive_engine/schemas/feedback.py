@@ -34,6 +34,17 @@ class FeedbackResponse(StrictModel):
         return self
 
 
+class DifficultyRatings(StrictModel):
+    """Optional article-level self-report on two 1..5 scales.
+
+    1 = easy / already familiar, 5 = hard / no useful background. (For language:
+    1 = very plain, 5 = very difficult language.) Higher is always more difficult.
+    """
+
+    knowledge_difficulty: int = Field(ge=1, le=5)
+    language_difficulty: int = Field(ge=1, le=5)
+
+
 class FeedbackSubmission(StrictModel):
     """Web export / CLI input. extra='forbid' rejects any injected is_correct or score."""
 
@@ -41,6 +52,7 @@ class FeedbackSubmission(StrictModel):
     article_id: str = Field(pattern=ART_RE)
     exported_at: str
     responses: list[FeedbackResponse] = Field(min_length=1, max_length=8)
+    difficulty_ratings: DifficultyRatings | None = None
 
     @model_validator(mode="after")
     def _check_submission(self) -> FeedbackSubmission:
@@ -74,6 +86,8 @@ class FeedbackRecord(StrictModel):
     source: Literal["web_export", "cli"]
     results: list[FeedbackItemResult]
     profile_updated: bool
+    difficulty_ratings: DifficultyRatings | None = None
+    learner_profile_updated: bool = False
 
 
 class PriorParams(StrictModel):

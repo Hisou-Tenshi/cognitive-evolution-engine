@@ -16,11 +16,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from cognitive_engine.core.config import ResearchSettings, Settings
+from cognitive_engine.feedback.learner_profile import learner_prompt_context
 from cognitive_engine.knowledge.zpd import ProfileSignals
 from cognitive_engine.schemas.article import Article, ArticleSummary, QuestionPlanItem
 from cognitive_engine.schemas.difficulty import TeachingSpec, ZPDReport
 from cognitive_engine.schemas.exploration import RecallPacket, TopicCandidate
 from cognitive_engine.schemas.knowledge import Concept, Theory
+from cognitive_engine.schemas.learner import LearnerContext
 from cognitive_engine.schemas.workflow import (
     DraftArticle,
     LearningPlan,
@@ -254,6 +256,7 @@ class ContextAssembler:
         anchor_concepts: Sequence[Concept],
         subgraph_nodes: Mapping[str, Concept],
         already_exposed_names: Sequence[str],
+        learner_context: LearnerContext | None = None,
     ) -> dict[str, Any]:
         # Aggregate profile signals ONLY (never individual feedback answers).
         profile_summary = [
@@ -291,7 +294,7 @@ class ContextAssembler:
                                 "object": target.canonical_name,
                             }
                         )
-        return {
+        payload: dict[str, Any] = {
             "stage_role": "zpd_assessor",
             "candidate": {
                 "title": candidate.title,
@@ -305,12 +308,20 @@ class ContextAssembler:
             "concept_subgraph": {
                 "nodes": [
                     {"concept_id": c.concept_id, "canonical_name": c.canonical_name}
-                    for c in sorted(nodes, key=lambda x: x.canonical_name)
+                    for c in sorted(nodes, key=lambda c: c.canonical_name)
                 ],
                 "relations": edges[:40],
             },
             "already_exposed_concepts": list(dict.fromkeys(already_exposed_names))[:40],
         }
+        learner_view = learner_prompt_context(
+            learner_context,
+            discipline_ids=candidate.discipline_ids,
+            subdiscipline_ids=candidate.subdiscipline_ids,
+        )
+        if learner_view is not None:
+            payload["learner_context"] = learner_view
+        return payload
 
     # ------------------------------------------------------------------ Planner
     @staticmethod
@@ -415,6 +426,7 @@ class ContextAssembler:
         allowed_sources: Sequence[dict[str, Any]],
         current_draft: DraftArticle | None = None,
         review_report: ReviewReport | None = None,
+        learner_context: LearnerContext | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "stage_role": "writer",
@@ -455,6 +467,13 @@ class ContextAssembler:
                 for s in allowed_sources
             ],
         }
+        learner_view = learner_prompt_context(
+            learner_context,
+            discipline_ids=candidate.discipline_ids,
+            subdiscipline_ids=candidate.subdiscipline_ids,
+        )
+        if learner_view is not None:
+            payload["learner_context"] = learner_view
         if current_draft is not None and review_report is not None:
             payload["revision"] = {
                 "current_draft": current_draft.model_dump(mode="json"),

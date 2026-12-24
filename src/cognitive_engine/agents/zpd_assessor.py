@@ -9,10 +9,12 @@ from cognitive_engine.agents.base import AgentStage, ClientFactory
 from cognitive_engine.core.budget import BudgetGuard
 from cognitive_engine.core.config import Settings
 from cognitive_engine.core.context import ContextAssembler
+from cognitive_engine.feedback.learner_profile import difficulty_hints_for
 from cognitive_engine.knowledge.zpd import ProfileSignals, build_teaching_spec
 from cognitive_engine.schemas.difficulty import TeachingSpec, ZPDReport
 from cognitive_engine.schemas.exploration import TopicCandidate
 from cognitive_engine.schemas.knowledge import Concept
+from cognitive_engine.schemas.learner import LearnerContext
 
 INSTRUCTION_ZPD = (
     "请评估该主题相对于给定聚合能力信号的最近发展区与教学支架需求。"
@@ -49,6 +51,7 @@ class ZPDAssessorAgent(AgentStage):
         anchor_concepts: Sequence[Concept] = (),
         subgraph_nodes: Mapping[str, Concept] | None = None,
         already_exposed_names: Sequence[str] = (),
+        learner_context: LearnerContext | None = None,
     ) -> tuple[ZPDReport, TeachingSpec]:
         primary_signal = (
             signals[0]
@@ -69,6 +72,7 @@ class ZPDAssessorAgent(AgentStage):
             anchor_concepts,
             subgraph_nodes or {},
             already_exposed_names,
+            learner_context=learner_context,
         )
         report = self.run_structured(
             "zpd",
@@ -77,5 +81,10 @@ class ZPDAssessorAgent(AgentStage):
             ZPDReport,
             payload,
         )
-        spec = build_teaching_spec(report, signals=primary_signal, settings=self.settings.feedback)
+        spec = build_teaching_spec(
+            report,
+            signals=primary_signal,
+            settings=self.settings.feedback,
+            learner_hints=difficulty_hints_for(learner_context, candidate.discipline_ids),
+        )
         return report, spec

@@ -13,6 +13,7 @@ from cognitive_engine.core.context import ContextAssembler
 from cognitive_engine.schemas.article import QuestionPlanItem
 from cognitive_engine.schemas.difficulty import TeachingSpec
 from cognitive_engine.schemas.exploration import TopicCandidate
+from cognitive_engine.schemas.learner import LearnerContext
 from cognitive_engine.schemas.workflow import (
     DraftArticle,
     LearningPlan,
@@ -67,6 +68,7 @@ class WriterAgent(AgentStage):
         question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
+        learner_context: LearnerContext | None = None,
     ) -> DraftArticle:
         payload = self.context.writer_context(
             candidate,
@@ -76,6 +78,7 @@ class WriterAgent(AgentStage):
             question_plan=question_plan,
             dossier=dossier,
             allowed_sources=allowed_sources,
+            learner_context=learner_context,
         )
         return self.run_structured("writer", "writer", INSTRUCTION_WRITE, DraftArticle, payload)
 
@@ -91,6 +94,7 @@ class WriterAgent(AgentStage):
         allowed_sources: Sequence[dict[str, Any]],
         current_draft: DraftArticle,
         review_report: ReviewReport,
+        learner_context: LearnerContext | None = None,
     ) -> DraftArticle:
         payload = self.context.writer_context(
             candidate,
@@ -102,5 +106,6 @@ class WriterAgent(AgentStage):
             allowed_sources=allowed_sources,
             current_draft=current_draft,
             review_report=review_report,
+            learner_context=learner_context,
         )
         return self.run_structured("writer", "writer", INSTRUCTION_REVISE, DraftArticle, payload)
