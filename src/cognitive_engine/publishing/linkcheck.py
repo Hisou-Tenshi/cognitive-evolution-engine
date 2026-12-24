@@ -53,7 +53,8 @@ def check_site_links(site_dir: str | Path, *, base_path: str = "") -> list[str]:
         for raw_link in parsed[page_res].links:
             if not raw_link or raw_link.startswith(_SKIP_SCHEMES):
                 continue
-            path_part, _, fragment = raw_link.partition("#")
+            raw_path, _, fragment = raw_link.partition("#")
+            path_part, _, _query = raw_path.partition("?")
             path_part = unquote(path_part)
             if not path_part:
                 if fragment and fragment not in parsed[page_res].ids:
@@ -73,7 +74,7 @@ def check_site_links(site_dir: str | Path, *, base_path: str = "") -> list[str]:
             except ValueError:
                 broken.append(f"{rel_page}: link {raw_link} escapes site root")
                 continue
-            if target.is_dir() or raw_link.split("#", 1)[0].endswith("/"):
+            if target.is_dir() or path_part.endswith("/"):
                 candidate = target / "index.html"
                 if not candidate.is_file():
                     broken.append(f"{rel_page}: directory link {raw_link} missing index.html")

@@ -35,17 +35,16 @@
   - 初始公开 `data/` 空 JSON 已落盘；全量测试 **124 passed**、总覆盖率 90%、ruff 全绿。
   - **真实接口 Dry Run 预实测成功**（`run --dry-run --live-llm`，DeepSeek + Qwen + 真实检索）：18 次 LLM 调用、242,209 Token、约 23 分钟，产出 5,169 字文章（6 题、12 个核验来源、1 轮修订后审稿 pass）与 109 文件私有预览站点；公开 `data/` 与正式画像零写入。预实测中修复了推理模型输出上限（`max_output_tokens` 默认 32768）、JSON 控制字符宽容解析、多余字段安全剥离、证据来源抓页配额与 `min_evidence_sources` 等问题。
   - 增强：DeepSeek 基础 `llm` 配置作为**全阶段最终兜底**（`llm.fallback_to_default`，阶段配置缺失或专属模型失败自动回退，预算耗尽绝不回退）；**Tavily** 通用搜索已启用（`research.web_search_provider: "tavily"`、`tavily_search_depth: "basic"`，真实调用 1 次验证通过；免费额度 rpm 100 / 月 1000，未跑完整 Tavily Dry Run）；**DeepSeek 付费搜索**保持最终兜底配置占位（默认关闭；已探测当前中转无可用搜索端点）；Qwen Embedding 最终采用显式 **2560 维**（`embedding.dim: 2560`、`send_dimensions: true`，真实调用验证返回 2560 维）。
-  - 收尾与移交：跨仓库 GitHub Pages 发布方案、Pages 仓探测结论、Actions/Secrets 草案与待决策事项见 [`docs/phase6-handover.md`](docs/phase6-handover.md)。
-- [ ] **Phase 6 — 远端仓库、GitHub Actions 与 Horizons 独立发布**（代码与托管真实 Dry Run 已完成；Cloudflare 账号部署与线上反馈待用户操作）：
-  - 已按授权创建并推送公开代码仓 `Hisou-Tenshi/cognitive-evolution-engine` 与私有状态仓 `Hisou-Tenshi/cognitive-evolution-engine-state`；公开代码仓的 12 项 Actions Secrets 已写入，其中 `PAGES_REPO_TOKEN`、`PRIVATE_STATE_REPO_TOKEN` 当前临时复用了 7 天全权限令牌，须按交付文档替换为两个最小权限 fine-grained PAT。
-  - `.github/workflows/daily-run.yml`：手动 `workflow_dispatch` 默认「真实接口 Dry Run」；`repository_dispatch: daily-run` 接收 Cloudflare 每日触发，缺省绝不正式发布。真实发布只把站点/公开数据原子推送到 Pages 仓的 `horizons/` 子路径，不提交到代码仓；无论成功失败都把私有运行状态推回私有状态仓。
-  - `.github/workflows/feedback.yml`：仅接受绑定 `Hisou-Tenshi` 的 `feedback-submitted` 事件，再次校验子载荷后在 runner 内用私有状态仓做判分/画像入库并推送，不向日志打印答案。
-  - `scripts/publish_horizons.py`、`prepare_public_root.py`、`sync_private_state.py`、`github_summary.py`：分别负责 `/horizons/` 子路径原子发布、隔离公开数据根、私有状态同步与脱敏日志摘要。
-  - **Horizons 视觉从零重设计**：全部模板、`static/css/style.css`、`static/js/site.js` 重写（纸墨/朱砂/观测台设计语言，独立于个人主页和旧临时样式），并新增纯浏览器本地交互的 `static/js/community.js`；页面已实际部署到 <https://hisoutenshi.uk/horizons/>。
-  - `cloudflare/`：零运行时依赖 Worker，含 UTC `0 20 * * *`（= 次日北京时间 04:00）Cron 触发、Owner-only GitHub OAuth 及反馈/手动运行 dispatch；64 项纯 Node 测试全过，并已在本地 workerd 实际启动验证 `/healthz`、OAuth 登录跳转、伪造 state 拒绝、匿名反馈 401、CORS 预检与 scheduled 路由；Wrangler 部署 dry-run 打包成功。**尚未部署到 Cloudflare**（当前环境未登录且没有 Cloudflare 部署凭据），因此云端定时触发、真实 GitHub OAuth 回调与反馈入库尚未端到端验证。
-  - **托管完整真实 Dry Run 已成功**：GitHub Actions run [`51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915)，耗时 17m50s，20 次 LLM 调用 / 276,503 Token，2 轮修订后完成全部阶段，`publish` 按 Dry Run 跳过；公开代码仓与 Pages 均未被写入，状态推回私有仓。全量离线回归 **135 passed**。为真实模型的 `ResearchDossier` 键名/超额列表差异补充了不绕过必填与来源核验的规范化，并在 `research_synthesize`、`reviewer` 预算内保留修复性调用，总和仍为 30。
-  - 交付细节、部署命令、密钥清单与当前阻塞见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)。
-- [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）
+  - 收尾与移交：Phase 5 的跨仓库 GitHub Pages 方案、Pages 仓探测结论与 Actions/Secrets 草案已在 Phase 6 实施，最终部署事实见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)。
+- [x] **Phase 6 — 远端仓库、GitHub Actions 与 Horizons 独立发布**（工程化闭环、Cloudflare 部署、真实 OAuth 与反馈入库已完成；未由正式管线发布文章）：
+  - 已按授权创建并推送公开代码仓 `Hisou-Tenshi/cognitive-evolution-engine` 与私有状态仓 `Hisou-Tenshi/cognitive-evolution-engine-state`。Actions 的 12 项 Secrets 已配置；`PAGES_REPO_TOKEN`、`PRIVATE_STATE_REPO_TOKEN` 已使用两个最小权限 fine-grained PAT，不再复用临时全权限令牌。根 Pages 仓的 Cloudflare 缓存清理、Worker 的 dispatch / OAuth / 会话凭据也已配置。
+  - `.github/workflows/daily-run.yml`：手动 `workflow_dispatch` 默认「真实接口 Dry Run」；`repository_dispatch: daily-run` 接收 Cloudflare 每日触发，缺省不正式发布。正式发布只把站点/公开数据原子推送到 Pages 仓 `horizons/` 子路径；无论成功失败都把私有运行状态推回私有状态仓。`.github/workflows/feedback.yml`：仅接受绑定 `Hisou-Tenshi` 的 `feedback-submitted` 事件，runner 内判分、更新私有理解画像并推送，不写 Pages。
+  - `scripts/publish_horizons.py`、`prepare_public_root.py`、`sync_private_state.py`、`github_summary.py` 分别负责 `/horizons/` 原子发布、隔离公开数据根、私有状态同步与脱敏摘要。
+  - **Horizons 视觉从零重设计**：全部模板、`static/css/style.css`、`static/js/site.js` 与 `community.js` 独立实现（纸墨/朱砂/观测台设计语言，不复用个人主页或旧临时样式），已发布到 <https://hisoutenshi.uk/horizons/>。部署后修复了资源缓存与反馈 queued 状态文案：静态资源加内容指纹，根 Pages 仓 stamp 脚本跳过 `horizons/`，线上已实际登录并完成反馈提交。
+  - `cloudflare/`：零运行时依赖 Worker 已实际部署并启用 UTC `0 20 * * *`（次日北京时间 04:00）Cron、Owner-only GitHub OAuth、反馈与手动运行 dispatch；64 项 Node 测试全过，真实 OAuth 回调、owner 限制与反馈入库均有一个端到端成功样本。**定时触发的首次实际 tick 尚未观测**；已启用配置为下一次北京时间 04:00 触发正式运行。
+  - **托管真实 Dry Run**：run [`51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915) 成功（17m50s，20 次 LLM 调用 / 276,503 Token，2 轮修订）；后续 run [`51590846386`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51590846386) 暴露正文数学 `}}` 被误判为模板占位符的发布门禁 bug，已修复并通过离线回归及对失败产物的验证，未再付费整跑。全量离线回归 **148 passed**。线上唯一文章是明确标注非正式的反馈验收手写样题，不是正式管线产物。
+  - 交付细节、验收证据、密钥清单与剩余边界见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)；运维交接见 [`docs/phase6-handover.md`](docs/phase6-handover.md)。
+- [ ] **Phase 7 — 正式文章发布与长期运行验收**：尚未由完整正式管线成功发表并验证一篇文章；云端 Cron 已按用户要求配置为正式运行，下一次 04:00 会自动触发，无需也不应为之手动补跑。
 
 ## 核心设计原则
 
@@ -56,7 +55,7 @@
 5. **防蒙对幻觉的客观题反馈**：单选/多选随机，用户可声明“拿不准（大概推断）”、“完全不会（看不懂题干）”或“完全不会（看懂但不会做）”。判分由代码完成；勾“拿不准”即使蒙对也不会提高能力画像数值。
 6. **双仓隐私隔离**：公开仓库只放代码与公开文章/知识数据；个人作答记录、理解画像与运行状态存放在独立**私有仓库**中（通过 `CE_PRIVATE_STATE_DIR` 指向公开仓外部的本地目录），日志经过多层脱敏过滤。
 
-## 本地开发快速开始（当前 Phase 5 可用功能）
+## 本地开发快速开始（Phase 6 结束时的可用功能）
 
 环境要求：Python 3.13（已安装 `faiss-cpu` 的虚拟环境，支持 macOS arm64/x86_64 与 Linux）。可使用 `uv` 或标准 `python3.13 -m venv`。
 
@@ -68,7 +67,7 @@ uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 # 若增量安装单个新依赖：uv pip install --python .venv/bin/python "faiss-cpu>=1.11,<2"
 
-# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 135 passed）
+# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 148 passed）
 .venv/bin/python -m pytest --cov=cognitive_engine --cov-report=term-missing
 
 # 3. 代码风格与静态检查

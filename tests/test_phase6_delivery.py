@@ -250,6 +250,15 @@ def test_sync_private_state_commits_with_identity_and_pushes(tmp_path: Path) -> 
     assert again["status"] == "no_changes"
 
 
+def test_community_frontend_honours_worker_queued_flag() -> None:
+    """The Worker accepts feedback asynchronously with `queued: true`; the UI must say so."""
+    script = (ROOT / "static" / "js" / "community.js").read_text(encoding="utf-8")
+    worker = (ROOT / "cloudflare" / "src" / "index.js").read_text(encoding="utf-8")
+    assert "queued: true" in worker
+    assert "data.queued === true" in script
+    assert "已安全入队" in script
+
+
 def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> None:
     daily_path = ROOT / ".github" / "workflows" / "daily-run.yml"
     feedback_path = ROOT / ".github" / "workflows" / "feedback.yml"

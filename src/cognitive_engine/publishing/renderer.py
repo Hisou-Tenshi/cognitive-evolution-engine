@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,6 +101,17 @@ class SiteRenderer:
         if not path.startswith("/"):
             path = "/" + path
         return f"{self.root}{path}"
+
+    def _asset_url(self, relative_path: str) -> str:
+        """Return a subpath-aware, content-addressed URL for a bundled static asset.
+
+        The query string changes whenever the file changes, so a Cloudflare/browser
+        cache cannot pin an old script or stylesheet after a Pages deployment.
+        """
+        asset = (self.static_dir / relative_path).resolve()
+        asset.relative_to(self.static_dir)
+        digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:8]
+        return f"{self._url('/static/' + relative_path.lstrip('/'))}?v={digest}"
 
     def _community_context(self) -> dict[str, Any]:
         """OAuth / feedback relay contract consumed by the optional community script.
@@ -361,6 +373,7 @@ class SiteRenderer:
             "taxonomy_names": self.discipline_names,
             "sub_names": self.sub_names,
             "community": self._community_context(),
+            "asset_url": self._asset_url,
         }
         pages: list[str] = []
 

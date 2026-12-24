@@ -10,8 +10,8 @@
   <meta name="theme-color" content="#f2ede2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' fill='%23f2ede2'/%3E%3Cpath d='M4 24h28' stroke='%231a1915' stroke-width='3'/%3E%3Cpath d='M10 24a8 8 0 0 1 16 0Z' fill='%23b23a1f'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="{{ site.root }}/static/vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="{{ site.root }}/static/css/style.css">
+  <link rel="stylesheet" href="{{ asset_url('vendor/katex/katex.min.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/style.css') }}">
   {% if community is defined and community and community.get('enabled') %}
   <script type="application/json" id="community-config">{{ {"enabled": true, "api_base": community.get('api_base', ''), "oauth_login_url": community.get('oauth_login_url', ''), "site_origin": community.get('site_origin', '')}|tojson }}</script>
   {% endif %}
@@ -87,11 +87,11 @@
     </div>
   </footer>
 
-  <script src="{{ site.root }}/static/vendor/katex/katex.min.js" defer></script>
-  <script src="{{ site.root }}/static/vendor/katex/contrib/auto-render.min.js" defer></script>
-  <script src="{{ site.root }}/static/js/site.js" defer></script>
+  <script src="{{ asset_url('vendor/katex/katex.min.js') }}" defer></script>
+  <script src="{{ asset_url('vendor/katex/contrib/auto-render.min.js') }}" defer></script>
+  <script src="{{ asset_url('js/site.js') }}" defer></script>
   {% if community is defined and community and community.get('enabled') %}
-  <script src="{{ site.root }}/static/js/community.js" defer></script>
+  <script src="{{ asset_url('js/community.js') }}" defer></script>
   {% endif %}
 </body>
 </html>

@@ -1,76 +1,92 @@
-# Phase 6 完成移交记录（2026-12-24）
+# Phase 6 交接：Horizons 已上线，等待首次云端定时 tick
 
-> 状态：代码、仓库、Actions、Horizons 视觉与托管真实 Dry Run 已完成。原文中“Phase 6 尚未开始”、`/cee/` 方案比较与 Actions 草案已被实现取代；最终交付事实以本文与 [`phase6-delivery.md`](phase6-delivery.md) 为准。**Cloudflare Worker 尚未部署，线上 OAuth/反馈尚未端到端验证，正式发布尚未执行。**
+> 更新时间：2026-12-24 21:45 CST。与 [Phase 6 交付说明](phase6-delivery.md) 配套；旧版“Cloudflare 待部署 / 凭据待配置”的内容已过时并全部替换。
 
-## 1. 已完成并验证
+## 1. 接手时先知道这三件事
 
-| 项目 | 结果 |
+1. **系统已经上线**：<https://hisoutenshi.uk/horizons/> 可访问，独立视觉与响应式布局已验收；Pages 仓只在 `horizons/` 子路径发布，个人主页根样式与 `CNAME` 未改。
+2. **定时已启用，不需要手动补一次真实运行**：Cloudflare Worker 的 Cron 为 `0 20 * * *` UTC，即北京时间次日 04:00；scheduled payload 为 `dry_run:false, live_llm:true`。交接时（21:45 CST）尚未到首个 20:00 UTC，因此没有观测到首个定时 tick，也没有正式管线发表的文章。线上唯一文章 `20261224-feedback-acceptance-sample` 是人工手写、页面明确注明“非正式”的反馈验收样题。
+3. **反馈端到端已经成功一次**：浏览器 → GitHub OAuth（Owner only）→ Worker → GitHub Actions → 私有状态仓判分入库；Pages 从未收到反馈写入。完整的证据与哈希见交付说明。
+
+## 2. 资产与入口
+
+| 资产 | 位置 |
 | --- | --- |
-| 公开代码仓 | <https://github.com/Hisou-Tenshi/cognitive-evolution-engine>（public，`main`） |
-| 私有状态仓 | `Hisou-Tenshi/cognitive-evolution-engine-state`（private，`main`） |
-| 线上站点 | <https://hisoutenshi.uk/horizons/>（Pages 仓 `horizons/` 子路径，根主页与 `CNAME` 未改） |
-| Phase 6 代码 HEAD | `00a23fb`（最后一次修复已推送；文档收尾提交见远端日志） |
-| 托管真实 Dry Run | [run `51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915)，`success`，17m50s |
-| 离线回归 | `135 passed`（`pytest -q`，Mock，不调用付费接口）；`ruff check` 通过；Worker 64 项 Node 测试通过 |
-| Worker 本地运行时验收 | 本地 workerd 实际启动通过 `/healthz`、OAuth 登录跳转、伪造 state 拒绝、匿名反馈 401、CORS 预检、scheduled 路由；Wrangler 部署 dry-run 打包成功。已修入口导出常量导致 workerd 无法启动的问题（常量移至 `cloudflare/src/constants.js` 并加回归测试） |
-| GitHub Actions | `daily-run.yml` 与 `feedback.yml` 已启用；无 `schedule`，定时由 Cloudflare Worker 承担 |
-| Cloudflare Worker | 代码在 `cloudflare/`，**未部署**；当前环境 `wrangler whoami` 未登录，需用户 Cloudflare 凭据与 GitHub OAuth App |
+| 公开代码仓 | <https://github.com/Hisou-Tenshi/cognitive-evolution-engine> |
+| 私有状态仓 | `Hisou-Tenshi/cognitive-evolution-engine-state` |
+| Pages 发布仓 | `Hisou-Tenshi/Hisou-Tenshi.github.io`，只维护 `horizons/` |
+| 线上站点 | <https://hisoutenshi.uk/horizons/> |
+| Worker 源站 | `https://cee-horizons-feedback.shiki-no-omusubi.workers.dev`；`/healthz` 可用 |
+| OAuth 回调 | `https://cee-horizons-feedback.shiki-no-omusubi.workers.dev/api/auth/callback` |
+| 每日流水线 | `.github/workflows/daily-run.yml` |
+| 反馈入库 | `.github/workflows/feedback.yml` |
+| 根 Pages 缓存清理 | Pages 仓 `.github/workflows/purge-cloudflare-cache.yml` |
+| 云端配置 | `cloudflare/wrangler.toml`、`cloudflare/src/index.js`、`cloudflare/README.md` |
 
-Horizons 为独立“地平线观测档案”设计语言（暖纸/墨/朱砂/等宽索引/衬线标题，自动深色模式）；从零重写模板、`static/css/style.css`、`static/js/site.js` 与反馈面板 `static/js/community.js`，不复用主页或旧临时样式。首次部署后 Cloudflare 曾缓存过一条 CSS 404，缓存过期即恢复；当前首页、关于页与静态资源可取到 200。
+本地源仓库工作区是 `/Users/page/Documents/GitHub/cognitive-evolution-engine`。不要直接在 Pages 仓根改主页；源码仓的 `scripts/prepare_public_root.py`、`publish_horizons.py` 与 `sync_private_state.py` 负责隔离检出与原子发布。密钥只在被忽略的 `.env` / CI Secrets / Cloudflare Secrets 中。
 
-## 2. 托管 Dry Run 验收事实
+## 3. 运行链路
 
-- 运行：run `51582827915`，commit `00a23fb`，`workflow_dispatch`，`dry_run=true`、`live_llm=true`。
-- 私有状态：run `20261224T121539Z-1d337c`，state commit `6dd72c6`；`status=completed`、`current_stage=publish`、`revision_count=2`、`replan_count=0`、`error_summary=null`。
-- 费用/预算：20 次 LLM 调用、276,503 Token（硬顶 30 / 400,000）；调用分布：`explorer_hints 1`、`explorer_candidates 1`、`value_assess 2`、`dedup_judge 2`、`zpd 3`、`learning_plan 1`、`research_plan 1`、`research_synthesize 1`、`writer 3`、`reviewer 3`、`knowledge_updater 2`。
-- 结果：选中文 `20261224-interstellar-ice-quantum-tunneling`；`publish` 按 Dry Run 标为 `skipped`。公开代码仓与 Pages checkout 都记录 `committed=false, pushed=false`；Pages 仓 HEAD 未变；私有运行状态已提交推送。
-- 可恢复的验收轨迹（生产 bug 已补测试并推送）：
-  1. ZPD 输出带文章级额外键时，候选级容错，不再让可选教学增强拖垮全篇。
-  2. Provider 内部格式修复被阶段预算拦截时丢失真实 Schema 原因；外层契约失败被预算拦截时也会丢原因；现在报错保留安全摘要。
-  3. `reviewer` 上限 3→4：两次合法修订后若不留下第 4 次格式/契约修复，会丢弃已完成的文章质量改进。
-  4. `ResearchDossier` 真实模型把 `SourcedPoint.statement` 写成 `text`，且列表偶尔多出一两项。现在接受 `text` 同义键、只裁剪超额列表尾部；必填、长度、类型、来源白名单和 post-validator 全部保留。`research_synthesize` 上限 3→4、`explorer_hints` 3→2，阶段上限之和仍为 30。
+### 每日 04:00（北京时间）
 
-不要把这些兼容改动解读成放松审核或让模型替代确定性代码：研究证据的核验、预算、发布门禁、OAuth owner 限制、私有/公开隔离均未变。
+```text
+Cloudflare Cron UTC 20:00
+  → Worker scheduled → repository_dispatch daily-run {dry_run:false, live_llm:true}
+  → daily-run.yml：代码 + 隔离 Pages checkout + 隔离私有状态 checkout
+  → prepare_public_root.py → cognitive-engine run
+  → 成功且非 Dry Run：publish_horizons.py 原子替换 Pages/horizons/ 并推送
+  → always：sync_private_state.py 把运行记录提交回私有仓
+```
 
-## 3. 仍需用户完成的部署事项
+- 手动 `workflow_dispatch` 默认 `dry_run=true, live_llm=true`。它仍会花模型和检索额度，只是不写 Pages。需要用户明确授权后再跑。
+- `repository_dispatch` 的 `daily-run` 缺省按 Dry Run；只有明确的 `dry_run=false` 才发布。当前 Cron 已经是发布模式。
+- `daily-run.yml` 没有 GitHub `schedule` 触发器。只有 Cloudflare 定时，避免双跑。
+- 某次失败不会自动发文章；运行状态会落在私有仓，便于定位后重试。
 
-### 3.1 替换 Actions 中临时复用的两个 Secret
+### 文章页反馈
 
-`PAGES_REPO_TOKEN` 与 `PRIVATE_STATE_REPO_TOKEN` 目前等于 7 天全权限 `FULL_TOKEN_TEMP`。请分别新建最小权限 fine-grained PAT 并替换：
+```text
+文章页 community.js
+  → Worker /api/auth/login → GitHub OAuth（仅公开 profile）→ /api/auth/callback
+  → HttpOnly/Secure/SameSite=None 的 HMAC 会话 Cookie
+  → POST /api/feedback，带 owner 会话与 allowlisted Origin
+  → Worker 202 queued:true + repository_dispatch feedback-submitted
+  → feedback.yml（校验 Owner）→ feedback submit → 判分/更新私有画像 → 推送私有仓
+```
 
-| PAT | 仅授权仓库 | 权限 |
-| --- | --- | --- |
-| `PAGES_REPO_TOKEN` | `Hisou-Tenshi/Hisou-Tenshi.github.io` | Contents: Read and write |
-| `PRIVATE_STATE_REPO_TOKEN` | `Hisou-Tenshi/cognitive-evolution-engine-state` | Contents: Read and write |
+- 浏览器不接触 GitHub access token；GitHub token 只在 Worker 内读取公开 profile 后丢弃。Cookie 里只有签名后的 `login / avatar_url / iat / exp`。
+- 前端与本地导出仍可用；服务没有响应时，本地导出的 FeedbackSubmission 仍可保存。
+- 已修 `community.js`：Worker 的 `202 {ok:true, queued:true}` 只显示“已安全入队”，不再误报已完成。
 
-替换后撤销 `FULL_TOKEN_TEMP`；其余模型/检索 Actions Secrets 已配置，不需要重建。
+## 4. 密钥：现状与后续动作
 
-### 3.2 部署 Cloudflare Worker（当前唯一硬阻塞）
+**现在没有必须新建的 GitHub Actions Secret。** 完整名称与用途见 [交付说明第 5 节](phase6-delivery.md#5-密钥与当前需要用户做的事)。简述：
 
-本机系统 Node v22.14 不满足 Wrangler 4.177 的 ≥22.19 要求；本次验证使用 bundled Node 24 可运行 Wrangler。仍缺 Cloudflare 登录/API 权限。请选择其一：`cd cloudflare && npx wrangler login` 交互授权，或在本地 `.env`（不要提交）配置 `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` 供部署使用。部署需要以下 Worker secrets：
+- 代码仓 Actions 的 12 项已配置：模型/Embedding/Tavily 共 10 项，加 `PAGES_REPO_TOKEN`、`PRIVATE_STATE_REPO_TOKEN`。后两项已在 2026-12-24 更新为两个仅对各自仓库有 Contents 读写权限的 fine-grained PAT，不再复用全权限经典令牌。
+- 代码仓 Variable `FEEDBACK_API_BASE` = Worker 源站。
+- 根 Pages 仓已有 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ZONE_ID`，缓存清理 workflow 验证成功（`purged 19/19`）。
+- Worker Secrets：`GITHUB_DISPATCH_TOKEN`、`GITHUB_OAUTH_CLIENT_ID`、`GITHUB_OAUTH_CLIENT_SECRET`、`SESSION_SECRET`。
+- Worker 非密变量：`GITHUB_REPO`、`ALLOWED_GITHUB_LOGIN`、`SITE_ORIGINS`；`OAUTH_REDIRECT_URI` 可不设，当前由请求 origin 推导。
+- **建议撤销** `.env` 中的 7 天全权限 `FULL_TOKEN_TEMP`（部署链路现在不再需要它），随后从本地 `.env` 删除。只轮换凭据时，用 Cloudflare Worker Secrets 或 GitHub repo Settings 更新对应项，切勿写入仓库。
 
-- `GITHUB_DISPATCH_TOKEN`：新建 fine-grained PAT，仅 `Hisou-Tenshi/cognitive-evolution-engine`，Contents: Read and write；不要复用全权限令牌。
-- `GITHUB_OAUTH_CLIENT_ID` 与 `GITHUB_OAUTH_CLIENT_SECRET`：新建 GitHub OAuth App 的凭据；App 回调 URL 必须为 `<WORKER_ORIGIN>/api/auth/callback`。
-- `SESSION_SECRET`：随机生成 ≥32 字符，用于 HttpOnly 会话与 OAuth state。
-- `OAUTH_REDIRECT_URI` 可选（必须与回调一致）。
+## 5. 本次验证到什么程度
 
-Worker 非密变量 `GITHUB_REPO / ALLOWED_GITHUB_LOGIN / SITE_ORIGINS` 已在 `wrangler.toml`。Cron `0 20 * * *` UTC 即次日北京时间 04:00；默认 scheduled 载荷是真实发布（`dry_run=false, live_llm=true`），若还没想启用每日自动正式发布，部署后请先在 Cloudflare 暂停 Cron 或改其载荷。
+- 离线：Python **148 passed**、ruff 通过；Cloudflare **64/64** Node 测试通过，真实 workerd 本地路由验证通过，Worker 已实际部署。
+- 托管真实 Dry Run：run `51582827915` 成功（20 次调用、276,503 Token、17m50s，完成全部阶段，`publish` 按 Dry Run 跳过，不写 Pages）。随后 run `51590846386` 在 `publish` 因数学正文 `}}` 被误判模板占位符失败。
+- 发布门禁修复：模板占位令牌检测跳过公式区域，保留 `PLACEHOLDER` / `TODO:` / `[待补充]` 等检查。新增回归测试与失败产物验证；**未再付费整跑**。该修复必须进入 `main` 后 Actions 才能使用，随本次文档一并提交。
+- 线上：Horizons 独立重设计、桌面与移动视口截图验收、资源指纹加载、OAuth 实际登录、owner 限制、真实反馈提交 → run `51594467556` success → 私有提交 `c6191dc4`。Pages 无反馈写入。
+- 未验证：首个真实 Cron tick 与实际正式发布；不把此项标为已完成。
 
-### 3.3 绑定反馈入口并验证
+## 6. 后续检查清单
 
-部署后取 `<WORKER_ORIGIN>`：确认 `/healthz`、Cron Trigger；创建 OAuth App 并设置 Worker secrets；然后设置 Actions Variable `FEEDBACK_API_BASE` 并重新构建站点（`api_base` 是构建时写入 HTML，必须重发布；步骤见 delivery §6.4）。用 `Hisou-Tenshi` 登录，在关于页提交测试反馈，确认私有状态仓新增反馈而 Pages 未被反馈写入。Worker 未配置前页面保留本地反馈导出，不显示社区面板。
+- [ ] 下一次北京时间 04:00 后，在公开仓 Actions 检查 `daily-run` 最新运行，确认上游为 `cloudflare-cron`、`dry_run=false`，并查看是否真实发布成功。
+- [ ] 核对私有状态仓新增本次 run 的最终状态、修订与预算；若失败，先看 `error_summary`，不盲目重跑付费流程。
+- [ ] 若发布成功，访问 <https://hisoutenshi.uk/horizons/> 检查新文章、样式、公式、内链与移动端；正式管线成功后才能把 Phase 7 标为完成。
+- [ ] 每 7 天左右复核 OAuth App / PAT 到期与最小权限，撤销不再使用的凭据。
+- [ ] 若要手动触发，只由 owner 明确授权后执行；此前不要因“测试”产生正式发布或付费调用。
 
-## 4. 边界与下一步
+## 7. 已知边界
 
-- 本次授权允许“完整 Dry Run”，没有执行正式文章发布；`daily-run` 无 schedule，Worker 未部署，不会自行上线或定时运行。
-- 正式发布/真正启用 Cron 会产生外部 API 调用费用，并写入 Pages 的 `horizons/`；应先在确认临时令牌替换、密钥最小权限后，手动跑一次 `workflow_dispatch` 且 `dry_run=false` 验收，再启用 Cron。
-- Phase 7（首次完整正式试运行与验收）仍待用户单独授权；Cloudflare 凭据与 OAuth App 也由用户创建。
-
-## 5. 关键文件索引
-
-- 交付总览、密钥清单、Worker 部署与绑定命令：[`phase6-delivery.md`](phase6-delivery.md)
-- 架构与预算硬顶：[`architecture.md`](architecture.md) §9/§23
-- 流水线/工作流：`.github/workflows/daily-run.yml`、`.github/workflows/feedback.yml`
-- 发布与隔离脚本：`scripts/prepare_public_root.py`、`scripts/publish_horizons.py`、`scripts/sync_private_state.py`
-- Worker：`cloudflare/src/index.js`、`cloudflare/wrangler.toml`、`cloudflare/README.md`
-- 视觉与反馈：`templates/`、`static/css/style.css`、`static/js/site.js`、`static/js/community.js`
+- 模型/检索/GitHub/Cloudflare 的可用性不能保证每次成功；失败状态落盘在私有仓。
+- 示例文章是人工验收数据，不是 generator 成品；它只证明反馈 UI、OAuth、dispatch、判分与入库闭环。
+- 本次交接不含任何真实密钥值；在日志、截图或文档中补密钥时先脱敏。

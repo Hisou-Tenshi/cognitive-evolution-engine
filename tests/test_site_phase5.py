@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -215,8 +216,8 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert "confidence_state" in js and "Blob" in js and "download" in js
     assert check_site_links(site_dir, base_path=settings.site.base_path) == []
     # Every page lives under the /horizons/ project-page subpath.
-    assert 'href="/horizons/static/css/style.css"' in index_html
-    assert 'src="/horizons/static/js/site.js"' in index_html
+    assert re.search(r'href="/horizons/static/css/style\.css\?v=[0-9a-f]{8}"', index_html)
+    assert re.search(r'src="/horizons/static/js/site\.js\?v=[0-9a-f]{8}"', index_html)
     assert "/horizons/articles/20261222-second-article/" in index_html
 
 

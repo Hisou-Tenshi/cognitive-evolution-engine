@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
@@ -34,7 +35,17 @@ from cognitive_engine.utils.jsonio import atomic_write_json, read_json
 from cognitive_engine.utils.text import normalize_keyword
 from cognitive_engine.utils.time import utc_now_iso
 
-_PLACEHOLDER_MARKERS = ("{{", "}}", "PLACEHOLDER", "TODO:", "[待补充]", "LOREM IPSUM")
+_PLACEHOLDER_MARKERS = ("PLACEHOLDER", "TODO:", "[待补充]", "LOREM IPSUM")
+# An unresolved template token such as {{title}}, never a bare brace pair.
+# LaTeX legitimately contains runs like `\underbrace{...}_{n\text{ 个}}` and
+# `\frac{{a}}{{b}}`; rejecting every `{{`/`}}` makes valid mathematics
+# unpublishable.  Match only a single mustache token whose interior is an
+# identifier (optionally a dotted path or a simple filter expression).
+_TEMPLATE_TOKEN_RE = re.compile(
+    r"\{\{\s*(?:[A-Za-z_][A-Za-z0-9_.-]*|[\u4e00-\u9fff][\u4e00-\u9fffA-Za-z0-9_.-]*)"
+    r"(?:\s*\|[^{}\n]*)?\s*\}\}"
+)
+_MATH_SPAN_RE = re.compile(r"\$\$.*?\$\$|\$[^$]*?\$|\\\(.*?\\\)|\\\[.*?\\\]", re.DOTALL)
 _COPY_IGNORE = shutil.ignore_patterns(
     ".articles.lock", ".knowledge.lock", ".embeddings.lock", "*.lock", "*.tmp", "*-wal", "*-shm"
 )
@@ -44,9 +55,23 @@ class PublicationGateError(EngineError):
     """Publication hard gates failed; nothing was swapped into public directories."""
 
 
-def _citation_ids(body_markdown: str) -> set[str]:
-    import re
+def find_placeholder_marker(text: str) -> str | None:
+    """Return the first unresolved placeholder in public prose, if any."""
+    for marker in _PLACEHOLDER_MARKERS:
+        if marker in text:
+            return marker
+    math_spans = [(m.start(), m.end()) for m in _MATH_SPAN_RE.finditer(text)]
+    for match in _TEMPLATE_TOKEN_RE.finditer(text):
+        # LaTeX grouped arguments (`\frac{{a}}{{b}}`, nested `\text{}` in
+        # `\underbrace`, braced sets) can spell `{{identifier}}` inside math.
+        # Those are mathematical grouping, not template interpolation.
+        if any(start <= match.start() and match.end() <= end for start, end in math_spans):
+            continue
+        return match.group(0)
+    return None
 
+
+def _citation_ids(body_markdown: str) -> set[str]:
     return set(re.findall(r"\[\^(src_[0-9a-f]{12})\]", body_markdown))
 
 
@@ -88,8 +113,9 @@ def validate_public_data_gates(
         body_len = len(art.body_markdown)
         if not (min_chars <= body_len <= max_chars):
             issues.append(f"{aid}: body length {body_len} outside [{min_chars}, {max_chars}]")
-        for marker in _PLACEHOLDER_MARKERS:
-            if marker in art.body_markdown or marker in art.summary or marker in art.title:
+        for text in (art.body_markdown, art.summary, art.title):
+            marker = find_placeholder_marker(text)
+            if marker is not None:
                 issues.append(f"{aid}: template placeholder marker found: {marker!r}")
                 break
         source_ids = {s.source_id for s in art.sources}

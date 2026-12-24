@@ -367,7 +367,7 @@ admin on the repository and the OAuth App.
 ```bash
 cd cloudflare
 npm install                      # installs the pinned devDependency wrangler 4.177.0
-npm test                         # node --test: 63 unit tests, no network, no wrangler needed
+npm test                         # node --test: 64 unit tests, no network, no wrangler needed
 npm run check                    # node --check src/index.js
 ```
 
@@ -406,20 +406,34 @@ curl -s https://cee-horizons-feedback.<your-subdomain>.workers.dev/healthz
 and check the Cron Trigger under dashboard → Workers & Pages → `cee-horizons-feedback` → Settings →
 Triggers (should show `0 20 * * *`). `wrangler tail` streams structured logs.
 
-Notes about this checkout as delivered:
+Deployment status (2026-12-24):
 
-- **Not deployed from here.** No Cloudflare API token / account id / wrangler login was available in
-  the build environment, so `wrangler deploy` was **not** executed. Deploying needs Cloudflare
-  credentials (`wrangler login` or `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`) and the four
-  secrets above. What *was* executed: `node --check src/index.js`, `node --test` (64/64 passing on
-  bundled Node v24.22.3 with no npm install), `wrangler deploy --dry-run` (built 44.26 KiB bundle
-  with global Wrangler 4.176.2), and `wrangler dev --local --test-scheduled` in the real workerd
-  runtime with ephemeral fake credentials. The local runtime smoke exercised `/healthz`, OAuth
-  login redirect, forged-state rejection, anonymous feedback 401, CORS preflight and the scheduled
-  route. It caught a startup-only defect: exported constants in the entrypoint are rejected by
-  workerd (`Incorrect type for map entry 'MAX_DISPATCH_BYTES'`). The constants now live in
-  `src/constants.js`, and a unit regression asserts the entrypoint exports only callable handlers.
-  Cloud deployment, real OAuth callback and live Cron remain unverified until credentials exist.
+- **Deployed and activated.** `cee-horizons-feedback` runs at
+  <https://cee-horizons-feedback.shiki-no-omusubi.workers.dev>; `/healthz` returns `ok:true` and
+  Cloudflare reports the deployment active on 100% of traffic. The deployed trigger list includes
+  `schedule: 0 20 * * *` (UTC 20:00 = 04:00 Asia/Shanghai the next day).
+- The Worker has encrypted Cloudflare Secrets for `GITHUB_DISPATCH_TOKEN`, `GITHUB_OAUTH_CLIENT_ID`,
+  `GITHUB_OAUTH_CLIENT_SECRET` and `SESSION_SECRET`. Non-secret variables pin
+  `GITHUB_REPO=Hisou-Tenshi/cognitive-evolution-engine`, `ALLOWED_GITHUB_LOGIN=Hisou-Tenshi` and
+  `SITE_ORIGINS=https://hisoutenshi.uk,https://hisou-tenshi.github.io`. `OAUTH_REDIRECT_URI` is
+  intentionally unset; the Worker derives `<origin>/api/auth/callback`. The GitHub OAuth App callback
+  is `https://cee-horizons-feedback.shiki-no-omusubi.workers.dev/api/auth/callback`.
+- **Verified in production:** GitHub OAuth login completed and `/api/me` returned
+  `authenticated:true, login:Hisou-Tenshi`; anonymous protected requests returned 401. A real
+  article-page feedback submission returned `202 {ok:true, queued:true}`, GitHub Actions run
+  `51594467556` ingested it, and private commit `c6191dc4` added
+  `runtime/feedback/records/fb_26658def4f6816c1.json` and updated `feedback/domain_profiles.json`.
+  Pages received no feedback writes. The feedback front end now treats `queued:true` as queued
+  rather than completed.
+- **Cron caveat:** the trigger is enabled and configured, but the first real 20:00 UTC tick had not
+  yet occurred at handover. Its payload is intentionally `dry_run:false, live_llm:true`, so the next
+  04:00 Beijing time tick will call the live pipeline and attempt a real Horizons publish. Check the
+  Actions `daily-run` run and private state to confirm that first tick.
+- Offline verification: `node --test` 64/64, `node --check`, `wrangler deploy --dry-run`, and
+  `wrangler dev --local --test-scheduled` in real workerd covering `/healthz`, OAuth redirect,
+  forged-state rejection, anonymous 401, CORS preflight and scheduled routing. The entrypoint exports
+  only callable handlers; named constants live in `src/constants.js` to avoid workerd's
+  `Incorrect type for map entry 'MAX_DISPATCH_BYTES'` startup error.
 - `wrangler` is pinned to `4.177.0` in `package.json`; `compatibility_date = "2026-11-01"` in
   `wrangler.toml`. No compatibility flags / Node polyfills are required.
 - `workers_dev = true` keeps the `*.workers.dev` URL enabled. After the first deploy, set the OAuth
