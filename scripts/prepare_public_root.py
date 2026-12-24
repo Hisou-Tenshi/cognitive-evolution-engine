@@ -25,6 +25,21 @@ def _ignore(directory: str, names: list[str]) -> set[str]:
     return {n for n in names if n in _EXCLUDES or n.endswith(_SUFFIXES)}
 
 
+def _copy_missing_files(src: Path, dst: Path) -> None:
+    """Fill structural gaps from a seed without ever overwriting a live file."""
+    for path in src.rglob("*"):
+        rel = path.relative_to(src)
+        if any(part in _EXCLUDES for part in rel.parts) or path.name.endswith(_SUFFIXES):
+            continue
+        if not path.is_file():
+            continue
+        target = dst / rel
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+
+
 def prepare_public_root(
     *, pages_repo: Path, output: Path, seed_data_dir: Path | None = None
 ) -> dict:
@@ -58,7 +73,7 @@ def prepare_public_root(
                 src = seed_data_dir.resolve() / sub
                 dst = data_out / sub
                 if src.is_dir():
-                    shutil.copytree(src, dst, dirs_exist_ok=True, ignore=_ignore)
+                    _copy_missing_files(src, dst)
         copied = sum(1 for p in data_out.rglob("*") if p.is_file())
         # Strictly drop anything private that a broad ignore rule could miss.
         for sub in DATA_SUBDIRS:

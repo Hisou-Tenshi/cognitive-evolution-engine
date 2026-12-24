@@ -125,11 +125,17 @@ def test_prepare_public_root_filters_private_and_runtime_artifacts(tmp_path: Pat
     seed = tmp_path / "seed"
     (seed / "exploration").mkdir(parents=True)
     (seed / "exploration" / "seed.json").write_text("{}", encoding="utf-8")
+    # A skeleton file with the same name must never replace the current live registry.
+    (seed / "knowledge").mkdir(parents=True)
+    (seed / "knowledge" / "k.json").write_text('{"empty": true}', encoding="utf-8")
+    (seed / "knowledge" / "new.json").write_text('{"seed": true}', encoding="utf-8")
     out = tmp_path / "public-root"
     result = prep.prepare_public_root(pages_repo=pages_repo, output=out, seed_data_dir=seed)
     assert result["status"] == "prepared" and result["live_data_present"] is True
     assert (out / "data" / "articles" / "20260101-topic" / "article.json").is_file()
     assert (out / "data" / "knowledge" / "k.json").is_file()
+    assert (out / "data" / "knowledge" / "k.json").read_text("utf-8") == "{}"
+    assert (out / "data" / "knowledge" / "new.json").read_text("utf-8") == '{"seed": true}'
     assert (out / "data" / "exploration" / "seed.json").is_file()
     assert not (out / "data" / "articles" / "20260101-topic" / ".DS_Store").exists()
     assert not (out / "data" / "knowledge" / "k.lock").exists()
