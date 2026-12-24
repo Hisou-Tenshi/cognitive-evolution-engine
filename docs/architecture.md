@@ -743,8 +743,8 @@ embedding:
   provider: "openai_compatible"
   base_url: "http://127.0.0.1:11434/v1"
   model: ""
-  dim: 1024
-  send_dimensions: false               # 设为 true 时在 /embeddings 请求中显式传 dimensions=dim（Qwen 实测支持 1536/2048/2560）
+  dim: 2560
+  send_dimensions: true                # 显式传 dimensions=dim（Qwen 实测支持 1536/2048/2560；当前采用 2560，切换维度需重建索引）
   batch_size: 32
   timeout_seconds: 60
   max_retries: 2
@@ -798,8 +798,8 @@ review:
   max_article_chars: 12000
 
 research:
-  web_search_provider: "none"          # none | tavily（预留，配置 TAVILY_API_KEY 后启用）| brave（预留未实现）
-  tavily_search_depth: "basic"         # basic | advanced
+  web_search_provider: "tavily"        # none | tavily（已启用，配置 TAVILY_API_KEY；缺失时自动跳过）| brave（预留未实现）
+  tavily_search_depth: "basic"         # basic | advanced（basic 更省免费额度：rpm 100 / 月 1000）
   deepseek_search_enabled: false       # 最终通用搜索兜底：DeepSeek 付费搜索（默认关闭，配置端点/模型/Key 后启用）
   deepseek_search_endpoint_url: ""
   deepseek_search_model: ""
@@ -981,8 +981,8 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 - **检索源顺序与实测**：默认 `OpenAlexSearchProvider` 在前、`CrossrefSearchProvider` 兜底（前者 `RetryableError` 时自动 failover）。真实网络实测 Crossref `/works` 返回 HTTP **429**、OpenAlex `/works` 返回 **200**，故 OpenAlex 优先能显著减少无谓 429 退避。
 - **通用搜索预留与最终兜底（Phase 5 新增）**：`research/search.py::build_search_providers` 构建检索链 **OpenAlex → Crossref → Tavily（可选通用搜索）→ DeepSeek 付费搜索（最终通用搜索兜底）**：
-  - `TavilySearchProvider`：已实现真实 HTTP 调用（`POST https://api.tavily.com/search`，Bearer `TAVILY_API_KEY`）；仅在 `research.web_search_provider: "tavily"` 且 `TAVILY_API_KEY` 非空时加入检索链，未配置时自动跳过不报错，用于覆盖 OpenAlex/Crossref 未收录的工程/科普/行业领域。`tavily_search_depth` 支持 `basic|advanced`。
-  - `DeepSeekSearchProvider`：最终通用搜索兜底，默认关闭（`research.deepseek_search_enabled: false`）；配置 `deepseek_search_endpoint_url`、`deepseek_search_model` 与 `deepseek_search_api_key_env`（默认 `LLM_API_KEY`）后追加在检索链最后。当前配置的 DeepSeek 中转 `/models` 仅暴露 `deepseek-v4.1-flash`/`deepseek-v4-pro`，尚无付费搜索端点，因此保持配置占位与 Provider 接口（HTTP 契约见类 docstring），待启用时按实际端点调整配置即可。
+  - `TavilySearchProvider`：已实现真实 HTTP 调用（`POST https://api.tavily.com/search`，Bearer `TAVILY_API_KEY`）；`research.web_search_provider` 现默认 `"tavily"`、`tavily_search_depth` 默认 `"basic"`（免费额度 rpm 100 / 月 1000，`basic` 更省额度）；`TAVILY_API_KEY` 缺失时自动跳过不报错，用于覆盖 OpenAlex/Crossref 未收录的工程/科普/行业领域。2026-12-24 真实调用 1 次 `basic` 搜索（`max_results=3`）验证通过，返回 3 条并解析为 `search_provider="tavily"`；未用 Tavily 跑完整 Dry Run 以节省额度。
+  - `DeepSeekSearchProvider`：最终通用搜索兜底，默认关闭（`research.deepseek_search_enabled: false`）；配置 `deepseek_search_endpoint_url`、`deepseek_search_model` 与 `deepseek_search_api_key_env`（默认 `LLM_API_KEY`）后追加在检索链最后。**2026-12-24 可行性探测结论**：当前 DeepSeek 中转 `/v1/models` 仅暴露 `deepseek-v4.1-flash`/`deepseek-v4-pro`；`POST /v1/search` 返回 404 `Invalid URL`（无独立搜索端点）；`POST /v1/responses` 带 `tools:[{"type":"web_search"}]` 返回 200 但无 `web_search_call` 输出且 `annotations=[]`（未真实执行搜索）。因此当前中转不提供可用内置/付费搜索，保持配置占位与 Provider 接口（HTTP 契约见类 docstring），待有可用端点时按实际端点配置。
   - 缺失可选 Key/端点时只是不加入该 Provider，不会导致整条检索失败。
 - **核验**：DOI 经 OpenAlex 标题核验、Crossref DOI 兜底（标题相似度 ≥0.35 判 `verified_doi`），未通过 DOI 核验的候选仍需网页可达；SSRF 防护拦截内网 IP、`localhost`、非 http(s)、userinfo URL；`seed_url` 占位标题会被真实网页 `<title>` 替换。
 - **单轮 vs 运行级预算分离**：`research.max_search_queries=8`（单轮查询上限）与 `max_pages_to_fetch=15`（单轮抓页上限）只约束单次 `collect`；运行级 `BudgetLedger` 使用 `max_run_search_queries=24`、`max_run_pages_fetched=45` 作为整个 Run（含顺位重规划）累计硬顶。抓页配额在基础来源与证据来源之间公平分配（至少为基础来源保留 `min_foundational_sources`、为证据来源预留约 1/3 页面槽位），避免真实检索中基础来源结果充足时饿死证据来源；`sufficient` 需同时满足 `min_verified_sources`、`min_foundational_sources` 与 `min_evidence_sources`（默认 1）。每次 `collect` 按剩余运行预算切片 `queries` 与 `to_verify`，预算耗尽时返回 `sufficient=False` 而不抛穿账本。材料不足时顺位选取下一个 `rank_eligible_candidates` 未尝试候选（计入 `replan_count ≤ max_replan`），不调 `research_synthesize`。
@@ -1002,7 +1002,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - **全量测试实测**：**109 passed**（含 Phase 0~3 回归与 `-W error::ResourceWarning` 零未关闭句柄告警），`ruff check` 全绿，总覆盖率 **91%**；导出 JSON Schema 由 22 个增至 **31 个**（新增 9 个工作流 Schema）。
 - **真实 API 实测（经用户授权“这俩模型都不贵随便测”）**：
   - DeepSeek 中转（model `deepseek-v4.1-flash`）：支持 `json_schema`；`ExplorerAgent.generate_candidates`（3 候选）真实冒烟一次成功：**1 次 LLM 调用、5,371 Token、耗时 26.40s**，返回 3 个合法候选（astronomy_space frontier、earth_environment+life_sciences interdisciplinary、chemistry deepening）。
-  - Qwen Embedding（`qwen3.7-text-embedding`）：真实返回向量维度为 **1024**（原 `.env` 误填 2560，已把本地 `.env` 的 `EMBEDDING_DIM` 改为 `1024` 并保持 `0o600` 权限，`.env.example` 默认即为 1024）；Provider 与 FAISS+SQLite 检索链路验证正常（自检索 L2 距离 ≈ 1.0 余弦内积）。
+  - Qwen Embedding（`qwen3.7-text-embedding`）：模型默认返回 1024 维（Phase 4 曾按默认值修正为 1024）；Phase 5 收尾经用户确认改为显式 **2560** 维（`embedding.dim: 2560`、`embedding.send_dimensions: true`，`.env` 同步 `EMBEDDING_DIM=2560`/`EMBEDDING_SEND_DIMENSIONS=true`，权限保持 `0o600`），真实调用验证返回 2560 维且 L2 范数 1.0。Provider 与 FAISS+SQLite 检索链路验证正常（自检索 L2 距离 ≈ 1.0 余弦内积）；切换维度后旧索引因 manifest 指纹不匹配需重建（当前公开 `data/embeddings/` 为空）。
   - 未打印任何 API Key，异常信息均做脱敏处理；远端公开/私有仓库仍未创建（按原计划留待 Phase 6）。本地私有目录 `/Users/page/Documents/GitHub/cognitive-evolution-engine-state` 已建目录结构、空画像并完成本地 `git init` + 初始 commit（`e898e30`，无 remote、未 push）。
 
 ---
@@ -1043,7 +1043,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 - 新增 `tests/test_site_phase5.py`（7 项）：Markdown/公式/引用/消毒、5 类页面 + 客观题 DOM + 移动端/阅读体验 CSS 不变量 + JS 零网络、空数据构建、linkcheck/隐私扫描检出、原子发布成功/回滚/崩溃恢复、CLI 离线 Dry Run 预览 + `build-site` + 本地只读服务器（GET 200 / POST 405）、`feedback submit/list/review` 幂等。
 - 全量测试：**124 passed**（含 Phase 0~4 回归与 `-W error::ResourceWarning` 零未关闭句柄告警），`ruff check` 全绿，总覆盖率 **90%**；JSON Schema 仍为 **31 个**（`settings.schema.json` 已同步新增字段：`llm.fallback_to_default`、`embedding.send_dimensions`、`research.tavily_search_depth`、`research.deepseek_search_*`、`research.min_evidence_sources`、`research.max_run_*`）。
-- **Qwen Embedding 维度实测**：通过真实接口显式传 `dimensions` 实测 `1536 / 2048 / 2560` 均返回对应维度（模型默认仍为 1024）；新增 `embedding.send_dimensions`（默认 `false`，对应 `EMBEDDING_SEND_DIMENSIONS=true`）按需透传 `dimensions: dim`；切换更高维度需重建向量索引（manifest 指纹会阻止混用）。
+- **Qwen Embedding 维度实测**：通过真实接口显式传 `dimensions` 实测 `1536 / 2048 / 2560` 均返回对应维度（模型默认 1024）；新增 `embedding.send_dimensions` 透传 `dimensions: dim`。**最终配置采用 2560 维**（`settings.yaml` `dim: 2560` + `send_dimensions: true`，`.env` 同步；2026-12-24 真实调用验证返回 2560 维、L2 范数 1.0）；切换维度需重建向量索引（manifest 指纹会阻止混用，当前 `data/embeddings/` 为空无影响）。
 - **真实接口 Dry Run 预实测（`cognitive-engine run --dry-run --live-llm --target-date 2026-12-24`）**：**成功完成**（run_id `20261224T085311Z-9fcc1c`，耗时约 23 分 09 秒）：
   - 结果：`status=completed`、`dry_run=true`、`published=false`、`publish=skipped`；**18 次 LLM 调用、242,209 Token**（≤ 400,000 硬顶）、8 次搜索查询、15 次页面抓取、`revision_count=1`、`replan_count=0`；各阶段调用均未超 `default_per_stage_limits()`。
   - 成品文章：`20261224-high-dimension-concentration-random-matrices`《测度集中与随机矩阵普适性：高维几何为何让距离直觉失效，并界定推断的相变边界》，正文 **5,169 字**、**6 道客观题**（concept/mechanism/transfer 全覆盖）、**12 个已核验来源（7 基础 + 5 证据）**、正文 12 处 `[^src_...]` 引用、8 个概念、最终审稿 `pass`（1 轮修订后）。
@@ -1056,3 +1056,11 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
     5. 推理模型 `deepseek-v4.1-flash` 的思考 token 计入 `max_tokens`，8192 时 `finish_reason=length` 且 `content` 为空（writer 必然失败）：`llm.max_output_tokens` 默认 YAML 提升为 32768；Provider 对 `finish_reason=length` 的截断 JSON 快速抛明确 `FatalError`（不再做无意义格式重试）。
     6. 真实模型在 JSON 字符串内输出裸换行/控制字符：Provider 改用 `json.loads(..., strict=False)` 宽容解析（仍严格校验 Schema）。
     7. `explorer_hints` 与 `research_synthesize` 阶段硬顶由 2 提升为 3（11 键总和 29 < 30），为 Provider 内部修复与 Agent 外层契约重试留余量。
+
+### 23.5 Phase 5 收尾实测与 Phase 6 移交（2026-12-24）
+
+- **配置收尾**：Embedding 切换为显式 **2560 维**（真实调用 1 次验证通过）；`research.web_search_provider` 设为 `"tavily"`（`tavily_search_depth: "basic"`），真实调用 1 次 `search`（`max_results=3`）验证解析正常，未跑完整 Tavily Dry Run 以节省免费额度（rpm 100 / 月 1000）。
+- **DeepSeek 搜索可行性探测**（极少量请求）：中转仅 `deepseek-v4.1-flash`/`deepseek-v4-pro`；`POST /v1/search` 404；`POST /v1/responses` 的 `web_search` 工具返回 200 但无 `web_search_call`/`annotations`，未真实执行搜索；保持 `deepseek_search_enabled: false` 占位。
+- **Pages 仓只读探测**：`Hisou-Tenshi/Hisou-Tenshi.github.io` 已存在且非空（现有个人主页，`main` 分支根目录 legacy Pages 构建，`CNAME=hisoutenshi.uk`，HTTPS 强制，含 `data.yml` 每小时刷新与 `purge-cache.yml` 每次 push 校验 `stamp-assets.mjs --check`）；根目录部署会覆盖现有主页，跨仓库发布只能走子路径或独立项目仓。
+- **移交文档**：详见 [`docs/phase6-handover.md`](phase6-handover.md)（方案 A：`Hisou-Tenshi.github.io` 子路径 `/cee/`，推荐；方案 B：独立 Pages 仓；Actions 草案、Secrets 名称清单、Phase 6 代码改造点与待用户决策事项）。
+- **仍待 Phase 6 授权**：远端公开/私有仓库创建与推送、Pages 子路径发布代码改造与同步脚本、Secrets 配置、Actions workflow 创建（默认 `workflow_dispatch` 且 `dry_run=true`，`schedule` 停用）、是否用 Tavily 跑完整 Dry Run。

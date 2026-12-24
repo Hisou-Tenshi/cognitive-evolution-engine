@@ -87,8 +87,6 @@ class SourcedPoint(StrictModel):
     source_ids: list[str] = Field(default_factory=list, max_length=5)
 
 
-
-
 def _coerce_str_items(value: Any) -> Any:
     """Normalize LLM-provided list[str] items: objects/numbers become plain strings.
 

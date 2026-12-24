@@ -26,7 +26,7 @@
   - 纯代码硬门禁（`publishing/gates.py`）与 Reviewer 代码强制覆盖（`enforce_review_overrides`）；KnowledgeDelta 代码清洗与内存模拟 Apply。
   - `DailyPipeline`（`core/pipeline.py`）10 阶段有限 DAG：Dry Run 暂存向量索引（临时目录用完即删）、公开 `data/` 与正式画像零写入；Phase 4 阶段 `publish` 显式标 `SKIPPED`（只产私有 staging 产物，HTML 渲染与公开发布在 Phase 5）；支持继承累计预算账本的断点恢复 `resume`。
   - 已导出 **31 个** Draft 2020-12 JSON Schema 至 `schemas/`；全量测试 **109 passed**（总覆盖率 91%，ruff 全绿）。
-  - 真实接口实测备注：DeepSeek（`deepseek-v4.1-flash`）`json_schema` 可用，Explorer 3 候选真实冒烟 1 次调用 / 5,371 Token 成功；Qwen Embedding（`qwen3.7-text-embedding`）真实返回维度为 **1024**（本地 `.env` `EMBEDDING_DIM` 已修正为 1024）。
+  - 真实接口实测备注：DeepSeek（`deepseek-v4.1-flash`）`json_schema` 可用，Explorer 3 候选真实冒烟 1 次调用 / 5,371 Token 成功；Qwen Embedding（`qwen3.7-text-embedding`）默认返回 1024 维（Phase 5 收尾已按用户决定切换为显式 **2560** 维并验证）。
 - [x] **Phase 5 — 文章渲染与本地静态网站**（已完成；含真实接口 Dry Run 预实测）：
   - Jinja2 模板（`templates/`）：首页、文章列表（年/月分组 + 本地筛选）、文章详情（正文/公式/引用角标/核心概念/分基础与证据两组参考资料/客观检验题区含四态把握度交互与折叠解析/反馈 JSON 导出/上一篇下一篇）、学科总览与 12 个学科详情、知识索引（概念/理论/关键词）、关于页与 404。
   - 本地 vendor **KaTeX 0.19.1**（CSS/JS/auto-render/字体/MIT LICENSE，离线可用）；Markdown + `pymdownx.arithmatex` + `nh3` 白名单消毒；书籍式排版、移动端响应式、`prefers-color-scheme` 深色与 ≥44px 触控热区。
@@ -34,8 +34,9 @@
   - CLI：`run`（默认离线 Mock Dry Run；`--dry-run --live-llm` 真实接口隔离 Dry Run；`--no-dry-run` 原子发布）、`build-site`、`serve`（`127.0.0.1` 只读）、`feedback submit/list/review`。
   - 初始公开 `data/` 空 JSON 已落盘；全量测试 **124 passed**、总覆盖率 90%、ruff 全绿。
   - **真实接口 Dry Run 预实测成功**（`run --dry-run --live-llm`，DeepSeek + Qwen + 真实检索）：18 次 LLM 调用、242,209 Token、约 23 分钟，产出 5,169 字文章（6 题、12 个核验来源、1 轮修订后审稿 pass）与 109 文件私有预览站点；公开 `data/` 与正式画像零写入。预实测中修复了推理模型输出上限（`max_output_tokens` 默认 32768）、JSON 控制字符宽容解析、多余字段安全剥离、证据来源抓页配额与 `min_evidence_sources` 等问题。
-  - 增强：DeepSeek 基础 `llm` 配置作为**全阶段最终兜底**（`llm.fallback_to_default`，阶段配置缺失或专属模型失败自动回退，预算耗尽绝不回退）；预留 **Tavily** 通用搜索接口（配置 `TAVILY_API_KEY` 后启用）与 **DeepSeek 付费搜索**最终兜底配置占位（默认关闭）；Qwen Embedding 支持可选显式 `dimensions`（实测 1536/2048/2560 可用，默认保持 1024）。
-- [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run，不配置 GitHub Pages；需单独授权并确认后创建公开/私有远端仓库）
+  - 增强：DeepSeek 基础 `llm` 配置作为**全阶段最终兜底**（`llm.fallback_to_default`，阶段配置缺失或专属模型失败自动回退，预算耗尽绝不回退）；**Tavily** 通用搜索已启用（`research.web_search_provider: "tavily"`、`tavily_search_depth: "basic"`，真实调用 1 次验证通过；免费额度 rpm 100 / 月 1000，未跑完整 Tavily Dry Run）；**DeepSeek 付费搜索**保持最终兜底配置占位（默认关闭；已探测当前中转无可用搜索端点）；Qwen Embedding 最终采用显式 **2560 维**（`embedding.dim: 2560`、`send_dimensions: true`，真实调用验证返回 2560 维）。
+  - 收尾与移交：跨仓库 GitHub Pages 发布方案、Pages 仓探测结论、Actions/Secrets 草案与待决策事项见 [`docs/phase6-handover.md`](docs/phase6-handover.md)。
+- [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run；真实构建产物不上传代码仓，跨仓库发布到 GitHub Pages；需单独授权并确认后创建公开/私有远端仓库，方案见 [`docs/phase6-handover.md`](docs/phase6-handover.md)）
 - [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）
 
 ## 核心设计原则
@@ -47,7 +48,7 @@
 5. **防蒙对幻觉的客观题反馈**：单选/多选随机，用户可声明“拿不准（大概推断）”、“完全不会（看不懂题干）”或“完全不会（看懂但不会做）”。判分由代码完成；勾“拿不准”即使蒙对也不会提高能力画像数值。
 6. **双仓隐私隔离**：公开仓库只放代码与公开文章/知识数据；个人作答记录、理解画像与运行状态存放在独立**私有仓库**中（通过 `CE_PRIVATE_STATE_DIR` 指向公开仓外部的本地目录），日志经过多层脱敏过滤。
 
-## 本地开发快速开始（当前 Phase 4 可用功能）
+## 本地开发快速开始（当前 Phase 5 可用功能）
 
 环境要求：Python 3.13（已安装 `faiss-cpu` 的虚拟环境，支持 macOS arm64/x86_64 与 Linux）。可使用 `uv` 或标准 `python3.13 -m venv`。
 

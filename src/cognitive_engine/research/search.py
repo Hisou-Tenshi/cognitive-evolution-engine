@@ -322,6 +322,7 @@ class StaticSearchProvider:
         ]
         return out
 
+
 def _web_candidate(
     item: dict, category: SourceCategory, provider_name: str
 ) -> SearchResultCandidate | None:
@@ -340,9 +341,7 @@ def _web_candidate(
         published_year=None,
         container_title=None,
         source_kind=SourceKind.WEB_ARTICLE,
-        access_level=(
-            AccessLevel.ABSTRACT_AND_METADATA if abstract else AccessLevel.LANDING_PAGE
-        ),
+        access_level=(AccessLevel.ABSTRACT_AND_METADATA if abstract else AccessLevel.LANDING_PAGE),
         source_category=category,
         abstract=abstract,
         search_provider=provider_name,

@@ -388,9 +388,7 @@ class ResearchCollector:
         # Fair page-fetch allocation: reserve slots for evidence sources so that a plentiful
         # foundational result set cannot starve the evidence bucket (real search returns up to
         # max_results_per_query hits per query).
-        f_cands = [
-            c for _, c in indexed if c.source_category == SourceCategory.FOUNDATIONAL
-        ]
+        f_cands = [c for _, c in indexed if c.source_category == SourceCategory.FOUNDATIONAL]
         e_cands = [c for _, c in indexed if c.source_category == SourceCategory.EVIDENCE]
         if remaining_pages <= 0:
             to_verify = []

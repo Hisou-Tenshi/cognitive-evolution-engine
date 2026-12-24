@@ -45,10 +45,10 @@ embedding:
   provider: "openai_compatible"
   base_url: "http://127.0.0.1:11434/v1"
   model: ""                              # Set via YAML or EMBEDDING_MODEL before real calls
-  dim: 1024
-  # Set true to send `dimensions: dim` explicitly (Qwen supports 1536/2048/2560 too;
+  dim: 2560
+  # Set true to send `dimensions: dim` explicitly (Qwen qwen3.7-text-embedding verified 1536/2048/2560;
   # changing dim requires rebuilding the embeddings index because of manifest fingerprint checks).
-  send_dimensions: false
+  send_dimensions: true
   batch_size: 32
   timeout_seconds: 60
   max_retries: 2
@@ -127,8 +127,8 @@ review:
   max_article_chars: 12000
 
 research:
-  web_search_provider: "none"            # none | tavily | brave（brave 预留未实现；tavily 需配置 TAVILY_API_KEY）
-  tavily_search_depth: "basic"           # basic | advanced（Tavily 通用搜索，预留接口，未配置 Key 时自动跳过）
+  web_search_provider: "tavily"          # none | tavily | brave（brave 预留未实现；tavily 需配置 TAVILY_API_KEY，缺失时自动跳过）
+  tavily_search_depth: "basic"           # basic | advanced（basic 更省免费额度：rpm 100 / 月 1000）
   # 最终通用搜索兜底：DeepSeek 自带付费搜索（默认关闭；配置 endpoint/model/key 后启用，排在检索链最后）
   deepseek_search_enabled: false
   deepseek_search_endpoint_url: ""       # 付费搜索 HTTP 端点（POST {query, max_results, model}）

@@ -21,7 +21,10 @@ def test_default_settings_load(settings) -> None:
     assert settings.assessment.multi_select_partial_credit is False
     assert settings.review.max_revision_rounds == 2
     assert settings.planner.max_replan == 1
-    assert settings.research.web_search_provider == "none"
+    assert settings.research.web_search_provider == "tavily"
+    assert settings.research.tavily_search_depth == "basic"
+    assert settings.embedding.dim == 2560
+    assert settings.embedding.send_dimensions is True
     assert abs(sum(settings.selection.weights.values()) - 1.0) < 1e-9
 
 
