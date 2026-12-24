@@ -1,6 +1,6 @@
 # Phase 6 交付说明：远端仓库、自动化与 Horizons 发布
 
-> 更新：2026-12-24。Phase 6 的仓库、工作流、站点与 Worker 代码已经落地并通过离线测试；**云端的 Cloudflare Worker 尚未部署**，所以定时触发与线上 GitHub OAuth 反馈还没有端到端运行过。本文只把已实际验证的部分标为完成。
+> 更新：2026-12-24。Phase 6 的仓库、工作流、站点与 Worker 代码已经落地，**托管 Actions 完整真实 Dry Run 已成功**（run `51582827915`）；**云端的 Cloudflare Worker 尚未部署**，所以定时触发与线上 GitHub OAuth 反馈还没有端到端运行过。本文只把已实际验证的部分标为完成。
 
 ## 1. 当前状态
 
@@ -9,10 +9,10 @@
 | 公开代码仓 | 已创建并推送 | `Hisou-Tenshi/cognitive-evolution-engine` |
 | 私有状态仓 | 已创建并推送 | `Hisou-Tenshi/cognitive-evolution-engine-state` |
 | Pages 空壳站点 | 已推送并已通过 API 校验 | `Hisou-Tenshi/Hisou-Tenshi.github.io` 的 `horizons/`；访问 <https://hisoutenshi.uk/horizons/> |
-| Actions：daily-run | 已提交，手动默认真实 Dry Run | `.github/workflows/daily-run.yml` |
+| Actions：daily-run | 已提交；托管真实 Dry Run 成功（未发布） | `.github/workflows/daily-run.yml`；run `51582827915` |
 | Actions：feedback | 已提交，仅 owner 事件可入库 | `.github/workflows/feedback.yml` |
 | GitHub Actions Secrets | 12 项已写入；其中 2 项是临时全权限令牌的复用 | 见第 5 节，必须替换 |
-| Cloudflare Worker | 代码完成，63 项本地测试通过，**未部署** | `cloudflare/`；当前环境没有 Cloudflare 凭据且 npm registry 不可达 |
+| Cloudflare Worker | 代码完成，63 项本地测试通过，**未部署** | `cloudflare/`；当前环境未登录且没有 Cloudflare 部署凭据 |
 | 定时 cron | **未生效**（等 Worker 部署） | `cloudflare/wrangler.toml`：`0 20 * * *` |
 | 线上 OAuth / 反馈入库 | **未端到端验证**（等 Worker 与 OAuth App 配置） | 见第 6 节 |
 
@@ -65,8 +65,9 @@ Horizons 关于页社区面板（community.js）
 
 ## 4. 验证记录
 
-- Python：`.venv/bin/python -m pytest -q` → **131 passed**（2026-12-24，离线 Mock 测试，不调用付费接口）。
+- Python：`.venv/bin/python -m pytest -q` → **135 passed**（2026-12-24，离线 Mock 测试，不调用付费接口）。
 - Worker：`cd cloudflare && node --check src/index.js && node --test` → **63 tests / 63 pass**（纯 Node 无依赖，mock fetch）。
+- **托管完整真实 Dry Run 成功**：GitHub Actions [run `51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915)（commit `00a23fb`，`workflow_dispatch`，`dry_run=true, live_llm=true`，17m50s）。私有状态 run `20261224T121539Z-1d337c`：`status=completed, current_stage=publish, revision_count=2, dry_run=true, error_summary=null`；20 次 LLM 调用、276,503 Token（上限 30 / 400,000）；分配：explorer_hints 1、explorer_candidates 1、value_assess 2、dedup_judge 2、zpd 3、learning_plan 1、research_plan 1、research_synthesize 1、writer 3、reviewer 3、knowledge_updater 2。选中文 `20261224-interstellar-ice-quantum-tunneling`；`publish` 按 Dry Run 跳过。公开代码仓 `git_status` 与私有 checkout `private_git_status` 都是 `committed=false, pushed=false`，Pages 仓 HEAD 未变；运行状态已提交并推回私有仓 `6dd72c6`。托管验收中修复的四次真实模型问题：忽略文章级 ZPD 额外键并让候选级失败降级、写入外层契约失败原因更清晰、为 reviewer 保留第 4 次修复余量、规范化 `ResearchDossier` 的 `text→statement` 与超额列表尾部并给合成留 4 次上限（explorer_hints 相应由 3 调为 2，阶段上限之和仍 30）。
 - 空数据站点构建：`cognitive-engine build-site --public-data-dir data --output-dir <tmp>` → 18 页，`broken_links: []`。
 - Pages 发布：空壳 91 个文件提交并推送至 Pages 仓 `horizons/`，保留旧主页根目录；Pages build API 返回 `status=built`；线上首页、关于页与静态资源返回 200（首次请求恰逢 Pages 构建时曾被 Cloudflare 缓存一条 404，缓存过期后已恢复）。
 - **未验证**：`wrangler deploy --dry-run`、真实 `wrangler deploy`、线上 cron、真实 OAuth 回调、真实反馈入库（受当前环境缺少 Cloudflare 凭据与 npm 网络限制）。
@@ -165,8 +166,8 @@ python scripts/publish_horizons.py \
 
 ## 7. 手动试运行与已知边界
 
-- GitHub 手动真实 Dry Run：`gh workflow run daily-run.yml -R Hisou-Tenshi/cognitive-evolution-engine -f dry_run=true -f live_llm=true`；这是首次云端验收步骤，不会发布到 Pages，但会消耗真实接口费用并写私有 Run 状态。
+- GitHub 手动真实 Dry Run：`gh workflow run daily-run.yml -R Hisou-Tenshi/cognitive-evolution-engine -f dry_run=true -f live_llm=true`；已完成云端验收（run `51582827915`），不会发布到 Pages，但会消耗真实接口费用并写私有 Run 状态。
 - 本地离线和真实接口 Dry Run 均保留 `--dry-run --live-llm` 用法；真实发布必须显式 `--no-dry-run`。
 - Cloudflare 尚未部署，因此当前线上只有已部署的静态空壳；`daily-run` 不会自行定时运行。
 - 首次正式发布或每日真实发布会产生外部 API 调用费用；Cloudflare 定时任务在部署 Worker 后按用户要求配置为 `dry_run=false, live_llm=true`，部署前请确认这一点。若暂时不想自动正式发布，可在部署后先不要启用 Cron（或改 Worker 的 scheduled payload 为 `dry_run: true`）。
-- 未做：Cloudflare 实际部署、线上 OAuth 登录、真实反馈 dispatch 入库、正式文章发布。
+- 未做：Cloudflare 实际部署、线上 OAuth 登录、真实反馈 dispatch 入库、正式文章发布。Cloudflare 部署前需要用户授权/提供 Cloudflare 账号凭据并创建 GitHub OAuth App；本环境已验证 Node 24 可运行 Wrangler，但 `wrangler whoami` 明确未登录。

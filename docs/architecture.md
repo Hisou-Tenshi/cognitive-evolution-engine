@@ -1056,6 +1056,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
     5. 推理模型 `deepseek-v4.1-flash` 的思考 token 计入 `max_tokens`，8192 时 `finish_reason=length` 且 `content` 为空（writer 必然失败）：`llm.max_output_tokens` 默认 YAML 提升为 32768；Provider 对 `finish_reason=length` 的截断 JSON 快速抛明确 `FatalError`（不再做无意义格式重试）。
     6. 真实模型在 JSON 字符串内输出裸换行/控制字符：Provider 改用 `json.loads(..., strict=False)` 宽容解析（仍严格校验 Schema）。
     7. `explorer_hints` 与 `research_synthesize` 阶段硬顶由 2 提升为 3（11 键总和 29 < 30），为 Provider 内部修复与 Agent 外层契约重试留余量。
+    8. Phase 6 托管真实 Dry Run 暴露真实模型结构化输出随机失败后：`reviewer` 3→4、`research_synthesize` 3→4、`explorer_hints` 3→2，11 键总和仍为 30；`SourcedPoint.text` 作为 `statement` 同义键映射，`ResearchDossier` 超额列表仅裁剪尾部，必填、长度、来源白名单与 post-validator 不放松。四次托管验收的最终成功记录见 [`docs/phase6-delivery.md`](phase6-delivery.md) §4。
 
 ### 23.5 Phase 5 收尾实测与 Phase 6 移交（2026-12-24）
 
