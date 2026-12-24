@@ -410,6 +410,20 @@
           "default": null,
           "title": "Base Url"
         },
+        "max_output_tokens": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 128000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Output Tokens"
+        },
         "model": {
           "anyOf": [
             {
@@ -582,6 +596,20 @@
           "maximum": 50,
           "minimum": 1,
           "title": "Max Results Per Query",
+          "type": "integer"
+        },
+        "max_run_pages_fetched": {
+          "default": 45,
+          "maximum": 2000,
+          "minimum": 1,
+          "title": "Max Run Pages Fetched",
+          "type": "integer"
+        },
+        "max_run_search_queries": {
+          "default": 24,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Max Run Search Queries",
           "type": "integer"
         },
         "max_search_queries": {

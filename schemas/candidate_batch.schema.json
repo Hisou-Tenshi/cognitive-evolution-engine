@@ -1,0 +1,95 @@
+{
+  "$defs": {
+    "ExplorationMode": {
+      "enum": [
+        "deepening",
+        "adjacent",
+        "interdisciplinary",
+        "frontier"
+      ],
+      "title": "ExplorationMode",
+      "type": "string"
+    },
+    "RawCandidateItem": {
+      "additionalProperties": false,
+      "description": "Explorer proposed topic item BEFORE code taxonomy validation and ID assignment.",
+      "properties": {
+        "discipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Discipline Ids",
+          "type": "array"
+        },
+        "exploration_mode": {
+          "$ref": "#/$defs/ExplorationMode"
+        },
+        "keywords": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 3,
+          "title": "Keywords",
+          "type": "array"
+        },
+        "slug_hint": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Slug Hint",
+          "type": "string"
+        },
+        "subdiscipline_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Subdiscipline Ids",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        },
+        "topic_description": {
+          "maxLength": 600,
+          "minLength": 30,
+          "title": "Topic Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "topic_description",
+        "discipline_ids",
+        "keywords",
+        "exploration_mode"
+      ],
+      "title": "RawCandidateItem",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/candidate_batch.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/RawCandidateItem"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Candidates",
+      "type": "array"
+    }
+  },
+  "required": [
+    "candidates"
+  ],
+  "title": "CandidateBatch",
+  "type": "object"
+}

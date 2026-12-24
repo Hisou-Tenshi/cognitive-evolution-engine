@@ -26,24 +26,31 @@ class BudgetLimits(StrictModel):
             max_total_tokens=settings.budgets.max_total_tokens,
             max_cost_usd=settings.budgets.max_cost_usd,
             per_stage_max_calls=default_per_stage_limits(),
-            max_search_queries=settings.research.max_search_queries,
-            max_pages_fetched=settings.research.max_pages_to_fetch,
+            max_search_queries=settings.research.max_run_search_queries,
+            max_pages_fetched=settings.research.max_run_pages_fetched,
         )
 
 
 def default_per_stage_limits() -> dict[str, int]:
-    """Default LLM call ceilings per Agent role (see docs/architecture.md §6)."""
+    """Default LLM call ceilings per fine-grained call stage (docs/architecture.md §6).
+
+    Call keys match the ``stage`` argument passed to ``complete_structured`` so BudgetGuard
+    pre-checks and usage records are never double-counted by the Agent wrapper.
+    Worst-case sum of ceilings is 27 (< default max_total_llm_calls=30); typical passing run
+    uses ~13 LLM calls (format repair retries included via pre-checks).
+    """
     return {
-        "explorer": 3,
-        "assess": 2,
-        "dedup": 2,
-        "zpd": 3,
-        "planner": 2,
-        "researcher": 3,
-        "writer": 3,
-        "reviewer": 3,
+        "explorer_hints": 2,
+        "explorer_candidates": 4,  # initial + <=2 tag-fix supplements + <=1 replan regeneration
+        "value_assess": 2,  # initial + <=1 replan batch assessment
+        "dedup_judge": 2,  # initial + <=1 after replan
+        "zpd": 3,  # at most zpd_top_k (3) candidates assessed once each
+        "learning_plan": 2,  # initial + <=1 on replan
+        "research_plan": 2,  # initial + <=1 on replan
+        "research_synthesize": 2,  # initial + <=1 on replan
+        "writer": 3,  # initial draft + <=2 revisions
+        "reviewer": 3,  # <=3 reviews for <=3 drafts
         "knowledge_updater": 2,
-        "mistake_explainer": 5,
     }
 
 

@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "ExplorationDirection": {
+      "additionalProperties": false,
+      "properties": {
+        "angle": {
+          "maxLength": 200,
+          "minLength": 4,
+          "title": "Angle",
+          "type": "string"
+        },
+        "discipline_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Discipline Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "discipline_id",
+        "angle"
+      ],
+      "title": "ExplorationDirection",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/exploration_hints.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Explorer step-0 exploration hints (discipline IDs and mode keys cleaned by code).",
+  "properties": {
+    "avoid_directions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Avoid Directions",
+      "type": "array"
+    },
+    "direction_suggestions": {
+      "items": {
+        "$ref": "#/$defs/ExplorationDirection"
+      },
+      "maxItems": 12,
+      "title": "Direction Suggestions",
+      "type": "array"
+    },
+    "mode_hints": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Mode Hints",
+      "type": "object"
+    }
+  },
+  "title": "ExplorationHints",
+  "type": "object"
+}

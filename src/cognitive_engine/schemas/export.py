@@ -12,6 +12,8 @@ from cognitive_engine.schemas.article import Article, ArticleIndex
 from cognitive_engine.schemas.difficulty import TeachingSpec, ZPDReport
 from cognitive_engine.schemas.embedding import EmbeddingManifest
 from cognitive_engine.schemas.exploration import (
+    CandidateValueBatch,
+    DedupDecisionBatch,
     RecallPacket,
     TopicCandidate,
     TopicCandidatePool,
@@ -35,6 +37,15 @@ from cognitive_engine.schemas.runtime import (
     StageState,
 )
 from cognitive_engine.schemas.taxonomy import DisciplinesFile
+from cognitive_engine.schemas.workflow import (
+    CandidateBatch,
+    DraftArticle,
+    ExplorationHints,
+    LearningPlan,
+    ResearchDossier,
+    ResearchPlan,
+    ReviewReport,
+)
 from cognitive_engine.utils.jsonio import atomic_write_json
 
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
@@ -63,6 +74,15 @@ EXPORTED_MODELS: tuple[tuple[str, type[BaseModel]], ...] = (
     ("domain_profiles.schema.json", DomainProfileStore),
     ("feedback_submission.schema.json", FeedbackSubmission),
     ("feedback_record.schema.json", FeedbackRecord),
+    ("exploration_hints.schema.json", ExplorationHints),
+    ("candidate_batch.schema.json", CandidateBatch),
+    ("candidate_value_batch.schema.json", CandidateValueBatch),
+    ("dedup_decision_batch.schema.json", DedupDecisionBatch),
+    ("learning_plan.schema.json", LearningPlan),
+    ("research_plan.schema.json", ResearchPlan),
+    ("research_dossier.schema.json", ResearchDossier),
+    ("draft_article.schema.json", DraftArticle),
+    ("review_report.schema.json", ReviewReport),
 )
 
 

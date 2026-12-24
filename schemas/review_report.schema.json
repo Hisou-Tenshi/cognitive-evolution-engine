@@ -1,0 +1,201 @@
+{
+  "$defs": {
+    "QuestionAlignment": {
+      "additionalProperties": false,
+      "properties": {
+        "aligned": {
+          "title": "Aligned",
+          "type": "boolean"
+        },
+        "comment": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Comment",
+          "type": "string"
+        },
+        "question_id": {
+          "pattern": "^q[1-8]$",
+          "title": "Question Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "aligned"
+      ],
+      "title": "QuestionAlignment",
+      "type": "object"
+    },
+    "ReviewChecks": {
+      "additionalProperties": false,
+      "description": "12 binary review checks; True = check passes.",
+      "properties": {
+        "boundary_conditions_included": {
+          "title": "Boundary Conditions Included",
+          "type": "boolean"
+        },
+        "causality_valid": {
+          "title": "Causality Valid",
+          "type": "boolean"
+        },
+        "explains_principles": {
+          "title": "Explains Principles",
+          "type": "boolean"
+        },
+        "facts_supported_by_sources": {
+          "title": "Facts Supported By Sources",
+          "type": "boolean"
+        },
+        "logically_coherent": {
+          "title": "Logically Coherent",
+          "type": "boolean"
+        },
+        "matches_teaching_spec": {
+          "title": "Matches Teaching Spec",
+          "type": "boolean"
+        },
+        "no_concept_substitution": {
+          "title": "No Concept Substitution",
+          "type": "boolean"
+        },
+        "no_factual_errors": {
+          "title": "No Factual Errors",
+          "type": "boolean"
+        },
+        "no_oversimplification": {
+          "title": "No Oversimplification",
+          "type": "boolean"
+        },
+        "not_literature_review": {
+          "title": "Not Literature Review",
+          "type": "boolean"
+        },
+        "questions_aligned_with_objectives": {
+          "title": "Questions Aligned With Objectives",
+          "type": "boolean"
+        },
+        "sources_real_and_cited": {
+          "title": "Sources Real And Cited",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "facts_supported_by_sources",
+        "no_factual_errors",
+        "logically_coherent",
+        "no_concept_substitution",
+        "causality_valid",
+        "boundary_conditions_included",
+        "no_oversimplification",
+        "matches_teaching_spec",
+        "explains_principles",
+        "not_literature_review",
+        "sources_real_and_cited",
+        "questions_aligned_with_objectives"
+      ],
+      "title": "ReviewChecks",
+      "type": "object"
+    },
+    "ReviewIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Category",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 300,
+          "minLength": 2,
+          "title": "Description",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "major",
+            "minor"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "suggestion": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Suggestion",
+          "type": "string"
+        }
+      },
+      "required": [
+        "severity",
+        "category",
+        "description"
+      ],
+      "title": "ReviewIssue",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/review_report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reviewer output after code override enforcement.",
+  "properties": {
+    "checks": {
+      "$ref": "#/$defs/ReviewChecks"
+    },
+    "code_override_reason": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Code Override Reason",
+      "type": "string"
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/ReviewIssue"
+      },
+      "maxItems": 15,
+      "title": "Issues",
+      "type": "array"
+    },
+    "literature_review_tendency": {
+      "enum": [
+        "none",
+        "weak",
+        "medium",
+        "strong"
+      ],
+      "title": "Literature Review Tendency",
+      "type": "string"
+    },
+    "questions_alignment": {
+      "items": {
+        "$ref": "#/$defs/QuestionAlignment"
+      },
+      "title": "Questions Alignment",
+      "type": "array"
+    },
+    "summary": {
+      "maxLength": 500,
+      "minLength": 2,
+      "title": "Summary",
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "revise"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "required": [
+    "verdict",
+    "checks",
+    "literature_review_tendency",
+    "summary"
+  ],
+  "title": "ReviewReport",
+  "type": "object"
+}

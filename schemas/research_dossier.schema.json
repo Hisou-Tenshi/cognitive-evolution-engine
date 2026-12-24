@@ -1,0 +1,139 @@
+{
+  "$defs": {
+    "SourcedPoint": {
+      "additionalProperties": false,
+      "description": "A statement backed by source_ids; code drops items left without verified sources.",
+      "properties": {
+        "source_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Source Ids",
+          "type": "array"
+        },
+        "statement": {
+          "maxLength": 400,
+          "minLength": 5,
+          "title": "Statement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "statement"
+      ],
+      "title": "SourcedPoint",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/research_dossier.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Researcher step 3 LLM evidence synthesis over code-verified sources only.",
+  "properties": {
+    "boundary_conditions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "minItems": 1,
+      "title": "Boundary Conditions",
+      "type": "array"
+    },
+    "causal_chains": {
+      "items": {
+        "$ref": "#/$defs/SourcedPoint"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Causal Chains",
+      "type": "array"
+    },
+    "common_misconceptions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Common Misconceptions",
+      "type": "array"
+    },
+    "controversies": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Controversies",
+      "type": "array"
+    },
+    "core_mechanism_summary": {
+      "maxLength": 1200,
+      "minLength": 30,
+      "title": "Core Mechanism Summary",
+      "type": "string"
+    },
+    "data_points": {
+      "items": {
+        "$ref": "#/$defs/SourcedPoint"
+      },
+      "maxItems": 12,
+      "title": "Data Points",
+      "type": "array"
+    },
+    "evidence_source_ids": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Evidence Source Ids",
+      "type": "array"
+    },
+    "foundational_source_ids": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Foundational Source Ids",
+      "type": "array"
+    },
+    "intuitive_analogies": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Intuitive Analogies",
+      "type": "array"
+    },
+    "key_facts": {
+      "items": {
+        "$ref": "#/$defs/SourcedPoint"
+      },
+      "maxItems": 10,
+      "title": "Key Facts",
+      "type": "array"
+    },
+    "mechanisms": {
+      "items": {
+        "$ref": "#/$defs/SourcedPoint"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Mechanisms",
+      "type": "array"
+    },
+    "topic_summary": {
+      "maxLength": 600,
+      "minLength": 30,
+      "title": "Topic Summary",
+      "type": "string"
+    }
+  },
+  "required": [
+    "topic_summary",
+    "core_mechanism_summary",
+    "mechanisms",
+    "causal_chains",
+    "boundary_conditions"
+  ],
+  "title": "ResearchDossier",
+  "type": "object"
+}

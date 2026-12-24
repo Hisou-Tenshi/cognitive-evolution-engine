@@ -92,6 +92,7 @@ class LLMStageOverride(SettingsModel):
     base_url: str | None = None
     model: str | None = None
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_output_tokens: int | None = Field(default=None, gt=0, le=128000)
     api_key_env: str | None = None
 
     @model_validator(mode="after")
@@ -103,6 +104,22 @@ class LLMStageOverride(SettingsModel):
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
                 raise ValueError("stage override base_url must be a valid http(s) URL")
         return self
+
+
+# Call-level stage keys fall back to role-level override keys (Phase 4 multi-provider split).
+STAGE_ROLE_FALLBACKS: dict[str, str] = {
+    "explorer_hints": "explorer",
+    "explorer_candidates": "explorer",
+    "value_assess": "planner",
+    "dedup_judge": "planner",
+    "learning_plan": "planner",
+    "zpd": "zpd",
+    "research_plan": "researcher",
+    "research_synthesize": "researcher",
+    "writer": "writer",
+    "reviewer": "reviewer",
+    "knowledge_updater": "knowledge_updater",
+}
 
 
 class LLMSettings(SettingsModel):
@@ -120,7 +137,13 @@ class LLMSettings(SettingsModel):
     api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
 
     def _override(self, stage: str) -> LLMStageOverride | None:
-        return self.stage_overrides.get(stage)
+        direct = self.stage_overrides.get(stage)
+        if direct is not None:
+            return direct
+        role_key = STAGE_ROLE_FALLBACKS.get(stage)
+        if role_key and role_key != stage:
+            return self.stage_overrides.get(role_key)
+        return None
 
     def stage_params(self, stage: str) -> tuple[str, float | None]:
         override = self._override(stage)
@@ -133,13 +156,24 @@ class LLMSettings(SettingsModel):
                 temperature = override.temperature
         return model, temperature
 
+    def stage_max_output_tokens(self, stage: str) -> int:
+        override = self._override(stage)
+        if override is not None and override.max_output_tokens is not None:
+            return override.max_output_tokens
+        return self.max_output_tokens
+
     def resolve_for_stage(
         self, stage: str, environ: Mapping[str, str] | None = None
     ) -> LLMSettings:
-        """Return a new LLMSettings with per-stage provider/base_url/model/key resolved."""
+        """Return a new LLMSettings with per-stage provider/base_url/model/key resolved.
+
+        Resolution order: exact ``stage_overrides[stage]`` -> role-level fallback key (e.g.
+        ``explorer_candidates`` falls back to ``explorer``) -> base ``llm`` settings.
+        The returned copy has ``stage_overrides={}`` so downstream calls never double-apply.
+        """
         override = self._override(stage)
         if override is None:
-            return self.model_copy(deep=True)
+            return self.model_copy(deep=True, update={"stage_overrides": {}})
 
         base_url = override.base_url or self.base_url
         base_host = urlparse(self.base_url).hostname
@@ -170,7 +204,11 @@ class LLMSettings(SettingsModel):
                 "temperature": override.temperature
                 if "temperature" in override.model_fields_set
                 else self.temperature,
+                "max_output_tokens": override.max_output_tokens
+                if override.max_output_tokens is not None
+                else self.max_output_tokens,
                 "api_key": api_key,
+                "stage_overrides": {},
             },
         )
 
@@ -294,8 +332,10 @@ class ReviewSettings(SettingsModel):
 class ResearchSettings(SettingsModel):
     web_search_provider: Literal["none", "tavily", "brave"] = "none"
     max_search_queries: int = Field(default=8, ge=1, le=50)
+    max_run_search_queries: int = Field(default=24, ge=1, le=500)
     max_results_per_query: int = Field(default=8, ge=1, le=50)
     max_pages_to_fetch: int = Field(default=15, ge=1, le=100)
+    max_run_pages_fetched: int = Field(default=45, ge=1, le=2000)
     max_kept_sources: int = Field(default=12, ge=1, le=50)
     min_verified_sources: int = Field(default=4, ge=1, le=50)
     min_foundational_sources: int = Field(default=1, ge=0, le=50)
@@ -311,6 +351,10 @@ class ResearchSettings(SettingsModel):
             raise ValueError("min_foundational_sources must be <= min_verified_sources")
         if self.min_verified_sources > self.max_kept_sources:
             raise ValueError("min_verified_sources must be <= max_kept_sources")
+        if self.max_run_search_queries < self.max_search_queries:
+            raise ValueError("max_run_search_queries must be >= max_search_queries")
+        if self.max_run_pages_fetched < self.max_pages_to_fetch:
+            raise ValueError("max_run_pages_fetched must be >= max_pages_to_fetch")
         return self
 
 

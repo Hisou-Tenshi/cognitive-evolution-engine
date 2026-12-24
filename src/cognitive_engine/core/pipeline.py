@@ -1,0 +1,1174 @@
+"""Phase 4 finite DAG orchestrator for the daily Cognitive Evolution pipeline.
+
+Scope & isolation guarantees:
+- Orchestrates the 7 Agents across the fixed 10 ``DAILY_STAGE_NAMES``; ``publish`` is marked
+  ``SKIPPED`` because HTML rendering, public atomic publish and Git push belong to Phase 5/6.
+- NEVER writes public ``data/`` and NEVER mutates official ``feedback/domain_profiles.json``.
+  New registries, staged Article and KnowledgeDeltaArchive are written ONLY inside the private
+  ``runtime/runs/<run_id>/artifacts/`` directory.
+- Budget ledger is persisted with RunState and inherited on resume (never reset).
+- Topic selection and difficulty are physically separated: DomainProfile is read ONLY in the
+  ``zpd`` stage to build TeachingSpec. ``in_zpd`` never eliminates candidates.
+"""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from cognitive_engine.agents import (
+    ExplorerAgent,
+    KnowledgeUpdaterAgent,
+    PlannerAgent,
+    ResearcherAgent,
+    ReviewerAgent,
+    WriterAgent,
+    ZPDAssessorAgent,
+)
+from cognitive_engine.agents.base import ClientFactory
+from cognitive_engine.agents.knowledge_updater import apply_clean_delta
+from cognitive_engine.core.budget import BudgetGuard, BudgetLimits
+from cognitive_engine.core.config import (
+    Settings,
+    _default_repo_root,
+    assert_private_state_outside_public,
+    load_disciplines,
+)
+from cognitive_engine.core.context import context_to_json
+from cognitive_engine.core.errors import SchemaValidationError, StateTransitionError
+from cognitive_engine.core.state import RunStore
+from cognitive_engine.feedback.store import FeedbackStore
+from cognitive_engine.knowledge.articles import ArticleStore
+from cognitive_engine.knowledge.graph import related_subgraph
+from cognitive_engine.knowledge.question_plan import generate_question_plan
+from cognitive_engine.knowledge.store import KnowledgeStore
+from cognitive_engine.knowledge.zpd import (
+    build_teaching_spec,
+    signal_ratios_from_store,
+)
+from cognitive_engine.providers.base import EmbeddingProvider
+from cognitive_engine.providers.openai_compatible import OpenAICompatibleEmbeddingProvider
+from cognitive_engine.publishing.gates import build_final_questions, check_draft_hard_gates
+from cognitive_engine.research.types import ResearchMaterials
+from cognitive_engine.retrieval.dedup import apply_dedup_decisions
+from cognitive_engine.retrieval.service import RetrievalService
+from cognitive_engine.retrieval.store import EmbeddingIndex
+from cognitive_engine.schemas.article import (
+    Article,
+    ArticleSummary,
+    QuestionPlanItem,
+    Topic,
+)
+from cognitive_engine.schemas.base import StrictModel
+from cognitive_engine.schemas.common import (
+    DAILY_STAGE_NAMES,
+    PublishedDedupCategory,
+    RunStatus,
+    StageStatus,
+)
+from cognitive_engine.schemas.difficulty import TeachingDimensions, TeachingSpec, ZPDReport
+from cognitive_engine.schemas.exploration import TopicCandidate
+from cognitive_engine.schemas.knowledge import NewConceptProposal, make_concept_id
+from cognitive_engine.schemas.workflow import (
+    DraftArticle,
+    ExplorationHints,
+    LearningPlan,
+    QuestionAlignment,
+    ResearchDossier,
+    ReviewChecks,
+    ReviewIssue,
+    ReviewReport,
+)
+from cognitive_engine.selection.coverage import compute_coverage
+from cognitive_engine.selection.policy import (
+    attach_scores,
+    next_ranked_candidate,
+    rank_eligible_candidates,
+)
+from cognitive_engine.selection.scoring import score_candidate
+from cognitive_engine.selection.taxonomy import Taxonomy
+from cognitive_engine.utils.ids import clean_slug, make_article_id, make_run_id, sha256_text
+from cognitive_engine.utils.jsonio import atomic_write_json, read_json
+from cognitive_engine.utils.text import normalize_keyword
+from cognitive_engine.utils.time import local_date_str, utc_now_iso
+
+
+class _PipelineAbort(Exception):
+    def __init__(self, reason: str, *, awaiting_approval: bool = False) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.awaiting_approval = awaiting_approval
+
+
+class PipelineOutcome(StrictModel):
+    run_id: str
+    status: RunStatus
+    dry_run: bool
+    published: bool = False
+    skipped_reason: str | None = None
+    selected_article_id: str | None = None
+    selected_candidate_id: str | None = None
+    replan_count: int = 0
+    revision_count: int = 0
+    failed_stage: str | None = None
+    error_summary: str | None = None
+    llm_calls: int = 0
+    total_tokens: int = 0
+    publish_stage_status: StageStatus | None = None
+
+
+def _redact(text: str, secrets: Sequence[str]) -> str:
+    out = text
+    for s in secrets:
+        if s and len(s) >= 4:
+            out = out.replace(s, "***REDACTED***")
+    return out[:600]
+
+
+class _RunContext:
+    def __init__(self, **kw: Any) -> None:
+        self.__dict__.update(kw)
+
+
+class DailyPipeline:
+    """Finite DAG runner for Phase 4."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        public_repo_root: str | Path | None = None,
+        private_state_dir: str | Path | None = None,
+        client_factory: ClientFactory | None = None,
+        embedder: EmbeddingProvider | None = None,
+        search_providers: Sequence[Any] | None = None,
+        research_http_client: Any = None,
+        prompts_dir: str | Path | None = None,
+        sleep: Callable[[float], None] = lambda s: None,
+        disciplines_file: Any = None,
+    ) -> None:
+        self.settings = settings
+        self.public_repo_root = Path(public_repo_root or _default_repo_root()).resolve()
+        self.public_data_dir = self.public_repo_root / "data"
+        raw_private = private_state_dir or settings.private_state.dir
+        if not raw_private:
+            raise ValueError(
+                "private_state_dir must be set (or CE_PRIVATE_STATE_DIR) to run pipeline"
+            )
+        self.private_state_dir = assert_private_state_outside_public(
+            raw_private, self.public_repo_root
+        )
+        self.run_store = RunStore(self.private_state_dir)
+        self.client_factory = client_factory
+        self._injected_embedder = embedder
+        self.search_providers = search_providers
+        self.research_http_client = research_http_client
+        self.prompts_dir = prompts_dir
+        self.sleep = sleep
+        # disciplines.yaml is static code-repo config, not a published data artifact.
+        self.disciplines_file = disciplines_file or load_disciplines()
+        self.taxonomy: Taxonomy = Taxonomy(self.disciplines_file)
+        self.budget: BudgetGuard = self._new_budget()
+
+    # ------------------------------------------------------------------ helpers
+    def _new_budget(self, ledger=None) -> BudgetGuard:
+        return BudgetGuard(
+            BudgetLimits.from_settings(self.settings),
+            self.settings.llm.pricing,
+            ledger=ledger,
+        )
+
+    def _secrets_for_redaction(self) -> list[str]:
+        vals: list[str] = []
+        for s in (self.settings.llm.api_key, self.settings.embedding.api_key):
+            if s is not None:
+                vals.append(s.get_secret_value())
+        for key, v in self.settings._environ.items():
+            if ("KEY" in key or "TOKEN" in key or "SECRET" in key) and v and len(v) >= 4:
+                vals.append(v)
+        return vals
+
+    def _patch_fields(self, run_id: str, **fields: Any) -> Any:
+        state = self.run_store.load_run(run_id)
+        for k, v in fields.items():
+            setattr(state, k, v)
+        state.budget = self.budget.ledger.model_copy(deep=True)
+        atomic_write_json(self.run_store.run_dir(run_id) / "state.json", state, private=True)
+        return state
+
+    def _save_json_artifact(self, run_id: str, name: str, payload: Any, paths: list[str]) -> None:
+        rel, _ = self.run_store.save_artifact(run_id, name, payload)
+        if rel not in paths:
+            paths.append(rel)
+
+    def _artifact_exists(self, run_id: str, name: str) -> bool:
+        return (self.run_store.run_dir(run_id) / "artifacts" / name).is_file()
+
+    def _reset_stage_to_pending(self, run_id: str, stage_name: str) -> None:
+        st = self.run_store.load_run(run_id).stages[stage_name].status
+        if st == StageStatus.PENDING:
+            return
+        if st in {StageStatus.RUNNING, StageStatus.AWAITING_APPROVAL}:
+            self.run_store.transition_stage(run_id, stage_name, StageStatus.FAILED, error="reset")
+        self.run_store.transition_stage(run_id, stage_name, StageStatus.PENDING)
+
+    def _start_stage(self, run_id: str, stage_name: str) -> None:
+        st = self.run_store.load_run(run_id).stages[stage_name].status
+        if st in {
+            StageStatus.PENDING,
+            StageStatus.FAILED,
+            StageStatus.AWAITING_APPROVAL,
+        }:
+            self.run_store.transition_stage(run_id, stage_name, StageStatus.RUNNING)
+        elif st == StageStatus.RUNNING:
+            return
+        else:
+            self._reset_stage_to_pending(run_id, stage_name)
+            self.run_store.transition_stage(run_id, stage_name, StageStatus.RUNNING)
+
+    def _outcome_from_state(
+        self,
+        run_id: str,
+        *,
+        published: bool = False,
+        failed_stage: str | None = None,
+        skipped_reason: str | None = None,
+    ) -> PipelineOutcome:
+        st = self.run_store.load_run(run_id)
+        return PipelineOutcome(
+            run_id=run_id,
+            status=st.status,
+            dry_run=st.dry_run,
+            published=published,
+            skipped_reason=skipped_reason,
+            selected_article_id=st.selected_article_id,
+            selected_candidate_id=st.selected_candidate_id,
+            replan_count=st.replan_count,
+            revision_count=st.revision_count,
+            failed_stage=failed_stage,
+            error_summary=st.error_summary,
+            llm_calls=self.budget.ledger.total_llm_calls,
+            total_tokens=self.budget.ledger.total_tokens,
+            publish_stage_status=st.stages["publish"].status,
+        )
+
+    # --------------------------------------------------------------------- run
+    def run(
+        self,
+        *,
+        target_date: str | None = None,
+        dry_run: bool = True,
+        resume_run_id: str | None = None,
+        from_stage: str | None = None,
+    ) -> PipelineOutcome:
+        target_date = target_date or local_date_str(None, self.settings.runtime.timezone)
+        article_store = ArticleStore(self.public_data_dir)
+
+        if resume_run_id is None and not dry_run and target_date in article_store.published_dates():
+            self.budget = self._new_budget()
+            run_id = make_run_id()
+            self.run_store.create_run(
+                run_id=run_id,
+                target_date=target_date,
+                dry_run=dry_run,
+                live_llm=self.client_factory is None,
+            )
+            self.run_store.transition_run(run_id, RunStatus.SKIPPED, current_stage="publish")
+            self._patch_fields(run_id)
+            return self._outcome_from_state(run_id, skipped_reason="already_published_for_date")
+
+        if resume_run_id is None:
+            self.budget = self._new_budget()
+            run_id = make_run_id()
+            self.run_store.create_run(
+                run_id=run_id,
+                target_date=target_date,
+                dry_run=dry_run,
+                live_llm=self.client_factory is None,
+            )
+            start_idx = 0
+            stages_to_reset = list(DAILY_STAGE_NAMES)
+        else:
+            run_id = resume_run_id
+            existing = self.run_store.load_run(run_id)
+            target_date = existing.target_date
+            self.budget = self._new_budget(existing.budget.model_copy(deep=True))
+            if existing.status in {RunStatus.COMPLETED, RunStatus.SKIPPED}:
+                raise StateTransitionError(
+                    f"Cannot resume a run in terminal status {existing.status.value}; "
+                    "start a new run instead"
+                )
+            if from_stage is not None:
+                if from_stage not in DAILY_STAGE_NAMES:
+                    raise ValueError(f"Unknown from_stage: {from_stage!r}")
+                start_idx = DAILY_STAGE_NAMES.index(from_stage)
+                stages_to_reset = list(DAILY_STAGE_NAMES[start_idx:])
+            else:
+                first_open = 0
+                for idx, name in enumerate(DAILY_STAGE_NAMES):
+                    st = existing.stages[name].status
+                    if name == "publish" and st == StageStatus.SKIPPED:
+                        continue
+                    if st != StageStatus.COMPLETED:
+                        first_open = idx
+                        break
+                else:
+                    first_open = DAILY_STAGE_NAMES.index("publish")
+                start_idx = first_open
+                stages_to_reset = list(DAILY_STAGE_NAMES[start_idx:])
+
+            for name in stages_to_reset:
+                self._reset_stage_to_pending(run_id, name)
+
+        cur_status = self.run_store.load_run(run_id).status
+        if cur_status in {
+            RunStatus.PENDING,
+            RunStatus.FAILED,
+            RunStatus.AWAITING_APPROVAL,
+        }:
+            self.run_store.transition_run(run_id, RunStatus.RUNNING)
+        self._patch_fields(run_id)
+
+        current_stage_name = DAILY_STAGE_NAMES[start_idx]
+        with self._open_context(run_id) as ctx:
+            handlers = self._stage_handlers(ctx)
+            try:
+                for idx in range(start_idx, len(DAILY_STAGE_NAMES)):
+                    name = DAILY_STAGE_NAMES[idx]
+                    current_stage_name = name
+                    persisted = self.run_store.load_run(run_id).stages[name].status
+                    if persisted in {StageStatus.COMPLETED, StageStatus.SKIPPED}:
+                        continue
+                    self._start_stage(run_id, name)
+                    paths: list[str] = []
+                    handlers[name](ctx, paths)
+                    st_after = self.run_store.load_run(run_id).stages[name].status
+                    if st_after == StageStatus.RUNNING:
+                        self.run_store.transition_stage(
+                            run_id,
+                            name,
+                            StageStatus.COMPLETED,
+                            artifact_paths=paths,
+                        )
+                    self._patch_fields(run_id)
+            except _PipelineAbort as abort:
+                self._patch_fields(run_id)
+                st_now = self.run_store.load_run(run_id).stages[current_stage_name].status
+                if abort.awaiting_approval:
+                    if st_now == StageStatus.RUNNING:
+                        self.run_store.transition_stage(
+                            run_id, current_stage_name, StageStatus.AWAITING_APPROVAL
+                        )
+                    self.run_store.transition_run(
+                        run_id,
+                        RunStatus.AWAITING_APPROVAL,
+                        current_stage=current_stage_name,
+                    )
+                    self._patch_fields(run_id)
+                    return self._outcome_from_state(run_id)
+                if st_now == StageStatus.RUNNING:
+                    self.run_store.transition_stage(
+                        run_id,
+                        current_stage_name,
+                        StageStatus.FAILED,
+                        error=abort.reason[:300],
+                    )
+                self.run_store.transition_run(
+                    run_id,
+                    RunStatus.FAILED,
+                    current_stage=current_stage_name,
+                    error_summary=abort.reason[:600],
+                )
+                self._patch_fields(run_id)
+                return self._outcome_from_state(run_id, failed_stage=current_stage_name)
+            except Exception as exc:  # noqa: BLE001
+                redacted = _redact(f"{type(exc).__name__}: {exc}", self._secrets_for_redaction())
+                self._patch_fields(run_id)
+                st_now = self.run_store.load_run(run_id).stages[current_stage_name].status
+                if st_now == StageStatus.RUNNING:
+                    self.run_store.transition_stage(
+                        run_id, current_stage_name, StageStatus.FAILED, error=redacted[:300]
+                    )
+                run_status = self.run_store.load_run(run_id).status
+                if run_status == RunStatus.RUNNING:
+                    self.run_store.transition_run(
+                        run_id,
+                        RunStatus.FAILED,
+                        current_stage=current_stage_name,
+                        error_summary=redacted,
+                    )
+                self._patch_fields(run_id)
+                return self._outcome_from_state(run_id, failed_stage=current_stage_name)
+
+        if self.run_store.load_run(run_id).status == RunStatus.RUNNING:
+            self.run_store.transition_run(run_id, RunStatus.COMPLETED, current_stage=None)
+        self._patch_fields(run_id)
+        return self._outcome_from_state(run_id)
+
+    def resume(
+        self,
+        run_id: str,
+        *,
+        from_stage: str | None = None,
+        dry_run: bool | None = None,
+    ) -> PipelineOutcome:
+        state = self.run_store.load_run(run_id)
+        _ = dry_run
+        return self.run(resume_run_id=run_id, from_stage=from_stage, dry_run=state.dry_run)
+
+    # ---------------------------------------------------------- run context CM
+    @contextmanager
+    def _open_context(self, run_id: str):
+        s = self.settings
+        kb_store = KnowledgeStore(self.public_data_dir)
+        art_store = ArticleStore(self.public_data_dir)
+        tmpdir = Path(tempfile.mkdtemp(prefix="ce_p4_staging_"))
+        index: EmbeddingIndex | None = None
+        owned_embedder: Any = None
+        agents: list[Any] = []
+        try:
+            concepts = kb_store.load_concepts()
+            theories = kb_store.load_theories()
+            keywords = kb_store.load_keywords()
+            recent_articles = [
+                art_store.load_article(aid) for aid in art_store.list_article_ids_on_disk()
+            ]
+            profile_store = FeedbackStore(
+                self.private_state_dir, self.public_repo_root
+            ).load_profiles(s.feedback)
+
+            embedder = self._injected_embedder
+            if embedder is None:
+                embedder = OpenAICompatibleEmbeddingProvider(s.embedding, sleep=self.sleep)
+                owned_embedder = embedder
+
+            idx_dir = tmpdir / "embeddings"
+            self._seed_staging_index(self.public_data_dir, idx_dir, embedder)
+            index = EmbeddingIndex(
+                idx_dir,
+                model=embedder.model_name,
+                dim=embedder.dim,
+                provider=s.embedding.provider,
+            )
+            retrieval = RetrievalService(index, embedder, settings=s.candidates)
+            retrieval.sync_articles(recent_articles)
+            retrieval.sync_concepts(concepts.concepts.values())
+
+            coverage = compute_coverage(
+                recent_articles, self.taxonomy, recent_window=s.runtime.recent_window
+            )
+            recent_summaries = [ArticleSummary.from_article(a) for a in recent_articles]
+
+            common = {
+                "client_factory": self.client_factory,
+                "prompts_dir": self.prompts_dir,
+                "sleep": self.sleep,
+            }
+            explorer = ExplorerAgent(s, self.budget, taxonomy=self.taxonomy, **common)
+            planner = PlannerAgent(s, self.budget, **common)
+            zpd = ZPDAssessorAgent(s, self.budget, **common)
+            researcher = ResearcherAgent(
+                s,
+                self.budget,
+                search_providers=self.search_providers,
+                http_client=self.research_http_client,
+                **common,
+            )
+            writer = WriterAgent(s, self.budget, **common)
+            reviewer = ReviewerAgent(s, self.budget, **common)
+            updater = KnowledgeUpdaterAgent(s, self.budget, **common)
+            agents = [explorer, planner, zpd, researcher, writer, reviewer, updater]
+
+            ctx = _RunContext(
+                run_id=run_id,
+                target_date=self.run_store.load_run(run_id).target_date,
+                taxonomy=self.taxonomy,
+                concepts=concepts,
+                theories=theories,
+                keywords=keywords,
+                recent_articles=recent_articles,
+                recent_summaries=recent_summaries,
+                coverage=coverage,
+                profile_store=profile_store,
+                retrieval=retrieval,
+                art_store=art_store,
+                explorer=explorer,
+                planner=planner,
+                zpd=zpd,
+                researcher=researcher,
+                writer=writer,
+                reviewer=reviewer,
+                updater=updater,
+            )
+            ctx.context_counter = 0
+            ctx.run_dir = self.run_store.run_dir(run_id)
+
+            def _sink(stage_key: str, payload: Mapping[str, Any]) -> None:
+                ctx.context_counter += 1
+                if not s.runtime.save_full_contexts:
+                    return
+                raw = context_to_json(payload)
+                if stage_key != "zpd" and '"profile_summary"' in raw:
+                    raise SchemaValidationError(
+                        f"Profile payload leaked into non-ZPD context {stage_key}"
+                    )
+                fname = f"contexts/{stage_key}_{ctx.context_counter:02d}.json"
+                path = ctx.run_dir / fname
+                path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_json(path, dict(payload), private=True)
+
+            for ag in agents:
+                ag.context_sink = _sink
+            yield ctx
+        finally:
+            for ag in agents:
+                ag.close()
+            if index is not None:
+                index.close()
+            if owned_embedder is not None:
+                close_fn = getattr(owned_embedder, "close", None)
+                if close_fn is not None:
+                    close_fn()
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    @staticmethod
+    def _seed_staging_index(
+        public_data_dir: Path, idx_dir: Path, embedder: EmbeddingProvider
+    ) -> None:
+        src_dir = public_data_dir / "embeddings"
+        manifest = src_dir / "manifest.json"
+        if not manifest.is_file():
+            return
+        try:
+            data = read_json(manifest)
+            model = data.get("model") if isinstance(data, dict) else None
+            dim = data.get("dim") if isinstance(data, dict) else None
+            if model != embedder.model_name or int(dim or 0) != int(embedder.dim):
+                return
+            idx_dir.mkdir(parents=True, exist_ok=True)
+            for f in src_dir.iterdir():
+                if f.is_file() and (
+                    f.name.endswith(".sqlite")
+                    or f.name.endswith(".faiss")
+                    or f.name == "manifest.json"
+                ):
+                    shutil.copy2(f, idx_dir / f.name)
+        except Exception:  # noqa: BLE001
+            if idx_dir.exists():
+                shutil.rmtree(idx_dir, ignore_errors=True)
+
+    # ------------------------------------------------------ context utilities
+    def _anchor_concepts(self, ctx: _RunContext) -> list[Any]:
+        items = sorted(ctx.concepts.concepts.values(), key=lambda c: c.canonical_name)
+        return items[:15]
+
+    def _zpd_bundle(self, run_id: str) -> dict[str, Any]:
+        if not self._artifact_exists(run_id, "zpd_bundle.json"):
+            return {}
+        return self.run_store.load_artifact(run_id, "zpd_bundle.json")
+
+    def _spec_for_candidate(
+        self, ctx: _RunContext, cand: TopicCandidate
+    ) -> tuple[TeachingSpec, ZPDReport | None]:
+        bundle = self._zpd_bundle(ctx.run_id)
+        entry = bundle.get(cand.candidate_id)
+        if entry is not None:
+            return (
+                TeachingSpec.model_validate(entry["teaching_spec"]),
+                ZPDReport.model_validate(entry["zpd_report"]),
+            )
+        # Deterministic fallback (no extra LLM call -> respects zpd stage ceiling).
+        sig = signal_ratios_from_store(
+            ctx.profile_store,
+            cand.primary_discipline_id,
+            recent_window=self.settings.feedback.recent_signal_window,
+        )
+        report = ZPDReport(
+            in_zpd=True,
+            rationale="Code fallback scaffold for non-prefetched eligible candidate.",
+            new_concept_budget=5,
+            teaching_dimensions=TeachingDimensions(
+                concept_intro_rate=2,
+                prereq_explanation_depth=2,
+                derivation_depth=3,
+                formalism_level=2,
+                case_complexity=3,
+                interdisciplinary_extension_depth=2,
+            ),
+        )
+        return build_teaching_spec(report, signals=sig, settings=self.settings.feedback), report
+
+    def _load_plan_doc(self, run_id: str) -> dict[str, Any]:
+        return self.run_store.load_artifact(run_id, "selection_plan.json")
+
+    # ------------------------------------------------------------- stage table
+    def _stage_handlers(self, ctx: _RunContext) -> dict[str, Callable]:
+        return {
+            "explore": self._h_explore,
+            "candidates": self._h_candidates,
+            "score": self._h_score,
+            "dedup": self._h_dedup,
+            "zpd": self._h_zpd,
+            "select_plan": self._h_select_plan,
+            "research": self._h_research,
+            "write_review": self._h_write_review,
+            "knowledge_update": self._h_knowledge_update,
+            "publish": self._h_publish,
+        }
+
+    # 1 ---------------------------------------------------------------- explore
+    def _h_explore(self, ctx: _RunContext, paths: list[str]) -> None:
+        hints = ctx.explorer.propose_exploration_hints(
+            coverage=ctx.coverage,
+            recent_articles=ctx.recent_summaries,
+            anchor_concepts=self._anchor_concepts(ctx),
+        )
+        self._save_json_artifact(ctx.run_id, "explore_hints.json", hints, paths)
+
+    # 2 ------------------------------------------------------------- candidates
+    def _h_candidates(self, ctx: _RunContext, paths: list[str]) -> None:
+        hints = ExplorationHints.model_validate(
+            self.run_store.load_artifact(ctx.run_id, "explore_hints.json")
+        )
+        cands = ctx.explorer.generate_candidates(
+            run_id=ctx.run_id,
+            coverage=ctx.coverage,
+            recent_articles=ctx.recent_summaries,
+            anchor_concepts=self._anchor_concepts(ctx),
+            hints=hints,
+        )
+        self._save_json_artifact(
+            ctx.run_id,
+            "candidates.json",
+            {"candidates": [c.model_dump(mode="json") for c in cands]},
+            paths,
+        )
+
+    def _score_candidates(
+        self, ctx: _RunContext, cands: Sequence[TopicCandidate]
+    ) -> list[TopicCandidate]:
+        breakdowns = {}
+        for c in cands:
+            sem = ctx.retrieval.max_topic_semantic_similarity(f"{c.title}\n{c.topic_description}")
+            breakdowns[c.candidate_id] = score_candidate(
+                c,
+                ctx.coverage,
+                ctx.taxonomy.target_shares(),
+                semantic_max_similarity=sem,
+                settings=self.settings.selection,
+            )
+        return attach_scores(cands, breakdowns)
+
+    # 3 ------------------------------------------------------------------ score
+    def _h_score(self, ctx: _RunContext, paths: list[str]) -> None:
+        raw = self.run_store.load_artifact(ctx.run_id, "candidates.json")["candidates"]
+        cands = [TopicCandidate.model_validate(d) for d in raw]
+        # Reserve 1 value_assess call for potential replan; batch size <=15 so 1 call suffices.
+        n_assess = min(15, max(1, self.settings.candidates.dedup_max_judge))
+        assessed = ctx.planner.assess_candidates(cands[:n_assess])
+        scored = self._score_candidates(ctx, assessed)
+        self._save_json_artifact(
+            ctx.run_id,
+            "scored_candidates.json",
+            {"candidates": [c.model_dump(mode="json") for c in scored]},
+            paths,
+        )
+
+    def _judge_top(
+        self, ctx: _RunContext, cands: Sequence[TopicCandidate]
+    ) -> tuple[list[TopicCandidate], list[TopicCandidate]]:
+        top_n = min(15, self.settings.candidates.dedup_max_judge, len(cands))
+        top = list(cands[:top_n])
+        packets = [
+            ctx.retrieval.recall_for_candidate(
+                candidate_id=c.candidate_id,
+                title=c.title,
+                description=c.topic_description,
+            )
+            for c in top
+        ]
+        articles_by_id = {a.article_id: a for a in ctx.recent_summaries}
+        decisions = ctx.planner.judge_duplicates(
+            list(zip(top, packets, strict=True)),
+            articles_by_id=articles_by_id,
+            concepts_by_id=ctx.concepts.concepts,
+        )
+        processed = apply_dedup_decisions(
+            top,
+            decisions,
+            {p.candidate_id: p.recalled_article_ids for p in packets},
+            allow_new_case_only=self.settings.selection.allow_new_case_only,
+        )
+        return processed, rank_eligible_candidates(processed)
+
+    # 4 ------------------------------------------------------------------ dedup
+    def _h_dedup(self, ctx: _RunContext, paths: list[str]) -> None:
+        raw = self.run_store.load_artifact(ctx.run_id, "scored_candidates.json")["candidates"]
+        scored = [TopicCandidate.model_validate(d) for d in raw]
+        processed, eligible = self._judge_top(ctx, scored)
+
+        st = self.run_store.load_run(ctx.run_id)
+        if not eligible and st.replan_count < self.settings.planner.max_replan:
+            self._patch_fields(ctx.run_id, replan_count=st.replan_count + 1)
+            hints = ExplorationHints.model_validate(
+                self.run_store.load_artifact(ctx.run_id, "explore_hints.json")
+            )
+            fresh = ctx.explorer.generate_candidates(
+                run_id=ctx.run_id,
+                coverage=ctx.coverage,
+                recent_articles=ctx.recent_summaries,
+                anchor_concepts=self._anchor_concepts(ctx),
+                hints=hints,
+                avoid_titles=[c.title for c in scored],
+                allow_supplement=False,
+            )
+            n_assess = min(15, max(1, self.settings.candidates.dedup_max_judge))
+            assessed = ctx.planner.assess_candidates(fresh[:n_assess])
+            scored_fresh = self._score_candidates(ctx, assessed)
+            proc_fresh, elig_fresh = self._judge_top(ctx, scored_fresh)
+            self._save_json_artifact(
+                ctx.run_id,
+                "dedup_replan.json",
+                {"candidates": [c.model_dump(mode="json") for c in scored_fresh]},
+                paths,
+            )
+            by_id = {c.candidate_id: c for c in processed}
+            by_id.update({c.candidate_id: c for c in proc_fresh})
+            processed = list(by_id.values())
+            eligible = elig_fresh
+
+        self._save_json_artifact(
+            ctx.run_id,
+            "dedup_candidates.json",
+            {"candidates": [c.model_dump(mode="json") for c in processed]},
+            paths,
+        )
+        self._save_json_artifact(
+            ctx.run_id,
+            "dedup_eligible.json",
+            {"candidates": [c.model_dump(mode="json") for c in eligible]},
+            paths,
+        )
+        if not eligible:
+            raise _PipelineAbort("no_eligible_candidates_after_dedup_and_replan")
+
+    # 5 -------------------------------------------------------------------- zpd
+    def _h_zpd(self, ctx: _RunContext, paths: list[str]) -> None:
+        eligible_raw = self.run_store.load_artifact(ctx.run_id, "dedup_eligible.json")["candidates"]
+        eligible = [TopicCandidate.model_validate(d) for d in eligible_raw]
+        max_k = min(
+            self.settings.candidates.zpd_top_k, self.budget.stage_limit("zpd"), len(eligible)
+        )
+        bundle: dict[str, Any] = {}
+        for cand in eligible[:max_k]:
+            signals = [
+                signal_ratios_from_store(
+                    ctx.profile_store,
+                    d,
+                    recent_window=self.settings.feedback.recent_signal_window,
+                )
+                for d in cand.discipline_ids
+            ]
+            qtext = f"{cand.title} {cand.topic_description}"
+            concept_hits, _ = ctx.retrieval.recall_zpd_anchors(qtext)
+            seed_ids = [h.entity_id for h in concept_hits if h.entity_id in ctx.concepts.concepts]
+            anchors = [ctx.concepts.concepts[cid] for cid in seed_ids[:12]]
+            subgraph = (
+                related_subgraph(ctx.concepts, seed_ids[:5], max_nodes=30)
+                if seed_ids
+                else {c.concept_id: c for c in self._anchor_concepts(ctx)}
+            )
+            report, spec = ctx.zpd.assess(
+                cand,
+                signals=signals,
+                anchor_concepts=anchors,
+                subgraph_nodes=subgraph,
+                already_exposed_names=[c.canonical_name for c in anchors],
+            )
+            bundle[cand.candidate_id] = {
+                "zpd_report": report.model_dump(mode="json"),
+                "teaching_spec": spec.model_dump(mode="json"),
+            }
+        self._save_json_artifact(ctx.run_id, "zpd_bundle.json", bundle, paths)
+
+    # 6 ------------------------------------------------------------- select_plan
+    def _write_selection_plan(
+        self,
+        ctx: _RunContext,
+        cand: TopicCandidate,
+        attempted_ids: Sequence[str],
+        paths: list[str],
+    ) -> dict[str, Any]:
+        ts, zpd_report = self._spec_for_candidate(ctx, cand)
+        lp = ctx.planner.build_learning_plan(
+            cand,
+            exploration_score=cand.exploration_score or 0.0,
+            teaching_spec=ts,
+            zpd_report=zpd_report,
+        )
+        qp = generate_question_plan(
+            ctx.run_id,
+            self.settings.assessment,
+            seed=f"{ctx.run_id}:{cand.candidate_id}",
+        )
+        public_ids = ctx.art_store.list_article_ids_on_disk()
+        article_id = make_article_id(
+            ctx.target_date, cand.slug_hint, cand.title, existing_ids=public_ids
+        )
+        att = list(dict.fromkeys(list(attempted_ids) + [cand.candidate_id]))
+        doc = {
+            "candidate": cand.model_dump(mode="json"),
+            "learning_plan": lp.model_dump(mode="json"),
+            "question_plan": [q.model_dump(mode="json") for q in qp],
+            "teaching_spec": ts.model_dump(mode="json"),
+            "zpd_report": zpd_report.model_dump(mode="json") if zpd_report else None,
+            "article_id": article_id,
+            "attempted_candidate_ids": att,
+        }
+        self._save_json_artifact(ctx.run_id, "selection_plan.json", doc, paths)
+        self._patch_fields(ctx.run_id, selected_candidate_id=cand.candidate_id)
+        return doc
+
+    def _h_select_plan(self, ctx: _RunContext, paths: list[str]) -> None:
+        eligible_raw = self.run_store.load_artifact(ctx.run_id, "dedup_eligible.json")["candidates"]
+        eligible = [TopicCandidate.model_validate(d) for d in eligible_raw]
+        cand = next_ranked_candidate(eligible)
+        if cand is None:
+            raise _PipelineAbort("no_candidate_available_for_selection")
+        self._write_selection_plan(ctx, cand, [], paths)
+
+    # 7 --------------------------------------------------------------- research
+    def _h_research(self, ctx: _RunContext, paths: list[str]) -> None:
+        eligible_raw = self.run_store.load_artifact(ctx.run_id, "dedup_eligible.json")["candidates"]
+        eligible = [TopicCandidate.model_validate(d) for d in eligible_raw]
+
+        for _attempt in range(self.settings.planner.max_replan + 2):
+            doc = self._load_plan_doc(ctx.run_id)
+            cand = TopicCandidate.model_validate(doc["candidate"])
+            lp = LearningPlan.model_validate(doc["learning_plan"])
+            rp = ctx.researcher.plan_research(cand, lp)
+            materials = ctx.researcher.collect_materials(rp)
+            self._save_json_artifact(ctx.run_id, "research_plan.json", rp, paths)
+            self._save_json_artifact(ctx.run_id, "research_materials.json", materials, paths)
+
+            if materials.sufficient:
+                dossier = ctx.researcher.synthesize(cand, lp, rp, materials)
+                self._save_json_artifact(ctx.run_id, "research_dossier.json", dossier, paths)
+                return
+
+            # Insufficient verified sources: NEVER call synthesize LLM; bounded replan.
+            st = self.run_store.load_run(ctx.run_id)
+            attempted = list(doc.get("attempted_candidate_ids", []))
+            if cand.candidate_id not in attempted:
+                attempted.append(cand.candidate_id)
+            if st.replan_count >= self.settings.planner.max_replan:
+                raise _PipelineAbort(
+                    f"research_sources_insufficient ({materials.shortfall_reason})"
+                )
+            next_cand = next_ranked_candidate(eligible, excluded_ids=attempted)
+            if next_cand is None:
+                raise _PipelineAbort(
+                    f"research_sources_insufficient_no_next_candidate "
+                    f"({materials.shortfall_reason})"
+                )
+            self._patch_fields(ctx.run_id, replan_count=st.replan_count + 1)
+            self._write_selection_plan(ctx, next_cand, attempted, paths)
+
+        raise _PipelineAbort("research_stage_loop_guard_exceeded")
+
+    # 8 ------------------------------------------------------------ write_review
+    def _hard_gate_report(self, issues: list[str]) -> ReviewReport:
+        return ReviewReport(
+            verdict="revise",
+            checks=ReviewChecks(**{k: True for k in ReviewChecks.model_fields}),
+            literature_review_tendency="none",
+            issues=[
+                ReviewIssue(
+                    severity="major",
+                    category="code_hard_gate",
+                    description=i[:300],
+                    suggestion="严格按系统硬门禁规则修正对应字段。",
+                )
+                for i in issues[:10]
+            ],
+            questions_alignment=[
+                QuestionAlignment(question_id=f"q{i}", aligned=True) for i in range(1, 9)
+            ],
+            summary="纯代码硬门禁未通过，不消耗 Reviewer LLM 调用直接退回修订。",
+            code_override_reason="code_hard_gate_failed",
+        )
+
+    def _h_write_review(self, ctx: _RunContext, paths: list[str]) -> None:
+        doc = self._load_plan_doc(ctx.run_id)
+        cand = TopicCandidate.model_validate(doc["candidate"])
+        lp = LearningPlan.model_validate(doc["learning_plan"])
+        ts = TeachingSpec.model_validate(doc["teaching_spec"])
+        qp = [QuestionPlanItem.model_validate(d) for d in doc["question_plan"]]
+        article_id = doc["article_id"]
+        dossier = ResearchDossier.model_validate(
+            self.run_store.load_artifact(ctx.run_id, "research_dossier.json")
+        )
+        materials = self.run_store.load_artifact(ctx.run_id, "research_materials.json")
+        rm = ResearchMaterials.model_validate(materials)
+        allowed_sources = rm.review_sources_payload()
+        allowed_ids = [s.source_id for s in rm.sources]
+        forbidden = [str(self.private_state_dir)]
+
+        draft = ctx.writer.write(
+            cand,
+            article_id=article_id,
+            learning_plan=lp,
+            teaching_spec=ts,
+            question_plan=qp,
+            dossier=dossier,
+            allowed_sources=allowed_sources,
+        )
+        while True:
+            self._save_json_artifact(ctx.run_id, "draft_current.json", draft, paths)
+            hard_issues = check_draft_hard_gates(
+                draft,
+                qp,
+                article_id=article_id,
+                learning_objectives=lp.learning_objectives,
+                allowed_source_ids=allowed_ids,
+                review_settings=self.settings.review,
+                assessment_settings=self.settings.assessment,
+                forbidden_substrings=forbidden,
+            )
+            if hard_issues:
+                report = self._hard_gate_report(hard_issues)
+            else:
+                report = ctx.reviewer.review(
+                    draft,
+                    learning_plan=lp,
+                    teaching_spec=ts,
+                    question_plan=qp,
+                    dossier=dossier,
+                    allowed_sources=allowed_sources,
+                )
+            self._save_json_artifact(ctx.run_id, "review_report.json", report, paths)
+            if report.verdict == "pass":
+                self._save_json_artifact(ctx.run_id, "draft_final.json", draft, paths)
+                return
+
+            st = self.run_store.load_run(ctx.run_id)
+            if st.revision_count < self.settings.review.max_revision_rounds:
+                self._patch_fields(ctx.run_id, revision_count=st.revision_count + 1)
+                draft = ctx.writer.revise(
+                    cand,
+                    article_id=article_id,
+                    learning_plan=lp,
+                    teaching_spec=ts,
+                    question_plan=qp,
+                    dossier=dossier,
+                    allowed_sources=allowed_sources,
+                    current_draft=draft,
+                    review_report=report,
+                )
+                continue
+
+            raise _PipelineAbort(
+                "review_revision_rounds_exhausted",
+                awaiting_approval=(self.settings.review.on_exhausted == "awaiting_approval"),
+            )
+
+    # 9 --------------------------------------------------------- knowledge_update
+    def _build_article(
+        self,
+        ctx: _RunContext,
+        *,
+        cand: TopicCandidate,
+        draft: DraftArticle,
+        lp: LearningPlan,
+        ts: TeachingSpec,
+        questions: list[Any],
+        article_id: str,
+        concept_ids: list[str],
+        theory_ids: list[str],
+        sources: list[Any],
+        f_ids: list[str],
+        e_ids: list[str],
+    ) -> Article:
+        dedup_cat = PublishedDedupCategory.BRAND_NEW
+        dedup_angle = ""
+        if cand.dedup_verdict is not None:
+            dedup_angle = cand.dedup_verdict.angle
+            try:
+                dedup_cat = PublishedDedupCategory(cand.dedup_verdict.category.value)
+            except ValueError:
+                dedup_cat = PublishedDedupCategory.BRAND_NEW
+        slug = (
+            clean_slug(cand.slug_hint) or clean_slug(draft.title) or sha256_text(article_id)[:10]
+        )[:64]
+        topic = Topic(
+            topic_id=cand.candidate_id,
+            title=cand.title,
+            topic_description=cand.topic_description,
+            exploration_mode=cand.exploration_mode,
+            primary_discipline_id=cand.discipline_ids[0],
+            origin_candidate_id=cand.candidate_id,
+            selected_run_id=ctx.run_id,
+            selection_score=cand.exploration_score or 0.0,
+            dedup_category=dedup_cat,
+            dedup_angle=dedup_angle,
+        )
+        base_path = self.settings.site.base_path.rstrip("/")
+        now_iso = utc_now_iso()
+        art = Article(
+            article_id=article_id,
+            title=draft.title,
+            slug=slug,
+            summary=draft.summary,
+            published_at=now_iso,
+            publish_date=ctx.target_date,
+            body_markdown=draft.body_markdown,
+            topic=topic,
+            discipline_ids=list(cand.discipline_ids),
+            subdiscipline_ids=list(cand.subdiscipline_ids),
+            discipline_weights=ctx.taxonomy.normalize_discipline_weights(cand.discipline_ids),
+            keywords=list(cand.keywords),
+            concept_ids=concept_ids,
+            theory_ids=theory_ids,
+            exploration_mode=cand.exploration_mode,
+            sources=sources,
+            foundational_source_ids=f_ids,
+            evidence_source_ids=e_ids,
+            questions=questions,
+            teaching_spec=ts,
+            learning_objectives=list(lp.learning_objectives),
+            html_path=f"articles/{article_id}/index.html",
+            url_path=(
+                f"{base_path}/articles/{article_id}/" if base_path else f"/articles/{article_id}/"
+            ),
+            run_id=ctx.run_id,
+        )
+        ctx.taxonomy.validate_article_tags(art)
+        return art
+
+    def _h_knowledge_update(self, ctx: _RunContext, paths: list[str]) -> None:
+        doc = self._load_plan_doc(ctx.run_id)
+        cand = TopicCandidate.model_validate(doc["candidate"])
+        lp = LearningPlan.model_validate(doc["learning_plan"])
+        ts = TeachingSpec.model_validate(doc["teaching_spec"])
+        from cognitive_engine.research.types import ResearchMaterials
+
+        qp = [QuestionPlanItem.model_validate(d) for d in doc["question_plan"]]
+        draft = DraftArticle.model_validate(
+            self.run_store.load_artifact(ctx.run_id, "draft_final.json")
+        )
+        rm = ResearchMaterials.model_validate(
+            self.run_store.load_artifact(ctx.run_id, "research_materials.json")
+        )
+        article_id = doc["article_id"]
+        questions = build_final_questions(
+            draft,
+            qp,
+            article_id=article_id,
+            learning_objectives=lp.learning_objectives,
+        )
+
+        prov_cids = list(
+            dict.fromkeys(
+                make_concept_id(normalize_keyword(n)) for n in draft.core_concept_names[:20]
+            )
+        ) or [make_concept_id(normalize_keyword(draft.title))]
+        provisional = self._build_article(
+            ctx,
+            cand=cand,
+            draft=draft,
+            lp=lp,
+            ts=ts,
+            questions=questions,
+            article_id=article_id,
+            concept_ids=prov_cids,
+            theory_ids=[],
+            sources=rm.sources,
+            f_ids=rm.foundational_source_ids,
+            e_ids=rm.evidence_source_ids,
+        )
+
+        delta = ctx.updater.summarize(
+            provisional,
+            existing_concepts=list(ctx.concepts.concepts.values()),
+            existing_keywords=list(ctx.keywords.keywords.keys()),
+            existing_theories=list(ctx.theories.theories.values()),
+        )
+        if not delta.new_concepts and not delta.concept_mappings and not delta.deepened_concepts:
+            # Guarantee non-empty Article.concept_ids in staged graph without extra LLM calls.
+            fallback_nc = NewConceptProposal(
+                name=draft.core_concept_names[0][:120],
+                description=(draft.summary[:280] + "。本文核心机制概念，用于知识图谱挂载。")[:500],
+                discipline_ids=list(cand.discipline_ids[:4]),
+            )
+            delta = delta.model_copy(
+                update={"new_concepts": [fallback_nc, *delta.new_concepts][:10]}
+            )
+
+        next_concepts, next_theories, next_keywords, archive = apply_clean_delta(
+            delta=delta,
+            concepts=ctx.concepts,
+            theories=ctx.theories,
+            keywords=ctx.keywords,
+            article=provisional,
+            taxonomy=self.taxonomy,
+            now_iso=utc_now_iso(),
+        )
+        final_cids = [cid for cid in archive.applied_concept_ids if cid in next_concepts.concepts][
+            :20
+        ]
+        if not final_cids:
+            final_cids = sorted(next_concepts.concepts)[:3]
+        if not final_cids:
+            raise _PipelineAbort("staged_concept_ids_empty_after_knowledge_apply")
+
+        final_article = self._build_article(
+            ctx,
+            cand=cand,
+            draft=draft,
+            lp=lp,
+            ts=ts,
+            questions=questions,
+            article_id=article_id,
+            concept_ids=final_cids,
+            theory_ids=[t for t in archive.applied_theory_ids][:8],
+            sources=rm.sources,
+            f_ids=rm.foundational_source_ids,
+            e_ids=rm.evidence_source_ids,
+        )
+        # Persist ONLY into private run artifacts (never KnowledgeStore/ArticleStore public write).
+        self._save_json_artifact(ctx.run_id, "staged_article.json", final_article, paths)
+        self._save_json_artifact(ctx.run_id, "staged_concepts.json", next_concepts, paths)
+        self._save_json_artifact(ctx.run_id, "staged_theories.json", next_theories, paths)
+        self._save_json_artifact(ctx.run_id, "staged_keywords.json", next_keywords, paths)
+        self._save_json_artifact(ctx.run_id, "delta_archive.json", archive, paths)
+        self._patch_fields(ctx.run_id, selected_article_id=final_article.article_id)
+
+    # 10 ---------------------------------------------------------------- publish
+    def _h_publish(self, ctx: _RunContext, paths: list[str]) -> None:
+        st = self.run_store.load_run(ctx.run_id)
+        self._save_json_artifact(
+            ctx.run_id,
+            "publish_deferred.json",
+            {
+                "stage": "publish",
+                "deferred_to_phase": 5,
+                "publication_executed": False,
+                "html_rendered": False,
+                "git_committed": False,
+                "git_pushed": False,
+                "article_id": st.selected_article_id,
+                "target_date": ctx.target_date,
+                "staged_artifacts_dir": f"runtime/runs/{ctx.run_id}/artifacts",
+            },
+            paths,
+        )
+        self.run_store.transition_stage(
+            ctx.run_id,
+            "publish",
+            StageStatus.SKIPPED,
+            artifact_paths=paths,
+        )

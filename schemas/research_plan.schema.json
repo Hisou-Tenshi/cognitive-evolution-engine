@@ -1,0 +1,58 @@
+{
+  "$id": "https://cognitive-evolution-engine.local/schemas/research_plan.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Researcher step 1 LLM search plan (code enforces query/domain/URL budgets).",
+  "properties": {
+    "evidence_focus": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Evidence Focus",
+      "type": "array"
+    },
+    "foundational_focus": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Foundational Focus",
+      "type": "array"
+    },
+    "priority_domains": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Priority Domains",
+      "type": "array"
+    },
+    "queries": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "minItems": 2,
+      "title": "Queries",
+      "type": "array"
+    },
+    "seed_urls": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Seed Urls",
+      "type": "array"
+    }
+  },
+  "required": [
+    "queries",
+    "foundational_focus",
+    "evidence_focus"
+  ],
+  "title": "ResearchPlan",
+  "type": "object"
+}

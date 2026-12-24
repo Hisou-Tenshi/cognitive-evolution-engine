@@ -1,0 +1,76 @@
+{
+  "$defs": {
+    "CandidateValueAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "pattern": "^cand_[0-9a-f]{12}$",
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "scores": {
+          "$ref": "#/$defs/LLMCandidateScores"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "scores"
+      ],
+      "title": "CandidateValueAssessment",
+      "type": "object"
+    },
+    "LLMCandidateScores": {
+      "additionalProperties": false,
+      "properties": {
+        "interdisciplinary_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Interdisciplinary Value",
+          "type": "number"
+        },
+        "knowledge_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Knowledge Value",
+          "type": "number"
+        },
+        "novelty_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Novelty Value",
+          "type": "number"
+        },
+        "reasons": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Reasons",
+          "type": "string"
+        }
+      },
+      "required": [
+        "knowledge_value",
+        "interdisciplinary_value",
+        "novelty_value"
+      ],
+      "title": "LLMCandidateScores",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/candidate_value_batch.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assessments": {
+      "items": {
+        "$ref": "#/$defs/CandidateValueAssessment"
+      },
+      "title": "Assessments",
+      "type": "array"
+    }
+  },
+  "required": [
+    "assessments"
+  ],
+  "title": "CandidateValueBatch",
+  "type": "object"
+}

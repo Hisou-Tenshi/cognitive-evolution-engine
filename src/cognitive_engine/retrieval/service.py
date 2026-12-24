@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from cognitive_engine.core.config import SelectionSettings
+from cognitive_engine.core.config import CandidatesSettings
 from cognitive_engine.core.errors import EmbeddingIndexMismatchError
 from cognitive_engine.providers.base import EmbeddingProvider
 from cognitive_engine.retrieval.similarity import clamp_cosine_feature
@@ -41,7 +41,7 @@ class RetrievalService:
         index: EmbeddingIndex,
         embedder: EmbeddingProvider,
         *,
-        settings: SelectionSettings | None = None,
+        settings: CandidatesSettings | None = None,
         recall_top_k: Mapping[str, int] | None = None,
     ) -> None:
         if index.model != embedder.model_name or index.dim != embedder.dim:
@@ -51,7 +51,7 @@ class RetrievalService:
             )
         self.index = index
         self.embedder = embedder
-        default_recall = dict(settings.candidates.recall_top_k) if settings is not None else None
+        default_recall = dict(settings.recall_top_k) if settings is not None else None
         self.recall_top_k = {
             "article_title": 5,
             "article_summary": 5,

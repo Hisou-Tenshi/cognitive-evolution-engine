@@ -367,10 +367,10 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 | Explorer（探索线索） | `propose_exploration_hints` | `ExplorerContext` | `ExplorationHints`（方向建议映射到合法学科 ID、各模式线索、避开方向） | 1（硬顶 2） | 未知学科 ID 代码丢弃并记警告 |
 | Explorer（候选生成） | `generate_candidates` | `ExplorerContext` + 线索 + N=10 | `CandidateBatch`（title, description, 学科/小类/关键词、模式、`slug_hint`） | 1（硬顶 3，合法候选 < 60% N 时最多补 2 次） | 代码校验标签合法性与关键词归一；合法数 < 3 则失败 |
 | Planner-价值评估 | `assess_candidates` | 合法候选列表 | 每候选 `knowledge_value` / `interdisciplinary_value` / `novelty_value`（0~1）与理由 | 1（硬顶 2） | 越界或漏候选触发 ≤1 次格式修正，否则按规则失败或裁剪（默认拒越界走重试） |
-| Planner-判重 | `judge_duplicates` | 候选 + 代码召回 Top-K | 每候选 5 类 `category` + 重合文章 ID + 理由 + `angle` | 1（硬顶 2） | `fully_covered` → exclude；重合文章 ID 必须 ∈ 召回集否则剔除 |
+| Planner-判重 | `judge_duplicates` | 候选 + 代码召回 Top-K | 每候选 5 类 `category` + 重合文章 ID + 理由 + `angle` | 1（硬顶 2） | `fully_covered` → exclude；`allow_new_case_only=True` 时仅保留 `new_case`；重合文章 ID 必须 ∈ 召回集否则剔除 |
 | ZPD Assessor | `assess` | `ZPDContext`（含 `guessing_ratio` / `unreadable_ratio`） | `ZPDReport`（先修掌握/待补、直觉锚点、支架建议、`in_zpd`、`teaching_dimensions` 六维 1~5） | 对 `zpd_top_k`（默认 3）候选各 1 次，硬顶 3 | 代码校验六维 1~5；低置信度或高 `unreadable_ratio` 时下调术语/引入速度冒进上限 |
 | Planner-教学规划 | `build_learning_plan` | 选定候选、去重结论、探索分、ZPD、TeachingSpec | `LearningPlan`（3~5 个 `learning_objectives`、核心问题、`core_thesis`、`research_focus`） | 1（replan 时至多共 2 次，硬顶 2） | 代码忽略其任何改标签/改权重输出 |
-| Researcher ① | `plan_research` | Topic + LearningPlan | `ResearchPlan`（查询词、优先权威域名、基础/证据问题、种子 URL 建议 ≤5） | 1 | 代码截断查询至 `max_search_queries=8` |
+| Researcher ① | `plan_research` | Topic + LearningPlan | `ResearchPlan`（查询词、优先权威域名、基础/证据问题、种子 URL 建议 ≤5） | 1（硬顶 2） | 代码截断查询至单轮 `max_search_queries=8`，SSRF 清洗域名与种子 URL |
 | Researcher ③ | `synthesize` | 研究计划 + 核验材料包 | `ResearchDossier`（机制/因果/事实/数据/争议/边界/误区/类比 + 分基础与证据的 `source_ids`） | 1（硬顶 2 含分批合并） | 所有 `source_id` 必须 ∈ 代码白名单；无来源 `data_points` 代码丢弃；核验来源不足触发顺位 replan（≤1 次）或失败 |
 | Writer | `write` / `revise` | `WriterContext`（含代码生成的 `question_plan`） | `DraftArticle`（title, summary, body_markdown, `core_concept_names`, `questions: list[DraftQuestion]`） | 初稿 1 + 修订 ≤ 2 ⇒ 硬顶 3 | `DraftQuestion` 的 `question_type`、`dimension` 必须与 `question_plan` 对应项完全一致（代码硬校验）；客观题结构门禁通过后送 Reviewer |
 | Reviewer | `review` | 草稿全文 + Dossier + TeachingSpec + `question_plan` | `ReviewReport`（verdict + 12 项检查 + issues + `questions_alignment` 对每道 `question_id` 对齐度评价） | 与草稿数 1:1，硬顶 3 | 代码交叉检查：任一 critical 或文献综述化 `strong` → 强制 verdict ≠ pass；只有最终 pass 才定稿 |
@@ -552,7 +552,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ### 12.3 预算限制与有限重试（BudgetGuard）
 
-沿用 v1.0 指标：`max_total_llm_calls = 30`、阶段 `max_calls` 硬顶、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 检索 8 / 抓取 15 / 保留 12；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP 重试 ≤ 2 次（仅超时与 429/5xx，指数退避封顶 20s，`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。401/403/404、预算耗尽、审核超轮（默认 `abort`）均立即终止不重试。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+沿用 v1.0 指标：`max_total_llm_calls = 30`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 27，详见 §22）、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP 重试 ≤ 2 次（仅超时与 429/5xx，指数退避封顶 20s，`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。401/403/404、预算耗尽、审核超轮（默认 `abort`）均立即终止不重试。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
 
 ### 12.4 Dry Run 模式（与私有仓零副作用兼容）
 
@@ -914,3 +914,70 @@ git:
 | `feedback/` | `grading.py`, `update.py`, `store.py`, `explain.py` | 客观判分与全量预检（伪造字段/非法选项拒绝且零文件写入）、四态权重矩阵 Beta 更新与多学科权重封顶守恒、时间戳无关内容哈希幂等 `FeedbackStore`（权限 `0o600` + 私有目录边界强制）、`build_pre_generated_review`（零 LLM 讲解组装） |
 
 测试现状（Phase 3 收尾实测）：全量 pytest **86 passed**（全程离线 Mock，不调用真实 DeepSeek/Qwen 接口），总覆盖率 **92%**，`ruff check` 全绿；已导出 **22 个** JSON Schema 文件至 `schemas/` 并用 `Draft202012Validator` 校验。
+
+---
+
+## 22. Phase 4 已落地的 Agent 工作流与有限 DAG（代码为准）
+
+### 22.1 7 个 Agent、Prompt 文件与 11 个调用键
+
+Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应 7 个 Prompt 文件（`config/prompts/`，每个文件按 `## explorer_hints` 等二级标题分节，由 `AgentStage` 提取对应小节作为 system 指令）：
+
+| Agent 类（模块） | Prompt 文件 / 小节 | 方法 | LLM 调用键（`stage=`） | 硬顶 | 代码收尾与门禁 |
+|---|---|---|---|---|---|
+| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 2 | 清洗非法学科/小类与非法 mode 键 |
+| `ExplorerAgent` | `explorer.md` / `explorer_candidates` | `generate_candidates` | `explorer_candidates` | 4 | 学科/模式校验、关键词 3~8 归一、frontier 非冷门降级 adjacent、slug/ID 兜底；不足 `min_valid_count` 最多补 2 次（`allow_supplement=False` 时不补） |
+| `PlannerAgent`（`planner.py`） | `planner.md` / `value_assess` | `assess_candidates`（每批 ≤15） | `value_assess` | 2 | post_validator 强校验候选 ID 集合无遗漏/多余/重复 |
+| `PlannerAgent` | `planner.md` / `dedup_judge` | `judge_duplicates` | `dedup_judge` | 2 | 核对候选 ID 集合；`overlapping_article_ids` 过滤到召回白名单 |
+| `ZPDAssessorAgent`（`zpd_assessor.py`） | `zpd_assessor.md` / `zpd` | `assess` | `zpd` | 3 | `build_teaching_spec` 应用 low 置信度上限与 `plain_language_emphasis`；`in_zpd=False` 不淘汰选题 |
+| `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 2 | 输出 Schema 校验；不改选题标签/权重 |
+| `ResearcherAgent`（`researcher.py`） | `researcher.md` / `research_plan` | `plan_research` | `research_plan` | 2 | 查询清洗补齐；域名/seed_urls 经 `is_safe_public_url` SSRF 清洗 |
+| （Researcher 纯代码步骤） | 无 LLM | `collect_materials` | —（0 LLM） | 0 | 检索+核验+预算切片；不足时不产出 LLM 材料包 |
+| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 2 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正 |
+| `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` | `writer` | 3 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
+| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 3 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason` |
+| `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 2 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
+
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 27 < `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。
+
+### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
+
+`Settings.resolve_stage_llm(stage_key)` 解析顺序：`llm.stage_overrides[stage_key]` → 角色回退键（`STAGE_ROLE_FALLBACKS`：`explorer_hints`/`explorer_candidates`→`explorer`；`value_assess`/`dedup_judge`/`learning_plan`→`planner`；`research_plan`/`research_synthesize`→`researcher`；`zpd`→`zpd`；`writer`/`reviewer`/`knowledge_updater` 同名）→ 默认 `llm` 配置。
+
+- `LLMStageOverride` 支持 `provider`、`base_url`、`model`、`temperature`（含显式 `null`）、`api_key_env`、`max_output_tokens`。
+- 返回副本 `stage_overrides={}` 防二次叠加；修改 `base_url` 导致 host 变化时必须显式指定 `api_key_env` 且对应环境变量已设置，否则抛 `ConfigError`（绝不把默认 Key 发往第三方 host）。
+
+### 22.3 预算记账唯一入口与重试优先级（重要不变量）
+
+- `OpenAICompatibleLLMProvider.complete_structured` 在每次 HTTP 200 响应后、JSON 解析前调用 `budget.pre_check_llm`（尝试前）与 `budget.record_llm_usage`（响应后）；`ScriptedMockLLM` 绑定 `budget` 时同样只在成功响应后记 `record_llm_usage`（Schema 失败前不记成功用量，但已预检额度）。
+- `AgentStage` **绝不自行重复调用 `record_llm_usage`**；注入的 `client_factory` 返回对象若有 `budget` 属性会被绑定到运行级 `self.budget`。因此同一 Run 内多次尝试与外层 Schema 重试的用量不会重复或漏记。
+- 重试优先级：**`BudgetExceededError` 永不重试**；外层 Schema/契约/post_validator 失败最多 2 次尝试（初稿 1 + 修正 1，第二次可能直接被阶段/总量硬顶拦截为 `BudgetExceededError`，测试已覆盖）；仅 `RetryableError`（超时/429/5xx）走 `run_with_retries(max_retries=1)`；`FatalError`（401/403/404 等）与 `ConfigError` 立即抛出。
+
+### 22.4 Context Assembly 与画像隔离（`core/context.py`）
+
+- `ContextAssembler` 为各阶段组装最小工作集并执行 token/字符预算截断；`context_to_json` 序列化、`context_token_size` 估算。
+- `explorer`（hints/candidates）、`value_assess`、`dedup_judge`、`research_plan` 等选题与检索 Context **零画像字段**（代码硬断言：非 `zpd` 阶段的落盘 Context JSON 中若含 `"profile_summary"` 立即抛错终止）；`zpd_context` 只注入聚合信号（学科画像均值/置信度/`guessing_ratio`/`unreadable_ratio` 等），不注入原始作答记录。
+
+### 22.5 Researcher 检索、核验与预算分层（`research/`）
+
+- **检索源顺序与实测**：默认 `OpenAlexSearchProvider` 在前、`CrossrefSearchProvider` 兜底（前者 `RetryableError` 时自动 failover）。真实网络实测 Crossref `/works` 返回 HTTP **429**、OpenAlex `/works` 返回 **200**，故 OpenAlex 优先能显著减少无谓 429 退避。
+- **核验**：DOI 经 OpenAlex 标题核验、Crossref DOI 兜底（标题相似度 ≥0.35 判 `verified_doi`），未通过 DOI 核验的候选仍需网页可达；SSRF 防护拦截内网 IP、`localhost`、非 http(s)、userinfo URL；`seed_url` 占位标题会被真实网页 `<title>` 替换。
+- **单轮 vs 运行级预算分离**：`research.max_search_queries=8`（单轮查询上限）与 `max_pages_to_fetch=15`（单轮抓页上限）只约束单次 `collect`；运行级 `BudgetLedger` 使用 `max_run_search_queries=24`、`max_run_pages_fetched=45` 作为整个 Run（含顺位重规划）累计硬顶。每次 `collect` 按剩余运行预算切片 `queries` 与 `to_verify`，预算耗尽时返回 `sufficient=False` 而不抛穿账本。材料不足时顺位选取下一个 `rank_eligible_candidates` 未尝试候选（计入 `replan_count ≤ max_replan`），不调 `research_synthesize`。
+
+### 22.6 `DailyPipeline`（`core/pipeline.py`）有限编排与 Phase 4 边界
+
+- **10 个阶段**：`explore → candidates → score → dedup → zpd → select_plan → research → write_review → knowledge_update → publish`（`DAILY_STAGE_NAMES`）。普通字段更新（`replan_count`、`revision_count`、`selected_*`、`budget`）用 `_patch_fields` 直写 `state.json`，避免非法的同状态转换（`RUNNING→RUNNING`）。
+- **判重/来源重规划**：判重全排除且 `replan_count < max_replan` 时重生成 1 次（`allow_supplement=False`）并补做 `value_assess`+打分+判重；仍全排除则 FAILED。
+- **Write-Review 闭环**：先跑 `check_draft_hard_gates`——失败则纯代码合成 `verdict="revise"` 报告（**不调 Reviewer LLM**）；硬门禁过才调 Reviewer。修订轮数 `< review.max_revision_rounds`（默认 2）时 `writer.revise`，超轮抛 `_PipelineAbort` 并按 `review.on_exhausted` 置 `FAILED`（`abort`）或 `AWAITING_APPROVAL`（`awaiting_approval`）。
+- **Phase 4 发布边界**：`knowledge_update` 只在**内存**中应用 KnowledgeDelta，把 `staged_article.json`、`staged_concepts.json`、`staged_theories.json`、`staged_keywords.json`、`delta_archive.json` 写入私有 `runtime/runs/<run_id>/artifacts/`；`publish` 阶段写 `publish_deferred.json` 并显式置为 **`StageStatus.SKIPPED`**（HTML 渲染与公开 5 目录原子发布留待 Phase 5）。Run 最终以 `COMPLETED` 结束，`outcome.published == False`。
+- **零公开写入与 Dry Run**：向量索引在系统临时目录 `ce_p4_staging_*` 建 staging `EmbeddingIndex`（仅当公开 `data/embeddings` manifest 的 model+dim 与当前 embedder 完全一致时复制缓存，退出时关闭连接并删除目录）；公开 `data/`、知识库与正式 `domain_profiles.json` **零写入**（测试做逐文件哈希字节级验证）。非 dry 新运行若目标日期已存在于公开 `published_dates()`，直接以 `SKIPPED`（`skipped_reason="already_published_for_date"`）结束且 0 LLM 调用。
+- **断点恢复**：`pipe.resume(run_id, from_stage=...)` 继承 `state.json` 中的累计 `BudgetLedger`（重启不能刷预算）；恢复点之前的已完成阶段保持 `attempts` 不重新执行；`RUNNING`/`AWAITING_APPROVAL` 先合法转 `FAILED` 再 `PENDING`；终态 `COMPLETED`/`SKIPPED` 拒绝 `from_stage` 重置（抛 `StateTransitionError`）。失败摘要经 `_redact` 脱敏密钥。
+
+### 22.7 Phase 4 测试与真实 API 实测记录
+
+- 离线测试：`tests/test_workflow_agents.py`（13 项 Agent/Context/检索核验/门禁/Updater 规则）+ `tests/test_pipeline_phase4.py`（10 项端到端 Mock DAG 场景，含硬门禁+两轮修订通过、超轮 abort/awaiting_approval、判重重规划成败、研究不足顺位重规划不调 synthesize、极端相反画像与 `in_zpd=False` 不改变选题标题与探索分但改变 `TeachingSpec`、总调用/Token 预算硬顶不超限、阶段/角色路由与独立 Key、FatalError 失败后恢复继承账本与终态保护）。
+- **全量测试实测**：**109 passed**（含 Phase 0~3 回归与 `-W error::ResourceWarning` 零未关闭句柄告警），`ruff check` 全绿，总覆盖率 **91%**；导出 JSON Schema 由 22 个增至 **31 个**（新增 9 个工作流 Schema）。
+- **真实 API 实测（经用户授权“这俩模型都不贵随便测”）**：
+  - DeepSeek 中转（model `deepseek-v4.1-flash`）：支持 `json_schema`；`ExplorerAgent.generate_candidates`（3 候选）真实冒烟一次成功：**1 次 LLM 调用、5,371 Token、耗时 26.40s**，返回 3 个合法候选（astronomy_space frontier、earth_environment+life_sciences interdisciplinary、chemistry deepening）。
+  - Qwen Embedding（`qwen3.7-text-embedding`）：真实返回向量维度为 **1024**（原 `.env` 误填 2560，已把本地 `.env` 的 `EMBEDDING_DIM` 改为 `1024` 并保持 `0o600` 权限，`.env.example` 默认即为 1024）；Provider 与 FAISS+SQLite 检索链路验证正常（自检索 L2 距离 ≈ 1.0 余弦内积）。
+  - 未打印任何 API Key，异常信息均做脱敏处理；远端公开/私有仓库仍未创建（按原计划留待 Phase 6）。本地私有目录 `/Users/page/Documents/GitHub/cognitive-evolution-engine-state` 已建目录结构、空画像并完成本地 `git init` + 初始 commit（`e898e30`，无 remote、未 push）。

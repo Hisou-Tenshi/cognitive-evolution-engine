@@ -1,0 +1,55 @@
+{
+  "$id": "https://cognitive-evolution-engine.local/schemas/learning_plan.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Planner teaching/learning plan (never alters candidate tags or exploration_score).",
+  "properties": {
+    "causal_chain_sketch": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Causal Chain Sketch",
+      "type": "string"
+    },
+    "core_questions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "minItems": 2,
+      "title": "Core Questions",
+      "type": "array"
+    },
+    "core_thesis": {
+      "maxLength": 300,
+      "minLength": 20,
+      "title": "Core Thesis",
+      "type": "string"
+    },
+    "learning_objectives": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "minItems": 3,
+      "title": "Learning Objectives",
+      "type": "array"
+    },
+    "research_focus": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 3,
+      "title": "Research Focus",
+      "type": "array"
+    }
+  },
+  "required": [
+    "core_thesis",
+    "core_questions",
+    "learning_objectives",
+    "research_focus"
+  ],
+  "title": "LearningPlan",
+  "type": "object"
+}

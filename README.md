@@ -18,7 +18,15 @@
   - **出题阶段预生成错题讲解（替代运行时 LLM 讲解）**：讲解素材在出题时一次性写入 `Option.note`、`Option.misconception`、`Question.explanation`；反馈后 `feedback/explain.py` 纯代码组装 `QuestionReviewBundle`（`build_pre_generated_review`），**零运行时 LLM 调用、不消耗额外 Token、不改画像**。原 `Mistake Explainer` Agent 与 `mistake_explainer.md` 已取消。
   - **`.env` 自动加载与按阶段模型路由配置基础**（`core/config.py`）：`load_settings` 自动读取 `.env`（进程环境变量 > `.env` > `settings.yaml`；显式传 `environ` 则完全隔离 `.env` 与宿主环境）；`LLMStageOverride` 支持各阶段独立配置 `provider/base_url/model/temperature/api_key_env`，跨 host 强制要求独立 `api_key_env` 防 Key 误发。当前 `.env` 配置 DeepSeek（临时全覆盖 LLM）与 Qwen（Embedding），各阶段多供应商分工在 Phase 4 落地。
   - 已导出 **22 个** Draft 2020-12 JSON Schema 至 `schemas/`。
-- [ ] Phase 4 — Agent 工作流与 Prompt（Explorer / Planner / ZPD / Researcher / Writer / Reviewer / Knowledge Updater 共 7 个核心角色与 Context Assembly；**按不同调用实现各自独立的供应商/模型分工**，待用户授权后开始）
+- [x] **Phase 4 — Agent 工作流与 Prompt**（已完成，Mock E2E 测试全绿；另经用户授权做了少量真实 API 冒烟验证）：
+  - 7 个 Agent（`ExplorerAgent`、`PlannerAgent`、`ZPDAssessorAgent`、`ResearcherAgent`、`WriterAgent`、`ReviewerAgent`、`KnowledgeUpdaterAgent`，位于 `src/cognitive_engine/agents/`）与 7 个对应 Prompt 文件（`config/prompts/`），共享基类 `AgentStage`（统一 Schema 校验、≤1 次契约修正重试、预算守卫绑定，绝不重复记账）。
+  - 三级模型路由：11 个细粒度调用键 → 角色回退键（`explorer`/`planner`/`researcher` 等）→ 默认 `llm`；支持 `max_output_tokens` 覆盖与跨 host 强制 `api_key_env`。
+  - `ContextAssembler`（`core/context.py`）最小上下文组装与预算截断；选题/评估/判重/研究 Context 零画像硬断言（非 `zpd` Context 出现 `profile_summary` 立即终止）。
+  - Researcher 固定 3 步（`plan_research` → 纯代码 `collect_materials` → `synthesize`）：OpenAlex 主检索 + Crossref 兜底（实测 Crossref `/works` 429、OpenAlex 200）、DOI 标题相似度核验、SSRF 防护、来源 ID 白名单过滤、单轮预算（查询 8/抓页 15）与运行级总预算（查询 24/抓页 45）分层。
+  - 纯代码硬门禁（`publishing/gates.py`）与 Reviewer 代码强制覆盖（`enforce_review_overrides`）；KnowledgeDelta 代码清洗与内存模拟 Apply。
+  - `DailyPipeline`（`core/pipeline.py`）10 阶段有限 DAG：Dry Run 暂存向量索引（临时目录用完即删）、公开 `data/` 与正式画像零写入；Phase 4 阶段 `publish` 显式标 `SKIPPED`（只产私有 staging 产物，HTML 渲染与公开发布在 Phase 5）；支持继承累计预算账本的断点恢复 `resume`。
+  - 已导出 **31 个** Draft 2020-12 JSON Schema 至 `schemas/`；全量测试 **109 passed**（总覆盖率 91%，ruff 全绿）。
+  - 真实接口实测备注：DeepSeek（`deepseek-v4.1-flash`）`json_schema` 可用，Explorer 3 候选真实冒烟 1 次调用 / 5,371 Token 成功；Qwen Embedding（`qwen3.7-text-embedding`）真实返回维度为 **1024**（本地 `.env` `EMBEDDING_DIM` 已修正为 1024）。
 - [ ] Phase 5 — 文章渲染与本地静态网站（Jinja2、本地 vendor KaTeX、5 类页面、本地只读 HTTP 服务器验证、初始公开空数据 JSON 落盘）
 - [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run，不配置 GitHub Pages；需单独授权并确认后创建公开/私有远端仓库）
 - [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）
@@ -32,7 +40,7 @@
 5. **防蒙对幻觉的客观题反馈**：单选/多选随机，用户可声明“拿不准（大概推断）”、“完全不会（看不懂题干）”或“完全不会（看懂但不会做）”。判分由代码完成；勾“拿不准”即使蒙对也不会提高能力画像数值。
 6. **双仓隐私隔离**：公开仓库只放代码与公开文章/知识数据；个人作答记录、理解画像与运行状态存放在独立**私有仓库**中（通过 `CE_PRIVATE_STATE_DIR` 指向公开仓外部的本地目录），日志经过多层脱敏过滤。
 
-## 本地开发快速开始（当前 Phase 3 可用功能）
+## 本地开发快速开始（当前 Phase 4 可用功能）
 
 环境要求：Python 3.13（已安装 `faiss-cpu` 的虚拟环境，支持 macOS arm64/x86_64 与 Linux）。可使用 `uv` 或标准 `python3.13 -m venv`。
 
@@ -44,26 +52,26 @@ uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 # 若增量安装单个新依赖：uv pip install --python .venv/bin/python "faiss-cpu>=1.11,<2"
 
-# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 86 passed、总覆盖率 92%）
+# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 109 passed、总覆盖率 91%）
 .venv/bin/python -m pytest --cov=cognitive_engine --cov-report=term-missing
 
 # 3. 代码风格与静态检查
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
 
-# 4. 校验配置（不会打印任何密钥）并导出当前全部 JSON Schema（当前 22 个）
+# 4. 校验配置（不会打印任何密钥）并导出当前全部 JSON Schema（当前 31 个）
 .venv/bin/cognitive-engine validate-config
 .venv/bin/cognitive-engine export-schemas --output-dir schemas
 ```
 
-安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。Agent 日更主流程、渲染与站点命令属于 Phase 4/5 范围，尚未开放，请勿把规划中命令当成已实现功能。
+安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。`DailyPipeline`（Agent 日更有限 DAG）已在 Python API 中实现并通过 Mock 端到端测试，但尚未挂载到 CLI；HTML 渲染、站点构建与原子发布属于 Phase 5 范围，尚未开放。
 
 ## 配置、`.env` 与多模型分工基础
 
 - 非密结构化配置：`config/settings.yaml`；受控学科分类：`config/disciplines.yaml`（修改需人工审核）。
 - **环境变量集中声明**：`config/env.py` 是非密环境变量覆盖映射与常规密钥变量名的注册表；业务代码不直接调用 `os.getenv`。
 - **`.env` 自动加载**：复制 `.env.example` 为 `.env` 后，`load_settings()` 会自动解析并加载（无需手动 `source` 或 `uv run --env-file`）。优先级为 **进程环境变量 > `.env` > `settings.yaml`**；代码或测试中显式传入 `environ={...}` 时完全忽略 `.env` 与宿主环境，保证测试隔离。`.env` 已被 `.gitignore` 忽略。
-- **阶段级模型路由（为 Phase 4 多供应商分工准备）**：在 `llm.stage_overrides` 下为特定阶段（如 `writer`、`reviewer`）设置独立的 `provider`、`base_url`、`model`、`temperature`（可显式设为 `null` 表示调用时不传 temperature 参数）和 `api_key_env`（环境变量**名称**，如 `DEEPSEEK_API_KEY`，禁止在 YAML 中直接写明文 `api_key`）。若覆盖 `base_url` 导致域名 host 与默认不同，必须显式指定 `api_key_env` 且该环境变量已设置，否则抛 `ConfigError`，杜绝把默认 Key 发到另一家服务。
+- **阶段级模型路由（Phase 4 已实现）**：在 `llm.stage_overrides` 下为特定阶段（如 `writer`、`reviewer`）设置独立的 `provider`、`base_url`、`model`、`temperature`（可显式设为 `null` 表示调用时不传 temperature 参数）、`max_output_tokens` 和 `api_key_env`（环境变量**名称**，如 `DEEPSEEK_API_KEY`，禁止在 YAML 中直接写明文 `api_key`）。若覆盖 `base_url` 导致域名 host 与默认不同，必须显式指定 `api_key_env` 且该环境变量已设置，否则抛 `ConfigError`，杜绝把默认 Key 发到另一家服务。
 - 密钥一律使用 Pydantic `SecretStr` 封装，序列化/日志/repr 均不输出明文，同时自动注册进日志脱敏过滤器。
 
 ## 私有状态目录约束

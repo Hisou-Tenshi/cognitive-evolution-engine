@@ -285,12 +285,13 @@
 
 ### 5.3 ReviewReport
 
+（以下字段名以 Phase 4 代码 `schemas/workflow.py` 为准确认实现）
 - `verdict`：`pass | revise | fail`
-- `dimension_checks`：list[`{check_id, status: ok|minor|major|critical, note}`]，代码检查 `check_id` 集合等于固定 12 项（含 `questions_aligned`，其审核内容扩展为客观题干扰项合理性与正误唯一性/无歧义审核）
-- `issues`：`{category, severity: critical|major|minor, section, description, suggested_fix}`
-- `literature_review_tendency`：`none | mild | strong`
-- `questions_alignment`：list[`{question_id: string(^q[1-8]$), aligned: bool, note}`]——**代码校验其 ID 集合与本文 `questions` 的 ID 集合完全一致**（不再固定 q1/q2/q3）
-- `summary`、`code_override_reason`（代码强制降级时写入）
+- `checks`：`ReviewChecks` 固定 12 个布尔字段（任一 `False` 触发 `enforce_review_overrides` 强制 `verdict="revise"`）
+- `issues`：`ReviewIssue` 列表（`severity` 含 `critical`、`category`、`description`、`suggestion`），任一 `critical` 强制 `revise`
+- `literature_review_tendency`：`none | mild | strong`（`strong` 强制 `revise`）
+- `questions_alignment`：list[`QuestionAlignment{question_id, aligned: bool, comment}`]——代码检查所有预期 `question_id` 均存在且 `aligned=True`，否则强制 `revise`
+- `code_override_reason`（代码强制降级时写入的覆盖原因，普通通过为 null）
 
 ### 5.4 反馈相关 Schema（`FeedbackSubmission` / `FeedbackRecord` / 预生成讲解视图）
 
@@ -341,6 +342,23 @@
 - `private_git_status`（私有仓）：`{committed, commit_hash, pushed, error}`
 - `reconciled`：bool（对账恢复补偿标记）
 - `error_summary`（代码生成脱敏摘要，不含用户作答或密钥）
+
+
+### 5.6 Phase 4 新增 9 个已导出工作流 Schema（合计 31 个 `schemas/*.schema.json`）
+
+全部定义于 `schemas/workflow.py`（`DraftArticle` 亦在此模块而非 `article.py`；`DraftQuestion`/`DraftOption` 在 `schemas/article.py`），并已在 `schemas/export.py` 注册导出：
+
+1. `ExplorationHints`（`exploration_hints.schema.json`）：探索方向建议与学科/mode 线索、避开方向。
+2. `CandidateBatch`（`candidate_batch.schema.json`）：原始候选批次（`RawCandidateItem` 列表）。
+3. `CandidateValueBatch`（`candidate_value_batch.schema.json`）：价值评估批次（`knowledge_value` / `interdisciplinary_value` / `novelty_value` 0~1 + 理由）。
+4. `DedupDecisionBatch`（`dedup_decision_batch.schema.json`）：判重决策批次（5 类 `category`、`overlapping_article_ids`、`reason`、`angle`）。
+5. `LearningPlan`（`learning_plan.schema.json`）：学习目标（3~5 个）、核心问题、`core_thesis`、`research_focus`。
+6. `ResearchPlan`（`research_plan.schema.json`）：检索查询（前段基础、后段证据）、基础/证据焦点、优先权威域名、`seed_urls`。
+7. `ResearchDossier`（`research_dossier.schema.json`）：机制/因果链/事实/数据点/争议/边界/误区/类比（`SourcedPoint` 等携带 `source_ids`）及基础/证据 `source_ids` 分组。
+8. `DraftArticle`（`draft_article.schema.json`）：标题（1~120 字）、摘要（80~400 字）、`body_markdown`（内联 `[^src_...]` 引用）、`core_concept_names`（1~12 个）、`questions: list[DraftQuestion]`（4~8 题）。
+9. `ReviewReport`（`review_report.schema.json`）：见 §5.3（12 项 `checks` + `issues` + `literature_review_tendency` + `questions_alignment` + `code_override_reason`）。
+
+另：`schemas/settings.schema.json` 已随 Phase 4 `ResearchSettings` 新增 `max_run_search_queries`（默认 24）、`max_run_pages_fetched`（默认 45）和 `LLMStageOverride.max_output_tokens` 同步更新。
 
 ---
 

@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "DedupCategory": {
+      "enum": [
+        "fully_covered",
+        "deepen",
+        "new_case",
+        "related_new",
+        "brand_new"
+      ],
+      "title": "DedupCategory",
+      "type": "string"
+    },
+    "DedupDecision": {
+      "additionalProperties": false,
+      "description": "Raw LLM duplicate-judgement item before code validation and mapping.",
+      "properties": {
+        "angle": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Angle",
+          "type": "string"
+        },
+        "candidate_id": {
+          "pattern": "^cand_[0-9a-f]{12}$",
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/DedupCategory"
+        },
+        "overlapping_article_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Overlapping Article Ids",
+          "type": "array"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "category"
+      ],
+      "title": "DedupDecision",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/dedup_decision_batch.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/DedupDecision"
+      },
+      "title": "Decisions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "decisions"
+  ],
+  "title": "DedupDecisionBatch",
+  "type": "object"
+}

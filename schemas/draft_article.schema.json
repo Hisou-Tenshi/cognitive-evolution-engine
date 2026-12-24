@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "AbilityDimension": {
+      "enum": [
+        "concept",
+        "mechanism",
+        "transfer"
+      ],
+      "title": "AbilityDimension",
+      "type": "string"
+    },
+    "DraftOption": {
+      "additionalProperties": false,
+      "description": "LLM-proposed option before code option_id normalization and shuffling.",
+      "properties": {
+        "misconception": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Misconception"
+        },
+        "note": {
+          "maxLength": 300,
+          "minLength": 4,
+          "title": "Note",
+          "type": "string"
+        },
+        "option_id": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Option Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 200,
+          "minLength": 2,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "option_id",
+        "text",
+        "note"
+      ],
+      "title": "DraftOption",
+      "type": "object"
+    },
+    "DraftQuestion": {
+      "additionalProperties": false,
+      "description": "LLM output before code validates against question_plan and shuffles options.",
+      "properties": {
+        "correct_option_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Correct Option Ids",
+          "type": "array"
+        },
+        "dimension": {
+          "$ref": "#/$defs/AbilityDimension"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "minLength": 20,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "objective_index": {
+          "maximum": 4,
+          "minimum": 0,
+          "title": "Objective Index",
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/DraftOption"
+          },
+          "maxItems": 5,
+          "minItems": 4,
+          "title": "Options",
+          "type": "array"
+        },
+        "question": {
+          "maxLength": 300,
+          "minLength": 5,
+          "title": "Question",
+          "type": "string"
+        },
+        "question_id": {
+          "pattern": "^q[1-8]$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "question_type": {
+          "$ref": "#/$defs/QuestionType"
+        }
+      },
+      "required": [
+        "question_id",
+        "question_type",
+        "dimension",
+        "question",
+        "options",
+        "correct_option_ids",
+        "explanation",
+        "objective_index"
+      ],
+      "title": "DraftQuestion",
+      "type": "object"
+    },
+    "QuestionType": {
+      "enum": [
+        "single_choice",
+        "multiple_choice"
+      ],
+      "title": "QuestionType",
+      "type": "string"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/draft_article.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Writer draft output before code hard gates, option normalization and shuffling.",
+  "properties": {
+    "body_markdown": {
+      "maxLength": 40000,
+      "minLength": 200,
+      "title": "Body Markdown",
+      "type": "string"
+    },
+    "core_concept_names": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "minItems": 1,
+      "title": "Core Concept Names",
+      "type": "array"
+    },
+    "questions": {
+      "items": {
+        "$ref": "#/$defs/DraftQuestion"
+      },
+      "maxItems": 8,
+      "minItems": 4,
+      "title": "Questions",
+      "type": "array"
+    },
+    "summary": {
+      "maxLength": 400,
+      "minLength": 80,
+      "title": "Summary",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "summary",
+    "body_markdown",
+    "core_concept_names",
+    "questions"
+  ],
+  "title": "DraftArticle",
+  "type": "object"
+}

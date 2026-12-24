@@ -1,0 +1,156 @@
+"""Phase 4 Agent workflow schemas (LLM structured I/O contracts).
+
+Every LLM-facing workflow model lives here and is exported to Draft 2020-12 JSON Schema.
+Deterministic IDs, code verification, cross-field checks and budgets are applied by code.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from cognitive_engine.schemas.article import DraftQuestion
+from cognitive_engine.schemas.base import StrictModel
+from cognitive_engine.schemas.common import ExplorationMode
+
+_DISCIPLINE_RE = r"^[a-z][a-z0-9_]{1,63}$"
+
+
+class ExplorationDirection(StrictModel):
+    discipline_id: str = Field(pattern=_DISCIPLINE_RE)
+    angle: str = Field(min_length=4, max_length=200)
+
+
+class ExplorationHints(StrictModel):
+    """Explorer step-0 exploration hints (discipline IDs and mode keys cleaned by code)."""
+
+    direction_suggestions: list[ExplorationDirection] = Field(default_factory=list, max_length=12)
+    mode_hints: dict[str, str] = Field(default_factory=dict)
+    avoid_directions: list[str] = Field(default_factory=list, max_length=8)
+
+
+class RawCandidateItem(StrictModel):
+    """Explorer proposed topic item BEFORE code taxonomy validation and ID assignment."""
+
+    title: str = Field(min_length=2, max_length=120)
+    topic_description: str = Field(min_length=30, max_length=600)
+    discipline_ids: list[str] = Field(min_length=1, max_length=4)
+    subdiscipline_ids: list[str] = Field(default_factory=list, max_length=8)
+    keywords: list[str] = Field(min_length=3, max_length=8)
+    slug_hint: str = Field(default="", max_length=80)
+    exploration_mode: ExplorationMode
+
+
+class CandidateBatch(StrictModel):
+    candidates: list[RawCandidateItem] = Field(min_length=1, max_length=20)
+
+
+class LearningPlan(StrictModel):
+    """Planner teaching/learning plan (never alters candidate tags or exploration_score)."""
+
+    core_thesis: str = Field(min_length=20, max_length=300)
+    core_questions: list[str] = Field(min_length=2, max_length=5)
+    learning_objectives: list[str] = Field(min_length=3, max_length=5)
+    research_focus: list[str] = Field(min_length=3, max_length=8)
+    causal_chain_sketch: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def _check_learning_plan(self) -> LearningPlan:
+        for name, items, lo, hi in (
+            ("core_questions", self.core_questions, 5, 150),
+            ("learning_objectives", self.learning_objectives, 5, 120),
+            ("research_focus", self.research_focus, 4, 120),
+        ):
+            for item in items:
+                if not (lo <= len(item) <= hi):
+                    raise ValueError(f"{name} item length must be {lo}..{hi}: {item!r}")
+            if len(set(items)) != len(items):
+                raise ValueError(f"{name} items must be unique")
+        return self
+
+
+class ResearchPlan(StrictModel):
+    """Researcher step 1 LLM search plan (code enforces query/domain/URL budgets)."""
+
+    queries: list[str] = Field(min_length=2, max_length=10)
+    foundational_focus: list[str] = Field(min_length=1, max_length=5)
+    evidence_focus: list[str] = Field(min_length=1, max_length=5)
+    priority_domains: list[str] = Field(default_factory=list, max_length=10)
+    seed_urls: list[str] = Field(default_factory=list, max_length=5)
+
+
+class SourcedPoint(StrictModel):
+    """A statement backed by source_ids; code drops items left without verified sources."""
+
+    statement: str = Field(min_length=5, max_length=400)
+    source_ids: list[str] = Field(default_factory=list, max_length=5)
+
+
+class ResearchDossier(StrictModel):
+    """Researcher step 3 LLM evidence synthesis over code-verified sources only."""
+
+    topic_summary: str = Field(min_length=30, max_length=600)
+    core_mechanism_summary: str = Field(min_length=30, max_length=1200)
+    mechanisms: list[SourcedPoint] = Field(min_length=1, max_length=8)
+    causal_chains: list[SourcedPoint] = Field(min_length=1, max_length=8)
+    key_facts: list[SourcedPoint] = Field(default_factory=list, max_length=10)
+    data_points: list[SourcedPoint] = Field(default_factory=list, max_length=12)
+    intuitive_analogies: list[str] = Field(default_factory=list, max_length=5)
+    controversies: list[str] = Field(default_factory=list, max_length=5)
+    boundary_conditions: list[str] = Field(min_length=1, max_length=6)
+    common_misconceptions: list[str] = Field(default_factory=list, max_length=6)
+    foundational_source_ids: list[str] = Field(default_factory=list, max_length=12)
+    evidence_source_ids: list[str] = Field(default_factory=list, max_length=12)
+
+
+class DraftArticle(StrictModel):
+    """Writer draft output before code hard gates, option normalization and shuffling."""
+
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=80, max_length=400)
+    body_markdown: str = Field(min_length=200, max_length=40000)
+    core_concept_names: list[str] = Field(min_length=1, max_length=12)
+    questions: list[DraftQuestion] = Field(min_length=4, max_length=8)
+
+
+class ReviewChecks(StrictModel):
+    """12 binary review checks; True = check passes."""
+
+    facts_supported_by_sources: bool
+    no_factual_errors: bool
+    logically_coherent: bool
+    no_concept_substitution: bool
+    causality_valid: bool
+    boundary_conditions_included: bool
+    no_oversimplification: bool
+    matches_teaching_spec: bool
+    explains_principles: bool
+    not_literature_review: bool
+    sources_real_and_cited: bool
+    questions_aligned_with_objectives: bool
+
+
+class ReviewIssue(StrictModel):
+    severity: Literal["critical", "major", "minor"]
+    category: str = Field(min_length=1, max_length=40)
+    description: str = Field(min_length=2, max_length=300)
+    suggestion: str = Field(default="", max_length=300)
+
+
+class QuestionAlignment(StrictModel):
+    question_id: str = Field(pattern=r"^q[1-8]$")
+    aligned: bool
+    comment: str = Field(default="", max_length=200)
+
+
+class ReviewReport(StrictModel):
+    """Reviewer output after code override enforcement."""
+
+    verdict: Literal["pass", "revise"]
+    checks: ReviewChecks
+    literature_review_tendency: Literal["none", "weak", "medium", "strong"]
+    issues: list[ReviewIssue] = Field(default_factory=list, max_length=15)
+    questions_alignment: list[QuestionAlignment] = Field(default_factory=list)
+    summary: str = Field(min_length=2, max_length=500)
+    code_override_reason: str = Field(default="", max_length=300)
