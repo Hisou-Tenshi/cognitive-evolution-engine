@@ -1,33 +1,60 @@
 {% extends "base.html" %}
 {% from "_macros.html" import article_card %}
-{% block title %}文章列表 · {{ site.title }}{% endblock %}
+{% block title %}文章档案 · {{ site.title }}{% endblock %}
+{% block description %}认知演化引擎的全部文章档案：按年份编排，可按关键词与学科筛选。{% endblock %}
+{% block body_class %}page page-archive{% endblock %}
 {% block content %}
-<h1>文章列表</h1>
-<p class="muted">按发布时间倒序（年/月分组）。下方筛选仅使用本地脚本，不发起任何网络请求；禁用脚本时仍可完整阅读全部文章。</p>
+{% set total_articles = year_groups|map(attribute='articles')|map('length')|sum %}
 
-<div class="filter-bar">
-  <label for="filter-keyword" class="muted">关键词筛选</label>
-  <input id="filter-keyword" type="search" placeholder="输入标题、摘要或关键词…" autocomplete="off">
-  <label for="filter-discipline" class="muted">学科筛选</label>
-  <select id="filter-discipline">
-    <option value="">全部学科</option>
-    {% for d in disciplines_meta %}
-    <option value="{{ d.id }}">{{ d.name }}</option>
+<header class="page-head">
+  <div class="wrap">
+    <p class="kicker">文章档案 <span lang="en">/ Archive</span><span class="kicker-dot" aria-hidden="true">·</span>共 {{ total_articles }} 篇</p>
+    <h1 class="page-title">已经写下的解释，<br class="br-wide">按年份重新翻开。</h1>
+    <p class="page-lede">档案按发布时间倒序编排。每一行是一篇文章的入口；可以用关键词、学科或两者组合来缩小范围。</p>
+  </div>
+</header>
+
+<div class="wrap page-body">
+  <div class="filter-panel" role="search" aria-label="筛选文章">
+    <div class="filter-field filter-keyword">
+      <label for="filter-keyword">关键词筛选</label>
+      <input id="filter-keyword" type="search" placeholder="标题、摘要或关键词…" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="filter-field filter-discipline">
+      <label for="filter-discipline">学科筛选</label>
+      <select id="filter-discipline">
+        <option value="">全部学科</option>
+        {% for d in disciplines_meta %}
+        <option value="{{ d.id }}">{{ d.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filter-status">
+      <span class="filter-label">当前显示</span>
+      <span class="filter-count" id="filter-count" role="status" aria-live="polite">共 {{ total_articles }} 篇</span>
+    </div>
+  </div>
+  <p class="section-note">筛选只发生在你的浏览器里，不会发起网络请求。停用脚本时，仍可完整浏览全部篇目。</p>
+
+  {% if year_groups %}
+    {% for group in year_groups %}
+    <section class="year-group" data-year-group aria-labelledby="year-{{ group.year }}">
+      <div class="year-head">
+        <h2 id="year-{{ group.year }}" class="year-title">{{ group.year }} 年</h2>
+        <span class="year-rule" aria-hidden="true"></span>
+        <span class="year-count num">{{ "%02d"|format(group.articles|length) }} 篇</span>
+      </div>
+      <div class="entry-list">
+        {% for a in group.articles %}
+        {{ article_card(a, site, taxonomy_names, loop.index) }}
+        {% endfor %}
+      </div>
+    </section>
     {% endfor %}
-  </select>
-  <span id="filter-count" class="muted" aria-live="polite"></span>
+    <p id="filter-empty" class="empty-state" hidden>没有符合筛选条件的文章。试试更短的关键词，或者把学科改回“全部学科”。</p>
+  {% else %}
+    <p class="empty-state">还没有已发布文章。</p>
+  {% endif %}
 </div>
 
-{% if year_groups %}
-  {% for group in year_groups %}
-  <section class="year-group" data-year-group>
-    <h2>{{ group.year }} 年</h2>
-    <div class="card-grid">
-      {% for a in group.articles %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
-    </div>
-  </section>
-  {% endfor %}
-{% else %}
-  <p class="empty-state">还没有已发布文章。</p>
-{% endif %}
 {% endblock %}

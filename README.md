@@ -36,7 +36,14 @@
   - **真实接口 Dry Run 预实测成功**（`run --dry-run --live-llm`，DeepSeek + Qwen + 真实检索）：18 次 LLM 调用、242,209 Token、约 23 分钟，产出 5,169 字文章（6 题、12 个核验来源、1 轮修订后审稿 pass）与 109 文件私有预览站点；公开 `data/` 与正式画像零写入。预实测中修复了推理模型输出上限（`max_output_tokens` 默认 32768）、JSON 控制字符宽容解析、多余字段安全剥离、证据来源抓页配额与 `min_evidence_sources` 等问题。
   - 增强：DeepSeek 基础 `llm` 配置作为**全阶段最终兜底**（`llm.fallback_to_default`，阶段配置缺失或专属模型失败自动回退，预算耗尽绝不回退）；**Tavily** 通用搜索已启用（`research.web_search_provider: "tavily"`、`tavily_search_depth: "basic"`，真实调用 1 次验证通过；免费额度 rpm 100 / 月 1000，未跑完整 Tavily Dry Run）；**DeepSeek 付费搜索**保持最终兜底配置占位（默认关闭；已探测当前中转无可用搜索端点）；Qwen Embedding 最终采用显式 **2560 维**（`embedding.dim: 2560`、`send_dimensions: true`，真实调用验证返回 2560 维）。
   - 收尾与移交：跨仓库 GitHub Pages 发布方案、Pages 仓探测结论、Actions/Secrets 草案与待决策事项见 [`docs/phase6-handover.md`](docs/phase6-handover.md)。
-- [ ] Phase 6 — GitHub Actions 自动化与远端仓库/Secrets 配置（默认手动 Dry Run；真实构建产物不上传代码仓，跨仓库发布到 GitHub Pages；需单独授权并确认后创建公开/私有远端仓库，方案见 [`docs/phase6-handover.md`](docs/phase6-handover.md)）
+- [ ] **Phase 6 — 远端仓库、GitHub Actions 与 Horizons 独立发布**（代码侧已完成；Cloudflare 账号部署待用户操作）：
+  - 已按授权创建并推送公开代码仓 `Hisou-Tenshi/cognitive-evolution-engine` 与私有状态仓 `Hisou-Tenshi/cognitive-evolution-engine-state`；公开代码仓的 12 项 Actions Secrets 已写入，其中 `PAGES_REPO_TOKEN`、`PRIVATE_STATE_REPO_TOKEN` 当前临时复用了 7 天全权限令牌，须按交付文档替换为两个最小权限 fine-grained PAT。
+  - `.github/workflows/daily-run.yml`：手动 `workflow_dispatch` 默认「真实接口 Dry Run」；`repository_dispatch: daily-run` 接收 Cloudflare 每日触发，缺省绝不正式发布。真实发布只把站点/公开数据原子推送到 Pages 仓的 `horizons/` 子路径，不提交到代码仓；无论成功失败都把私有运行状态推回私有状态仓。
+  - `.github/workflows/feedback.yml`：仅接受绑定 `Hisou-Tenshi` 的 `feedback-submitted` 事件，再次校验子载荷后在 runner 内用私有状态仓做判分/画像入库并推送，不向日志打印答案。
+  - `scripts/publish_horizons.py`、`prepare_public_root.py`、`sync_private_state.py`、`github_summary.py`：分别负责 `/horizons/` 子路径原子发布、隔离公开数据根、私有状态同步与脱敏日志摘要。
+  - **Horizons 视觉从零重设计**：全部模板、`static/css/style.css`、`static/js/site.js` 重写（纸墨/朱砂/观测台设计语言，独立于个人主页和旧临时样式），并新增纯浏览器本地交互的 `static/js/community.js`；页面已实际部署到 <https://hisoutenshi.uk/horizons/>。
+  - `cloudflare/`：零运行时依赖 Worker，含 UTC `0 20 * * *`（= 次日北京时间 04:00）Cron 触发、Owner-only GitHub OAuth 及反馈/手动运行 dispatch；63 项纯 Node 测试全过。**尚未部署到 Cloudflare**（当前环境没有 Cloudflare 凭据且 npm registry 不可达），因此定时触发、线上 OAuth 回调与线上反馈入库尚未端到端验证。
+  - 交付细节、部署命令、密钥清单与当前阻塞见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)。
 - [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）
 
 ## 核心设计原则
@@ -60,7 +67,7 @@ uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 # 若增量安装单个新依赖：uv pip install --python .venv/bin/python "faiss-cpu>=1.11,<2"
 
-# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 124 passed、总覆盖率 90%）
+# 2. 运行全部测试（全程离线 Mock，不调用任何真实付费 API；当前 131 passed）
 .venv/bin/python -m pytest --cov=cognitive_engine --cov-report=term-missing
 
 # 3. 代码风格与静态检查
@@ -70,6 +77,8 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 # 4. 校验配置（不会打印任何密钥）并导出当前全部 JSON Schema（当前 31 个）
 .venv/bin/cognitive-engine validate-config
 .venv/bin/cognitive-engine export-schemas --output-dir schemas
+# 5. Cloudflare Worker 纯 Node 单测（无需 npm install）
+(cd cloudflare && node --test)
 ```
 
 安装后也可直接使用命令行入口 `cognitive-engine`（位于 `.venv/bin/cognitive-engine`）。已开放 CLI 命令：`cognitive-engine run`（默认离线 Mock Dry Run）、`cognitive-engine build-site`、`cognitive-engine serve`、`cognitive-engine feedback submit --file ...`。发布默认 Dry Run 隔离，只有显式 `--no-dry-run` 才会原子写入公开目录。

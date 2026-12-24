@@ -1,0 +1,41 @@
+# Cloudflare Worker configuration for cee-horizons-feedback.
+# Secrets (GITHUB_DISPATCH_TOKEN, GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET, SESSION_SECRET)
+# are NOT listed here — provide them with `wrangler secret put <NAME>` (see README.md).
+
+name = "cee-horizons-feedback"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Daily workflow: 20:00 UTC every day == 04:00 Asia/Shanghai (UTC+8, no DST) the next calendar day.
+[triggers]
+crons = ["0 20 * * *"]
+
+[vars]
+# Non-secret configuration. Secrets must be set with `wrangler secret put` or the Cloudflare dashboard.
+GITHUB_REPO = "Hisou-Tenshi/cognitive-evolution-engine"
+ALLOWED_GITHUB_LOGIN = "Hisou-Tenshi"
+SITE_ORIGINS = "https://hisoutenshi.uk,https://hisou-tenshi.github.io"
+
+[observability]
+enabled = true
+
+# Optional: serve the Worker on a custom domain / route instead of (or in addition to) workers.dev.
+# Requires the zone (hisoutenshi.uk) to be active on the same Cloudflare account.
+# Uncomment and adjust, then `wrangler deploy`.
+# routes = [
+#   { pattern = "cee-api.hisoutenshi.uk", custom_domain = true }
+# ]
+# routes = [
+#   { pattern = "hisoutenshi.uk/api/*", zone_name = "hisoutenshi.uk" }
+# ]
+
+# Optional non-production environment: `wrangler deploy --env staging`
+# [env.staging]
+# name = "cee-horizons-feedback-staging"
+# [env.staging.vars]
+# GITHUB_REPO = "Hisou-Tenshi/cognitive-evolution-engine"
+# ALLOWED_GITHUB_LOGIN = "Hisou-Tenshi"
+# SITE_ORIGINS = "https://hisoutenshi.uk,https://hisou-tenshi.github.io"
+# [env.staging.triggers]
+# crons = ["0 20 * * *"]

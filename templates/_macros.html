@@ -1,79 +1,157 @@
-{% macro article_card(article, site, taxonomy_names) -%}
-<article class="card" data-article-card data-search="{{ article.title }} {{ article.summary }} {{ article.keywords|join(' ') }}" data-disciplines="{{ article.discipline_ids|join(' ') }}">
-  <h3><a href="{{ article.url }}">{{ article.title }}</a></h3>
-  <div class="meta-row">
-    <time datetime="{{ article.publish_date }}">{{ article.publish_date }}</time>
-    <span class="badge">{{ article.mode_label }}</span>
+{#- Shared editorial components for Horizons / 认知演化引擎. -#}
+
+{% macro horizon_plate(date='', mark='01') -%}
+<svg class="plate-svg" viewBox="0 0 420 330" role="img" aria-label="地平线图版：一枚半升的太阳停在水平线上，上方是网格与同心弧线{% if mark == '404' %}，图版中央写着 404{% endif %}">
+  <g fill="none" stroke="currentColor" stroke-width="1" opacity=".16" aria-hidden="true">
+    <path d="M30 40h360M30 68h360M30 96h360M30 124h360M30 152h360M30 180h360M30 204h360"/>
+    <path d="M60 24v206M150 24v206M270 24v206M360 24v206" opacity=".6"/>
+  </g>
+  <g fill="none" stroke="currentColor" aria-hidden="true">
+    <path d="M40 230a170 170 0 0 1 340 0" stroke-width="1.4" opacity=".8"/>
+    <path d="M90 230a120 120 0 0 1 240 0" stroke-width="1" opacity=".38" stroke-dasharray="2 6"/>
+    <path d="M140 230a70 70 0 0 1 140 0" stroke-width="1" opacity=".3"/>
+  </g>
+  {% if mark == '404' %}
+  <text x="210" y="222" text-anchor="middle" class="plate-mark" font-size="86" font-weight="700" aria-hidden="true">404</text>
+  {% else %}
+  <path class="plate-sun" d="M166 230a44 44 0 0 1 88 0Z" aria-hidden="true"/>
+  <path class="plate-sun-line" d="M166 230a44 44 0 0 1 88 0" fill="none" stroke="currentColor" stroke-width="1" opacity=".5" aria-hidden="true"/>
+  {% endif %}
+  <g class="plate-horizon" aria-hidden="true">
+    <path d="M14 230h392" fill="none" stroke="currentColor" stroke-width="2.5"/>
+    <path d="M14 238h392" fill="none" stroke="currentColor" stroke-width="1" opacity=".35"/>
+    <g stroke="currentColor" stroke-width="1.2" opacity=".65">
+      <path d="M30 230v5M60 230v5M90 230v5M120 230v5M150 230v5M180 230v5M210 230v5M240 230v5M270 230v5M300 230v5M330 230v5M360 230v5M390 230v5"/>
+    </g>
+  </g>
+  <g class="plate-labels" fill="currentColor" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.4" aria-hidden="true">
+    <text x="30" y="20">FIG. {{ mark }} · 地平线图版</text>
+    <text x="390" y="20" text-anchor="end">HORIZONS</text>
+    <text x="30" y="314">0° — 90°</text>
+    <text x="390" y="314" text-anchor="end">{{ date }}</text>
+  </g>
+</svg>
+{%- endmacro %}
+
+{% macro article_card(article, site, taxonomy_names, number=1) -%}
+<article class="entry" data-article-card
+         data-search="{{ article.title }} {{ article.summary }} {{ article.keywords|join(' ') }}"
+         data-disciplines="{{ article.discipline_ids|join(' ') }}">
+  <span class="entry-no num" aria-hidden="true">{{ "%02d"|format(number) }}</span>
+  <div class="entry-body">
+    <h3 class="entry-title"><a class="entry-link" href="{{ article.url }}">{{ article.title }}</a></h3>
+    <p class="entry-summary">{{ article.summary }}</p>
+    <p class="entry-meta">
+      <time datetime="{{ article.publish_date }}">{{ article.publish_date|replace('-', '.') }}</time>
+      <span class="meta-sep" aria-hidden="true">·</span>
+      <span>{{ article.mode_label }}</span>
+      {% for did in article.discipline_ids %}
+      <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
+      {% endfor %}
+    </p>
   </div>
-  <p>{{ article.summary }}</p>
-  <div class="meta-row">
-    {% for did in article.discipline_ids %}
-    <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
-    {% endfor %}
-  </div>
+  <span class="entry-go" aria-hidden="true">→</span>
 </article>
 {%- endmacro %}
 
-{% macro discipline_coverage_bars(disciplines_meta, site) -%}
-<ul class="coverage-bars" aria-label="长期学科覆盖占比">
+{% macro coverage_bars(disciplines_meta, site) -%}
+<ol class="coverage-list">
   {% for d in disciplines_meta %}
   <li class="coverage-row">
-    <a href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a>
-    <span class="coverage-track" aria-hidden="true"><span class="coverage-fill" style="width: {{ d.bar_width }}%"></span></span>
-    <span class="muted">{{ "%.1f"|format(d.long_share * 100) }}%（{{ "%.2f"|format(d.long_count) }} 篇）</span>
+    <div class="coverage-head">
+      <h3 class="coverage-name"><a href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a></h3>
+      <p class="coverage-figures">
+        <span class="coverage-share num">{{ "%.1f"|format(d.long_share * 100) }}%</span>
+        <span class="coverage-sep" aria-hidden="true">/</span>
+        <span>长期 <span class="num">{{ "%.2f"|format(d.long_count) }}</span> 篇</span>
+        <span class="coverage-sep" aria-hidden="true">/</span>
+        <span>目标 <span class="num">{{ "%.1f"|format(d.target_share * 100) }}%</span></span>
+      </p>
+    </div>
+    <div class="coverage-meter">
+      <div class="coverage-track" role="img" aria-label="{{ d.name }}：长期等效篇数 {{ '%.2f'|format(d.long_count) }}，长期占比 {{ '%.1f'|format(d.long_share * 100) }}%，目标长期占比 {{ '%.1f'|format(d.target_share * 100) }}%">
+        <span class="coverage-fill" style="width: {{ d.bar_width }}%"></span>
+      </div>
+      <p class="coverage-sub">
+        <span>长期占比 <span class="num">{{ "%.1f"|format(d.long_share * 100) }}%</span></span>
+        <span>近期 <span class="num">{{ "%.2f"|format(d.recent_count) }}</span> 篇</span>
+        <span>小类 <span class="num">{{ d.subdiscipline_count }}</span> 个</span>
+      </p>
+    </div>
   </li>
   {% endfor %}
-</ul>
+</ol>
+<p class="coverage-key"><span class="key-swatch" aria-hidden="true"></span> 横条长度为长期等效篇数（以当前最大值为满格）。目标长期占比见每行数字。</p>
 {%- endmacro %}
 
 {% macro quiz_item(q, article_id) -%}
 <fieldset class="quiz-item" data-question-id="{{ q.question_id }}">
-  <legend>第 {{ q.number }} 题 · {{ q.type_label }} · {{ q.dimension_label }}</legend>
+  <legend class="quiz-legend">
+    <span class="quiz-number">第 {{ q.number }} 题</span>
+    <span class="quiz-type">{{ q.type_label }}</span>
+    <span class="quiz-dim">{{ q.dimension_label }}</span>
+  </legend>
+
   <p class="quiz-question">{{ q.question }}</p>
+
   <div class="quiz-options">
     {% for opt in q.options %}
     <label class="quiz-option">
       <input type="{{ 'checkbox' if q.is_multiple else 'radio' }}" name="answer-{{ q.question_id }}" value="{{ opt.option_id }}" data-role="option">
-      <span class="quiz-option-text"><strong>{{ opt.letter }}.</strong> {{ opt.text }}</span>
+      <span class="quiz-option-key" aria-hidden="true">{{ opt.letter }}</span>
+      <span class="quiz-option-text">{{ opt.text }}</span>
     </label>
     {% endfor %}
   </div>
-  <div class="confidence-group" role="radiogroup" aria-label="第 {{ q.number }} 题把握程度">
-    <span class="confidence-title">这道题的把握程度：</span>
-    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="sure" data-role="confidence" checked> 正常作答</label>
-    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="guessing" data-role="confidence"> 拿不准（大概推断）</label>
-    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unreadable" data-role="confidence"> 完全不会 · 看不懂题干</label>
-    <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unsolvable" data-role="confidence"> 完全不会 · 看懂但不会做</label>
+
+  <div class="confidence">
+    <p class="confidence-title" id="confidence-title-{{ q.question_id }}">这道题，你的把握程度</p>
+    <div class="confidence-options" role="radiogroup" aria-labelledby="confidence-title-{{ q.question_id }}">
+      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="sure" data-role="confidence" checked><span>正常作答</span></label>
+      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="guessing" data-role="confidence"><span>拿不准</span></label>
+      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unreadable" data-role="confidence"><span>完全不会：读不懂</span></label>
+      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unsolvable" data-role="confidence"><span>完全不会：解不出</span></label>
+    </div>
+    <p class="confidence-hint">勾选“拿不准 / 完全不会”时，本题不计入掌握度提升，已选选项会被清空。</p>
   </div>
+
   <details class="answer-analysis">
     <summary>查看答案与逐项解析</summary>
-    <p class="correct-answer">正确答案：{{ q.correct_letters|join('、') }}</p>
-    <ul class="option-note-list">
-      {% for opt in q.options %}
-      <li>
-        <strong>{{ opt.letter }}. {{ opt.text }}</strong>{% if opt.is_correct %}（正确）{% endif %} — {{ opt.note }}
-        {% if opt.misconception %}<br><span class="misconception">常见误区：{{ opt.misconception }}</span>{% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    <p><strong>整题解析：</strong>{{ q.explanation }}</p>
+    <div class="analysis-body">
+      <p class="correct-answer">正确答案：{{ q.correct_letters|join('、') }}</p>
+      <ul class="option-note-list">
+        {% for opt in q.options %}
+        <li class="option-note{% if opt.is_correct %} is-correct{% endif %}{% if opt.misconception %} is-misconception{% endif %}">
+          <span class="option-note-key">{{ opt.letter }}.</span>
+          <span class="option-note-text">{{ opt.note }}{% if opt.is_correct %} <strong>（正确）</strong>{% endif %}{% if opt.misconception %} <span class="misconception">常见误区：{{ opt.misconception }}</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="analysis-explain"><strong>整题解析：</strong>{{ q.explanation }}</p>
+    </div>
   </details>
 </fieldset>
 {%- endmacro %}
 
 {% macro source_item(src, index) -%}
-<li id="source-{{ src.source_id }}">
-  <span>[{{ index }}] {{ src.title }}</span>
-  <span class="source-meta">
-    {% if src.authors %}{{ src.authors|join(', ') }} · {% endif %}
-    {% if src.published_year %}{{ src.published_year }} · {% endif %}
-    {% if src.container_title %}{{ src.container_title }} · {% endif %}
-    {{ src.kind_label }} · {{ src.access_label }}
-    {% if src.verified_doi %} · DOI 已核验{% elif src.url_reachable %} · 链接可访问{% endif %}
-  </span>
-  <span class="source-meta">
-    <a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">访问来源</a>
-    {% if src.doi_url %} · <a href="{{ src.doi_url }}" rel="noopener noreferrer" target="_blank">DOI: {{ src.doi }}</a>{% endif %}
-  </span>
+<li class="source-item" id="source-{{ src.source_id }}">
+  <span class="source-num num" aria-hidden="true">[{{ index }}]</span>
+  <div class="source-body">
+    <p class="source-title">{{ src.title }}</p>
+    <p class="source-meta">
+      {% if src.authors %}<span class="source-authors">{{ src.authors|join(', ') }}</span>{% endif %}
+      {% if src.published_year %}<span>{{ src.published_year }}</span>{% endif %}
+      {% if src.container_title %}<span>{{ src.container_title }}</span>{% endif %}
+      <span>{{ src.kind_label }}</span>
+      <span>{{ src.access_label }}</span>
+      {% if src.verified_doi %}<span class="source-flag">DOI 已核验</span>{% elif src.url_reachable %}<span class="source-flag">链接可访问</span>{% endif %}
+    </p>
+    {% if src.url or src.doi_url %}
+    <p class="source-links">
+      {% if src.url %}<a href="{{ src.url }}" target="_blank" rel="noopener noreferrer">访问来源<span class="ext" aria-hidden="true"> ↗</span></a>{% endif %}
+      {% if src.doi_url %}<a href="{{ src.doi_url }}" target="_blank" rel="noopener noreferrer">DOI: {{ src.doi }}<span class="ext" aria-hidden="true"> ↗</span></a>{% endif %}
+    </p>
+    {% endif %}
+  </div>
 </li>
 {%- endmacro %}

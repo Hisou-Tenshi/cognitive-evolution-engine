@@ -1,27 +1,131 @@
 {% extends "base.html" %}
-{% block title %}关于 · {{ site.title }}{% endblock %}
+{% block title %}关于本站 · {{ site.title }}{% endblock %}
+{% block description %}认知演化引擎（Horizons）是什么、如何编排、坚持哪些设计原则，以及如何提交阅读反馈。{% endblock %}
+{% block body_class %}page page-about{% endblock %}
 {% block content %}
-<h1>关于这个站点</h1>
-<p class="lead">{{ site.title }} 是一个面向个人长期认知拓展的有限循环系统：每天探索一个值得理解的新主题，研究可靠资料，围绕原理、机制与因果关系撰写解释型中文文章。</p>
 
-<section class="panel">
-  <h2>设计原则</h2>
-  <ul>
-    <li><strong>探索而非考试：</strong>文章后的客观题只用于帮助你自己检验理解，不计分、不排名、不强制。</li>
-    <li><strong>反馈完全自愿且不“记仇”：</strong>你可以只读不答，也可以标记“拿不准”或“完全不会”。这些反馈只用于调整后续文章的讲解深度与先修桥接，不会改变选题方向。</li>
-    <li><strong>解释优先：</strong>重点在于讲清机制与因果链条，而不是堆砌术语或文献综述。</li>
-    <li><strong>可验证来源：</strong>每篇文章的参考资料均经过代码核验，正文引用可回溯到对应来源。</li>
-    <li><strong>隐私本地化：</strong>本站为纯静态站点，不含追踪、广告或外部字体 CDN；作答反馈只在浏览器本地生成 JSON 文件。</li>
-  </ul>
-</section>
+<header class="page-head">
+  <div class="wrap">
+    <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>关于本站 <span lang="en">/ About</span></p>
+    <h1 class="page-title">一座只做一件事的观测站：<br class="br-wide">把问题解释清楚。</h1>
+    <p class="page-lede">认知演化引擎是一个每日出版的解释型中文知识刊物。它的名字里有两个词：<em>演化</em>，指理解从来不是一次到位，而是在一次次修正里长出来；<em>引擎</em>，指驱动这一切的不是灵感，而是每天把“读到、问到、讲清楚、被反驳、再修正”跑完一遍。</p>
+    <nav class="index-jump" aria-label="本站介绍分区">
+      <a href="#workflow"><span class="jump-no num" aria-hidden="true">01</span><span class="jump-label">文章如何被写出来</span></a>
+      <a href="#principles"><span class="jump-no num" aria-hidden="true">02</span><span class="jump-label">设计原则</span></a>
+      <a href="#feedback"><span class="jump-no num" aria-hidden="true">03</span><span class="jump-label">如何反馈</span></a>
+    </nav>
+  </div>
+</header>
 
-<section class="panel">
-  <h2>如何使用</h2>
-  <ol>
-    <li>在首页或“文章”页选择感兴趣的主题阅读。</li>
-    <li>读完正文后，可展开“查看答案与逐项解析”自行核对。</li>
-    <li>若愿意记录反馈，可在题目区勾选选项并选择把握程度，再点击“下载反馈 JSON”。</li>
-    <li>在本地终端运行 <code>python -m cognitive_engine feedback submit --file &lt;文件路径&gt;</code> 导入反馈。</li>
-  </ol>
-</section>
+<div class="wrap about-shell">
+  <div class="about-main">
+    <section class="article-section about-section" id="workflow" aria-labelledby="workflow-heading">
+      <h2 id="workflow-heading" class="block-title">文章如何被写出来 <span class="block-title-en" lang="en">How an article is made</span></h2>
+      <ol class="steps">
+        <li class="step">
+          <span class="step-no num" aria-hidden="true">01</span>
+          <div class="step-body">
+            <h3 class="step-title">先问一个值得回答的问题</h3>
+            <p>题目来自一个“为什么”的缺口，而不是一个热词。问题会先被拆成几个子问题，再决定这一篇要讲到什么深度、不该滑向哪里。</p>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-no num" aria-hidden="true">02</span>
+          <div class="step-body">
+            <h3 class="step-title">找到能支撑论断的来源</h3>
+            <p>先找教材、课程与百科搭起框架，再找论文、实验与报告作为证据。来源会在文末分为“基础来源”与“证据来源”列出，并标注可核验的 DOI 或可达链接。</p>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-no num" aria-hidden="true">03</span>
+          <div class="step-body">
+            <h3 class="step-title">用机制和因果写正文</h3>
+            <p>正文尽量不用“专家认为”代替解释：先给直觉，再回到机制，最后才落到术语。公式用随站分发的本地 KaTeX 排版；每个关键论断都应能指回具体的来源编号。</p>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-no num" aria-hidden="true">04</span>
+          <div class="step-body">
+            <h3 class="step-title">写下自测与逐项解析</h3>
+            <p>每篇文章附一组可自愿作答的自测题，覆盖回忆、理解、应用与辨析。每题都有逐项解析与常见误区，并允许你声明“拿不准”或“完全不会 / 读不懂 / 解不出”——诚实比答对更重要。</p>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-no num" aria-hidden="true">05</span>
+          <div class="step-body">
+            <h3 class="step-title">反馈只调整讲法，不左右选题</h3>
+            <p>你的作答与不确定程度只用于调整后续文章的讲解深度、先修桥接与练习风格；它不会决定下一篇写什么，更不会变成排行榜或“学习惩罚”。</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="article-section about-section" id="principles" aria-labelledby="principles-heading">
+      <h2 id="principles-heading" class="block-title">设计原则 <span class="block-title-en" lang="en">Principles</span></h2>
+      <dl class="principles">
+        <div class="principle">
+          <dt>探索而非考试</dt>
+          <dd>自测题是自查工具，不是评分。答错不扣分、不排名、不影响你继续阅读；题目和解析永远可以自由展开。</dd>
+        </div>
+        <div class="principle">
+          <dt>反馈完全自愿</dt>
+          <dd>你可以只读不答、只标记不确定、或干脆什么都不做。反馈的每一种缺席都被视为“暂时不想说”，而不是“没有学会”。</dd>
+        </div>
+        <div class="principle">
+          <dt>解释优先于术语</dt>
+          <dd>先讲清直觉与边界，再给专业名词。地图、编号与规则都服务于理解，而不是让站点看起来更专业。</dd>
+        </div>
+        <div class="principle">
+          <dt>来源可核验</dt>
+          <dd>基础来源与证据来源分开列出，尽量给出 DOI 或可达链接；正文的上标编号与文末条目一一对应。</dd>
+        </div>
+        <div class="principle">
+          <dt>本地优先，无追踪</dt>
+          <dd>本站是纯静态页面，没有追踪脚本、广告或第三方字体。阅读进度与作答状态只保存在你的浏览器里{% if community is defined and community and community.get('enabled') %}；只有你在文章页主动点击“提交到我的学习档案”时，才会把已作答的问卷发送到学习档案服务{% endif %}。</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="article-section about-section" id="feedback" aria-labelledby="feedback-heading">
+      <h2 id="feedback-heading" class="block-title">如何提交反馈 <span class="block-title-en" lang="en">Feedback</span></h2>
+      <p>文章末尾的自测题下方有“导出本次作答”。下载或复制得到的是同一份 FeedbackSubmission JSON，只包含你已作答或已标记不确定的题目。你可以用命令行提交：</p>
+      <p class="terminal-hint"><span class="terminal-prompt" aria-hidden="true">$</span> python -m cognitive_engine feedback submit --file &lt;下载的文件路径&gt;</p>
+
+      {% if community is defined and community and community.get('enabled') %}
+      <h3 class="feedback-title">在线提交到学习档案</h3>
+      <p>在任意文章的自测题下方，登录 GitHub 后可以点击“提交到我的学习档案”，把同一份作答直接提交给学习档案服务。服务返回“已安全入队”表示反馈已经写入待处理队列，会在后续管线中被整合；网络出错时，本地导出始终可以重试。</p>
+      <p>登录由学习档案服务通过浏览器 Cookie 维护。页面脚本不读取、不保存任何令牌，也不会把完整问卷、正文或阅读记录写入浏览器存储；除你已作答或已标记不确定的题目之外，不会提交任何额外内容。</p>
+      {% else %}
+      <p>当前站点未启用在线学习档案提交，所有反馈都通过上面的本地导出与命令行处理。若之后启用，文章末尾会出现“提交到我的学习档案”与 GitHub 登录入口。</p>
+      {% endif %}
+
+      <h3 class="feedback-title">这个站点不做什么</h3>
+      <ul class="not-doing">
+        <li>不给你打分、不设排行榜、不把反馈变成学习惩罚。</li>
+        <li>不把“答错”当作失败：一次错误的选项，往往比正确的猜测更能说明下一篇该从哪里讲起。</li>
+        <li>不在没有标注的地方使用第三方字体、分析或广告。</li>
+      </ul>
+    </section>
+
+    <section class="article-section about-section" aria-labelledby="colophon-heading">
+      <h2 id="colophon-heading" class="block-title">版本说明 <span class="block-title-en" lang="en">Colophon</span></h2>
+      <p>本站以静态 HTML 发布，公式由随站分发的本地 KaTeX 排版；页面只用系统与本地字体，支持浅色与深色两种纸面。{% if site.generated_at %}当前版本生成于 <time datetime="{{ site.generated_at }}">{{ site.generated_at[:10] }}</time>。{% endif %}</p>
+      <p class="about-sign"><span class="kicker-mark" aria-hidden="true"></span>认知演化引擎 · <span lang="en">Horizons</span> · 结束即新的起点</p>
+    </section>
+  </div>
+
+  <aside class="about-rail" aria-label="站点速览">
+    <div class="rail-card">
+      <p class="rail-card-title">本站速览 <span lang="en">At a glance</span></p>
+      <dl class="rail-facts">
+        <div><dt>文章</dt><dd><a href="{{ site.root }}/articles/">按年份翻阅档案</a></dd></div>
+        <div><dt>学科</dt><dd><a href="{{ site.root }}/disciplines/">查看学科地图</a></dd></div>
+        <div><dt>更新</dt><dd>{% if site.generated_at %}每日一刊 · {{ site.generated_at[:10] }}{% else %}每日一刊{% endif %}</dd></div>
+        <div><dt>技术</dt><dd>静态页面 · 本地字体 · 本地 KaTeX</dd></div>
+      </dl>
+      <a class="sec-more" href="{{ site.root }}/articles/">从文章档案开始读 <span aria-hidden="true">→</span></a>
+    </div>
+  </aside>
+</div>
+
 {% endblock %}

@@ -9,7 +9,7 @@ runtime:
 
 private_state:
   dir: ""                                # Prefer CE_PRIVATE_STATE_DIR; must resolve outside public repo
-  repo: ""                               # e.g. Hisou-Tenshi/cognitive-evolution-engine-state (set in Phase 6)
+  repo: "Hisou-Tenshi/cognitive-evolution-engine-state"
   auto_push: true
   git_sync_timeout_seconds: 60
   git_max_retries: 2
@@ -155,9 +155,12 @@ research:
 
 site:
   title: "Cognitive Evolution Engine"
-  domain: ""
-  base_url: ""
-  base_path: ""
+  domain: "hisoutenshi.uk"
+  base_url: "https://hisoutenshi.uk/horizons/"
+  base_path: "/horizons"
+  # Cloudflare feedback relay origin, e.g. https://cee-feedback.<subdomain>.workers.dev.
+  # Empty keeps the static site fully readable and hides community login / submit controls.
+  feedback_api_base: ""
 
 git:
   public_auto_commit: false

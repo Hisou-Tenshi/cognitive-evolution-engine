@@ -1,46 +1,163 @@
 {% extends "base.html" %}
-{% from "_macros.html" import article_card, discipline_coverage_bars %}
+{% from "_macros.html" import horizon_plate, coverage_bars %}
+{% block title %}认知演化引擎 · {{ site.title }}{% endblock %}
+{% block description %}认知演化引擎（Horizons）：每天，向一个值得理解的问题多走一步。用解释型中文长文讲清原理、机制与因果，并给出可验证的来源、自测与反驳空间。{% endblock %}
+{% block body_class %}page page-home{% endblock %}
 {% block content %}
-<section class="hero">
-  <h1>{{ site.title }}</h1>
-  <p class="lead">每天围绕一个值得理解的新主题，用解释型中文文章讲清原理、机制与因果关系。这里不是打卡，也不是考试：阅读与反馈都完全自愿，答错不会“记仇”，反馈只用来调整后续文章的讲解深度。</p>
+
+<section class="front" aria-labelledby="front-title">
+  <div class="wrap">
+    <div class="front-top">
+      <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>地平线 <span lang="en">/ HORIZONS</span><span class="kicker-dot" aria-hidden="true">·</span>一份关于“如何理解”的每日刊物</p>
+      <p class="front-coords num" aria-hidden="true">N 00°00′ · E 00°00′ · 观测站</p>
+    </div>
+    <h1 id="front-title" class="front-title">
+      <span class="front-title-zh">认知演化<span class="front-title-tail">引擎</span></span>
+      <span class="front-title-en" lang="en">Horizons</span>
+    </h1>
+    <div class="front-lede">
+      <p class="front-lead">每天，向一个值得理解的问题多走一步。</p>
+      <p class="front-note">用解释型中文长文，讲清原理、机制与因果。阅读与反馈完全自愿——答错不会“记仇”，它只告诉我们，下一篇该从哪里讲起。</p>
+    </div>
+    <div class="tick-rule" aria-hidden="true"></div>
+  </div>
 </section>
 
 {% if latest %}
-<section aria-labelledby="latest-heading">
-  <h2 id="latest-heading">最新文章</h2>
-  <article class="card">
-    <h3><a href="{{ latest.url }}">{{ latest.title }}</a></h3>
-    <div class="meta-row">
-      <time datetime="{{ latest.publish_date }}">{{ latest.publish_date }}</time>
-      <span class="badge">{{ latest.mode_label }}</span>
-      {% for did in latest.discipline_ids %}
-      <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
-      {% endfor %}
+<section class="lead" aria-labelledby="lead-heading">
+  <div class="wrap lead-grid">
+    <div class="lead-text">
+      <p class="kicker">最新文章 <span lang="en">/ Latest</span><span class="kicker-dot" aria-hidden="true">·</span>总第 {{ "%02d"|format(total_articles) }} 期</p>
+      <h2 id="lead-heading" class="lead-title"><a href="{{ latest.url }}">{{ latest.title }}</a></h2>
+      <p class="lead-standfirst">{{ latest.summary }}</p>
+      <div class="lead-meta">
+        <time datetime="{{ latest.publish_date }}">{{ latest.publish_date|replace('-', '.') }}</time>
+        <span class="badge">{{ latest.mode_label }}</span>
+        {% for did in latest.discipline_ids %}
+        <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
+        {% endfor %}
+      </div>
+      <div class="lead-actions">
+        <a class="read-more" href="{{ latest.url }}">阅读全文<span class="arrow" aria-hidden="true">→</span></a>
+        <a class="lead-secondary" href="#recent-heading">或先浏览本期目录</a>
+      </div>
     </div>
-    <p>{{ latest.summary }}</p>
-    <p><a href="{{ latest.url }}">阅读全文 →</a></p>
-  </article>
+    <figure class="plate lead-plate">
+      {{ horizon_plate(date=latest.publish_date|replace('-', '.'), mark='01') }}
+      <figcaption class="plate-caption"><span class="plate-caption-no">图版 01</span>每一个答案，都只是下一道地平线的起点。</figcaption>
+    </figure>
+  </div>
 </section>
+{% else %}
+<section class="wrap empty-front" aria-labelledby="empty-heading">
+  <h2 id="empty-heading" class="empty-title">还没有已发布文章</h2>
+  <p class="empty-text">系统正在准备第一篇文章。发布后，这里会出现最新文章与最近文章目录；在等待中，可以先翻看下面的学科地图。</p>
+</section>
+{% endif %}
 
-{% if recent %}
-<section aria-labelledby="recent-heading">
-  <h2 id="recent-heading">最近文章</h2>
-  <div class="card-grid">
-    {% for a in recent %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
+{% if recent and recent|length > 1 %}
+<section class="section" aria-labelledby="threads-heading">
+  <div class="wrap">
+    <div class="section-bar">
+      <h2 class="section-title" id="threads-heading"><span class="sec-no num" aria-hidden="true">01</span><span class="sec-label">继续线索</span><span class="sec-en" lang="en">Threads to follow</span></h2>
+      <span class="sec-aside">从最近几篇里，接着往下想</span>
+    </div>
+    <ol class="thread-list">
+      {% for a in recent[1:4] %}
+      <li class="thread">
+        <article>
+          <p class="thread-no num" aria-hidden="true">线索 {{ "%02d"|format(loop.index) }}</p>
+          <h3 class="thread-title"><a href="{{ a.url }}">{{ a.title }}</a></h3>
+          <p class="thread-summary">{{ a.summary }}</p>
+          <p class="thread-meta">
+            <span class="badge">{{ a.mode_label }}</span>
+            {% for did in a.discipline_ids %}
+            <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
+            {% endfor %}
+            <time datetime="{{ a.publish_date }}">{{ a.publish_date|replace('-', '.') }}</time>
+          </p>
+          <a class="thread-link" href="{{ a.url }}" aria-label="阅读《{{ a.title }}》">接着读<span class="arrow" aria-hidden="true">→</span></a>
+        </article>
+      </li>
+      {% endfor %}
+    </ol>
   </div>
 </section>
 {% endif %}
-{% else %}
-<section class="empty-state">
-  <h2>还没有已发布文章</h2>
-  <p>系统正在准备第一篇文章。发布后，这里会出现最新文章与最近 6 篇文章卡片。</p>
+
+{% if recent %}
+<section class="section" id="recent" aria-labelledby="recent-heading">
+  <div class="wrap">
+    <div class="section-bar">
+      <h2 class="section-title" id="recent-heading"><span class="sec-no num" aria-hidden="true">02</span><span class="sec-label">最近文章</span><span class="sec-en" lang="en">Contents</span></h2>
+      <a class="sec-more" href="{{ site.root }}/articles/">全部 {{ total_articles }} 篇 <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <ol class="issue-list">
+      {% for a in recent %}
+      <li class="issue">
+        <span class="issue-no num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
+        <div class="issue-body">
+          <h3 class="issue-title"><a href="{{ a.url }}">{{ a.title }}</a></h3>
+          <p class="issue-meta">
+            <time datetime="{{ a.publish_date }}">{{ a.publish_date|replace('-', '.') }}</time>
+            <span class="meta-sep" aria-hidden="true">·</span><span>{{ a.mode_label }}</span>
+            {% for did in a.discipline_ids %}
+            <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
+            {% endfor %}
+          </p>
+        </div>
+        <span class="issue-go" aria-hidden="true">→</span>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
 </section>
 {% endif %}
 
-<section aria-labelledby="coverage-heading">
-  <h2 id="coverage-heading">学科覆盖概览</h2>
-  <p class="muted">共 {{ total_articles }} 篇文章；多学科交叉文章按权重分摊计入长期与近期窗口覆盖。</p>
-  {{ discipline_coverage_bars(disciplines_meta, site) }}
+<section class="section section-coverage" aria-labelledby="coverage-heading">
+  <div class="wrap">
+    <div class="section-bar">
+      <h2 class="section-title" id="coverage-heading"><span class="sec-no num" aria-hidden="true">03</span><span class="sec-label">学科覆盖概览</span><span class="sec-en" lang="en">The map</span></h2>
+      <a class="sec-more" href="{{ site.root }}/disciplines/">打开完整地图 <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <p class="section-note">共 {{ total_articles }} 篇文章。多学科交叉文章按权重分摊计入长期与近期窗口，合计守恒——地图不重复计数。</p>
+    {% if disciplines_meta %}
+    {{ coverage_bars(disciplines_meta, site) }}
+    {% else %}
+    <p class="empty-state">还没有学科数据。</p>
+    {% endif %}
+  </div>
 </section>
+
+<section class="section" aria-labelledby="explore-heading">
+  <div class="wrap">
+    <div class="section-bar">
+      <h2 class="section-title" id="explore-heading"><span class="sec-no num" aria-hidden="true">04</span><span class="sec-label">探索入口</span><span class="sec-en" lang="en">Ways in</span></h2>
+      <span class="sec-aside">三条路线，任选其一</span>
+    </div>
+    <nav class="explore-grid" aria-label="探索入口">
+      <a class="explore-link" href="{{ site.root }}/disciplines/">
+        <span class="explore-no num" aria-hidden="true">01</span>
+        <span class="explore-body"><span class="explore-title">按学科进入</span><span class="explore-desc">沿着一条长期线索，查看这个学科的篇目、小类与覆盖。</span></span>
+        <span class="explore-go" aria-hidden="true">→</span>
+      </a>
+      <a class="explore-link" href="{{ site.root }}/articles/">
+        <span class="explore-no num" aria-hidden="true">02</span>
+        <span class="explore-body"><span class="explore-title">翻阅文章档案</span><span class="explore-desc">按年份与关键词，找到已经写下的全部解释。</span></span>
+        <span class="explore-go" aria-hidden="true">→</span>
+      </a>
+      <a class="explore-link" href="{{ site.root }}/knowledge/">
+        <span class="explore-no num" aria-hidden="true">03</span>
+        <span class="explore-body"><span class="explore-title">历史知识索引</span><span class="explore-desc">概念、理论与关键词，以及它们各自落在哪些文章里。</span></span>
+        <span class="explore-go" aria-hidden="true">→</span>
+      </a>
+      <a class="explore-link" href="{{ site.root }}/about/">
+        <span class="explore-no num" aria-hidden="true">04</span>
+        <span class="explore-body"><span class="explore-title">这个站点怎么读</span><span class="explore-desc">设计原则、反馈方式，以及“探索而非考试”的意思。</span></span>
+        <span class="explore-go" aria-hidden="true">→</span>
+      </a>
+    </nav>
+  </div>
+</section>
+
 {% endblock %}

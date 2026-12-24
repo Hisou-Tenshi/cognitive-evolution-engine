@@ -1,0 +1,18 @@
+# Local development values for `wrangler dev` (copy to `.dev.vars`, never commit that file).
+# All values below are PLACEHOLDERS — replace them with real values for your environment.
+
+# GitHub fine-grained PAT with "Contents: Read and write" (or classic PAT with `repo`) on GITHUB_REPO.
+# Used for repository_dispatch only; never sent to a browser.
+GITHUB_DISPATCH_TOKEN=placeholder_github_dispatch_token
+
+# GitHub OAuth App credentials (Settings -> Developer settings -> OAuth Apps).
+GITHUB_OAUTH_CLIENT_ID=placeholder_oauth_client_id
+GITHUB_OAUTH_CLIENT_SECRET=placeholder_oauth_client_secret
+
+# OAuth callback URL registered on the GitHub OAuth App.
+# Optional: derived from the request origin + /api/auth/callback when unset.
+OAUTH_REDIRECT_URI=http://localhost:8787/api/auth/callback
+
+# Random string of at least 32 characters used to sign session and OAuth state cookies.
+# Generate with: openssl rand -base64 48
+SESSION_SECRET=placeholder_session_secret_at_least_32_chars_long

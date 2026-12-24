@@ -1,0 +1,182 @@
+name: Horizons daily run
+
+# Trigger paths:
+#   1. Cloudflare Worker Cron (04:00 Asia/Shanghai = 20:00 UTC) -> GitHub repository_dispatch
+#      type `daily-run`, payload {dry_run:false, live_llm:true, target_date:null, source:...}.
+#   2. Manual workflow_dispatch. Defaults to a REAL dry run (live LLM/search, isolated
+#      private outputs, never writes the Pages repository). Uncheck dry_run only for a
+#      deliberate live publication run.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (live providers but never publish to Pages)"
+        type: boolean
+        required: false
+        default: true
+      live_llm:
+        description: "Use real LLM / embedding / search providers (false = offline fixtures)"
+        type: boolean
+        required: false
+        default: true
+      target_date:
+        description: "Optional YYYY-MM-DD target date (leave empty for Asia/Shanghai today)"
+        type: string
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [daily-run]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cognitive-engine-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout public code (read only)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install engine (pinned dependencies)
+        run: python -m pip install --upgrade pip && python -m pip install -e .
+
+      - name: Resolve invocation options
+        id: opts
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_LIVE_LLM: ${{ inputs.live_llm }}
+          INPUT_TARGET_DATE: ${{ inputs.target_date }}
+          CLIENT_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+
+          def as_bool(value, default=False):
+              if isinstance(value, bool):
+                  return value
+              if isinstance(value, str) and value.strip().lower() in {"true", "1", "yes", "on"}:
+                  return True
+              if isinstance(value, str) and value.strip().lower() in {"false", "0", "no", "off", ""}:
+                  return False
+              return default
+
+          if os.environ.get("EVENT_NAME") == "repository_dispatch":
+              try:
+                  payload = json.loads(os.environ.get("CLIENT_PAYLOAD") or "{}") or {}
+              except json.JSONDecodeError:
+                  payload = {}
+              if not isinstance(payload, dict):
+                  payload = {}
+              # Safe default: an incomplete dispatch MUST NOT publish.
+              dry_run = as_bool(payload.get("dry_run"), True)
+              live_llm = as_bool(payload.get("live_llm"), False)
+              target_date = str(payload.get("target_date") or "").strip()
+          else:
+              dry_run = as_bool(os.environ.get("INPUT_DRY_RUN"), True)
+              live_llm = as_bool(os.environ.get("INPUT_LIVE_LLM"), True)
+              target_date = str(os.environ.get("INPUT_TARGET_DATE") or "").strip()
+          if target_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", target_date):
+              raise SystemExit("target_date must be YYYY-MM-DD")
+          print(f"dry_run={'true' if dry_run else 'false'}")
+          print(f"live_llm={'true' if live_llm else 'false'}")
+          print(f"target_date={target_date}")
+          PY
+
+      - name: Checkout Pages repository (isolated runner temp)
+        uses: actions/checkout@v4
+        with:
+          repository: Hisou-Tenshi/Hisou-Tenshi.github.io
+          ref: main
+          token: ${{ secrets.PAGES_REPO_TOKEN }}
+          path: ${{ runner.temp }}/pages
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Checkout private state repository
+        uses: actions/checkout@v4
+        with:
+          repository: Hisou-Tenshi/cognitive-evolution-engine-state
+          ref: main
+          token: ${{ secrets.PRIVATE_STATE_REPO_TOKEN }}
+          path: ${{ runner.temp }}/state
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Prepare isolated public root from live data
+        run: >
+          python scripts/prepare_public_root.py
+          --pages-repo "$RUNNER_TEMP/pages"
+          --output "$RUNNER_TEMP/public-root"
+          --seed-data-dir "$GITHUB_WORKSPACE/data"
+
+      - name: Run finite pipeline
+        id: run
+        env:
+          LLM_PROVIDER: ${{ secrets.LLM_PROVIDER }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          EMBEDDING_BASE_URL: ${{ secrets.EMBEDDING_BASE_URL }}
+          EMBEDDING_MODEL: ${{ secrets.EMBEDDING_MODEL }}
+          EMBEDDING_DIM: ${{ secrets.EMBEDDING_DIM }}
+          EMBEDDING_SEND_DIMENSIONS: ${{ secrets.EMBEDDING_SEND_DIMENSIONS }}
+          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          CE_PRIVATE_STATE_DIR: ${{ runner.temp }}/state
+          CE_FEEDBACK_API_BASE: ${{ vars.FEEDBACK_API_BASE }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "${{ steps.opts.outputs.dry_run }}" = "true" ]; then
+            args+=(--dry-run)
+            if [ "${{ steps.opts.outputs.live_llm }}" = "true" ]; then args+=(--live-llm); fi
+          else
+            args+=(--no-dry-run --public-repo-root "$RUNNER_TEMP/public-root")
+          fi
+          if [ -n "${{ steps.opts.outputs.target_date }}" ]; then
+            args+=(--target-date "${{ steps.opts.outputs.target_date }}")
+          fi
+          cognitive-engine run "${args[@]}" --private-state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/run-output.json"
+          python scripts/github_summary.py --kind run --file "$RUNNER_TEMP/run-output.json" --format outputs >> "$GITHUB_OUTPUT"
+          python scripts/github_summary.py --kind run --file "$RUNNER_TEMP/run-output.json" --format summary >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Promote staged site into Pages horizons subpath
+        if: steps.opts.outputs.dry_run == 'false'
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          python scripts/publish_horizons.py \
+            --pages-repo "$RUNNER_TEMP/pages" \
+            --source-public-root "$RUNNER_TEMP/public-root" \
+            --run-id "${RUN_ID:-manual}" \
+            --push
+
+      - name: Persist private run state
+        if: always()
+        env:
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/state/.git" ]; then
+            python scripts/sync_private_state.py \
+              --state-dir "$RUNNER_TEMP/state" \
+              --message "chore(state): daily run ${RUN_ID:-unknown}" \
+              --push
+          else
+            echo "Private state checkout unavailable; nothing to persist"
+          fi

@@ -1,0 +1,105 @@
+name: Horizons feedback ingest
+
+# Cloudflare Worker verifies the owner's GitHub OAuth session, validates the submission,
+# then sends repository_dispatch type `feedback-submitted` with
+# {github_login, submission: {...}}. This workflow re-validates the payload and the
+# owner identity before writing only to the private state repository. It never publishes
+# the Pages site and never echoes answers into logs.
+on:
+  repository_dispatch:
+    types: [feedback-submitted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cognitive-engine-feedback
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: github.actor == 'Hisou-Tenshi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout public code (read only)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install engine (pinned dependencies)
+        run: python -m pip install --upgrade pip && python -m pip install -e .
+
+      - name: Checkout Pages repository (public article data only)
+        uses: actions/checkout@v4
+        with:
+          repository: Hisou-Tenshi/Hisou-Tenshi.github.io
+          ref: main
+          token: ${{ secrets.PAGES_REPO_TOKEN }}
+          path: ${{ runner.temp }}/pages
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout private state repository
+        uses: actions/checkout@v4
+        with:
+          repository: Hisou-Tenshi/cognitive-evolution-engine-state
+          ref: main
+          token: ${{ secrets.PRIVATE_STATE_REPO_TOKEN }}
+          path: ${{ runner.temp }}/state
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Validate dispatch envelope and write submission temp file
+        env:
+          CLIENT_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          payload = json.loads(os.environ.get("CLIENT_PAYLOAD") or "{}") or {}
+          if not isinstance(payload, dict):
+              raise SystemExit("feedback dispatch payload must be a JSON object")
+          if payload.get("github_login") != "Hisou-Tenshi":
+              raise SystemExit("owner-only feedback dispatch")
+          submission = payload.get("submission")
+          if not isinstance(submission, dict):
+              raise SystemExit("submission must be a JSON object")
+          if not re.fullmatch(r"\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*", str(submission.get("article_id", ""))):
+              raise SystemExit("submission article_id is invalid")
+          target = pathlib.Path(os.environ["RUNNER_TEMP"]) / "feedback-submission.json"
+          target.write_text(json.dumps(submission, ensure_ascii=False), encoding="utf-8")
+          print("Validated submission envelope for", submission["article_id"])
+          PY
+
+      - name: Validate, grade, update profile store
+        id: submit
+        run: |
+          set -euo pipefail
+          cognitive-engine feedback submit \
+            --file "$RUNNER_TEMP/feedback-submission.json" \
+            --public-data-dir "$RUNNER_TEMP/pages/horizons/data" \
+            --private-state-dir "$RUNNER_TEMP/state" \
+            --source web_export > "$RUNNER_TEMP/feedback-output.json"
+          python scripts/github_summary.py --kind feedback --file "$RUNNER_TEMP/feedback-output.json" --format outputs >> "$GITHUB_OUTPUT"
+          python scripts/github_summary.py --kind feedback --file "$RUNNER_TEMP/feedback-output.json" --format summary >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Persist private feedback state
+        if: always()
+        env:
+          FEEDBACK_ID: ${{ steps.submit.outputs.feedback_id }}
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/state/.git" ]; then
+            python scripts/sync_private_state.py \
+              --state-dir "$RUNNER_TEMP/state" \
+              --message "chore(feedback): ingest ${FEEDBACK_ID:-submission}" \
+              --push
+          else
+            echo "Private state checkout unavailable; nothing to persist"
+          fi

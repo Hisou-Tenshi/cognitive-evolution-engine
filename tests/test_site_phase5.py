@@ -198,6 +198,11 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     # CSS mobile / reading experience invariants.
     css = (site_dir / "static/css/style.css").read_text("utf-8")
     assert "--content-width: 44rem" in css
+    # Horizons has its own print-inspired design language (paper / ink / vermilion
+    # accent, zero-radius rules) and never reuses the homepage or old template CSS.
+    assert "--paper: #f2ede2" in css and "--ink: #1a1915" in css
+    assert "--accent: #b23a1f" in css and "--radius: 0px" in css
+    assert "--page-width: 78rem" in css and "--rail-width: 13.5rem" in css
     assert "line-height: 1.8" in css
     assert "@media (max-width: 640px)" in css
     assert "prefers-color-scheme: dark" in css
@@ -208,7 +213,11 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     js = (site_dir / "static/js/site.js").read_text("utf-8")
     assert "fetch(" not in js and "XMLHttpRequest" not in js
     assert "confidence_state" in js and "Blob" in js and "download" in js
-    assert check_site_links(site_dir) == []
+    assert check_site_links(site_dir, base_path=settings.site.base_path) == []
+    # Every page lives under the /horizons/ project-page subpath.
+    assert 'href="/horizons/static/css/style.css"' in index_html
+    assert 'src="/horizons/static/js/site.js"' in index_html
+    assert "/horizons/articles/20261222-second-article/" in index_html
 
 
 def test_empty_public_data_builds_gracefully(
@@ -236,7 +245,7 @@ def test_empty_public_data_builds_gracefully(
     assert "还没有已发布文章" in index_html
     assert (out / "disciplines/index.html").is_file()
     assert (out / "knowledge/index.html").is_file()
-    assert check_site_links(out) == []
+    assert check_site_links(out, base_path=settings.site.base_path) == []
 
 
 def test_linkcheck_and_privacy_scan_detect_problems(tmp_path: Path):

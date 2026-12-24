@@ -397,11 +397,17 @@ class SiteSettings(SettingsModel):
     domain: str = ""
     base_url: str = ""
     base_path: str = ""
+    # Base URL of the Cloudflare feedback relay. Empty disables the community form.
+    feedback_api_base: str = ""
 
     @model_validator(mode="after")
     def _check_base_path(self) -> SiteSettings:
         if self.base_path and not self.base_path.startswith("/"):
             raise ValueError("site.base_path must start with '/' when non-empty")
+        if self.feedback_api_base:
+            if not self.feedback_api_base.startswith("https://"):
+                raise ValueError("site.feedback_api_base must be an https:// origin")
+            self.feedback_api_base = self.feedback_api_base.rstrip("/")
         return self
 
 

@@ -6,6 +6,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -100,8 +101,34 @@ class SiteRenderer:
             path = "/" + path
         return f"{self.root}{path}"
 
+    def _community_context(self) -> dict[str, Any]:
+        """OAuth / feedback relay contract consumed by the optional community script.
+
+        The site is static-first: with no relay configured every page remains fully usable,
+        while the community panel stays hidden. The relay origin is deliberately separate
+        from the Pages origin; no API key or GitHub token is ever rendered into the HTML.
+        """
+        api_base = self.settings.site.feedback_api_base.rstrip("/")
+        origin = ""
+        if self.settings.site.base_url:
+            parts = urlsplit(self.settings.site.base_url)
+            if parts.scheme and parts.netloc:
+                origin = f"{parts.scheme}://{parts.netloc}"
+        elif self.settings.site.domain:
+            origin = f"https://{self.settings.site.domain}"
+        return {
+            "enabled": bool(api_base),
+            "api_base": api_base,
+            "oauth_login_url": f"{api_base}/api/auth/login" if api_base else "",
+            "site_origin": origin,
+        }
+
     def _article_url(self, article: Article) -> str:
         url_path = article.url_path or f"/articles/{article.article_id}/"
+        # Pipeline-staged articles already persist the deployment base path in url_path;
+        # older fixtures store only the site-relative path. Prefix exactly once.
+        if self.root and (url_path == self.root or url_path.startswith(self.root + "/")):
+            return url_path
         return self._url(url_path)
 
     def _card_view(self, article: Article) -> dict[str, Any]:
@@ -333,6 +360,7 @@ class SiteRenderer:
             "site": site_ctx,
             "taxonomy_names": self.discipline_names,
             "sub_names": self.sub_names,
+            "community": self._community_context(),
         }
         pages: list[str] = []
 

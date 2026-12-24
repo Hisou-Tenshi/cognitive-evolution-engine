@@ -88,6 +88,7 @@ ENV_OVERRIDES: dict[str, tuple[str, str]] = {
     "CE_MAX_COST_USD": ("budgets.max_cost_usd", "float"),
     "CE_MAX_TOTAL_TOKENS": ("budgets.max_total_tokens", "int"),
     "CE_CROSSREF_MAILTO": ("research.crossref_mailto", "str"),
+    "CE_FEEDBACK_API_BASE": ("site.feedback_api_base", "str"),
 }
 
 

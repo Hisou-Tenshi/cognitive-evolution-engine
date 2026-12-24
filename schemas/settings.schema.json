@@ -828,6 +828,11 @@
           "title": "Domain",
           "type": "string"
         },
+        "feedback_api_base": {
+          "default": "",
+          "title": "Feedback Api Base",
+          "type": "string"
+        },
         "title": {
           "default": "Cognitive Evolution Engine",
           "title": "Title",

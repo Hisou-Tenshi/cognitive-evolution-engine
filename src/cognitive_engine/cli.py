@@ -150,6 +150,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_fb_common(p_fb_submit)
     p_fb_submit.add_argument("--file", type=Path, required=True)
+    p_fb_submit.add_argument(
+        "--source",
+        choices=["web_export", "cli"],
+        default="cli",
+        help="Record origin: web_export for the OAuth-gated relay, cli for local submission",
+    )
 
     p_fb_list = fb_sub.add_parser("list", help="List stored feedback record ids")
     _add_fb_common(p_fb_list)
@@ -345,7 +351,7 @@ def _cmd_feedback(args: argparse.Namespace, guard: PrivacyGuard) -> int:
         submission,
         article,
         settings.feedback,
-        source="cli",
+        source=args.source,
         partial_credit=settings.assessment.multi_select_partial_credit,
     )
     bundles = build_pre_generated_review(article, record)

@@ -1,51 +1,108 @@
 {% extends "base.html" %}
 {% from "_macros.html" import article_card %}
 {% block title %}{{ discipline.name }} · 学科 · {{ site.title }}{% endblock %}
+{% block description %}{{ discipline.description }}{% endblock %}
+{% block body_class %}page page-discipline{% endblock %}
 {% block content %}
-<p class="muted"><a href="{{ site.root }}/disciplines/">← 返回学科总览</a></p>
-<h1>{{ discipline.name }} <span class="muted">{{ discipline.id }}</span></h1>
-<p>{{ discipline.description }}</p>
 
-<section class="panel">
-  <h2>覆盖统计</h2>
-  <ul>
-    <li>长期等效篇数：{{ "%.2f"|format(discipline.long_count) }} 篇（占比 {{ "%.1f"|format(discipline.long_share * 100) }}%）</li>
-    <li>近期窗口等效篇数：{{ "%.2f"|format(discipline.recent_count) }} 篇（占比 {{ "%.1f"|format(discipline.recent_share * 100) }}%）</li>
-    <li>目标长期占比：{{ "%.1f"|format(discipline.target_share * 100) }}%</li>
-  </ul>
-</section>
-
-<section>
-  <h2>相关文章（{{ discipline.articles|length }}）</h2>
-  {% if discipline.articles %}
-  <div class="card-grid">
-    {% for a in discipline.articles %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
+<header class="page-head">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="面包屑">
+      <a href="{{ site.root }}/disciplines/">学科总览</a>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+      <span aria-current="page">{{ discipline.name }}</span>
+    </nav>
+    <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>学科 <span lang="en">/ Discipline</span><span class="id-code">{{ discipline.id }}</span></p>
+    <h1 class="page-title">{{ discipline.name }}<span class="page-title-en" lang="en">{{ discipline.name_en }}</span></h1>
+    <p class="page-lede">{{ discipline.description }}</p>
   </div>
-  {% else %}
-  <p class="empty-state">该学科还没有已发布文章。</p>
+</header>
+
+<div class="wrap page-body">
+  <section class="section section-tight" aria-labelledby="coverage-heading">
+    <div class="section-bar">
+      <h2 class="section-title" id="coverage-heading"><span class="sec-no num" aria-hidden="true">01</span><span class="sec-label">覆盖统计</span><span class="sec-en" lang="en">Coverage</span></h2>
+      <span class="sec-aside">统计口径与首页地图一致</span>
+    </div>
+    <dl class="stats">
+      <div class="stat">
+        <dt>长期等效篇数</dt>
+        <dd><span class="stat-num num">{{ "%.2f"|format(discipline.long_count) }}</span><span class="stat-unit">篇</span></dd>
+        <dd class="stat-sub">长期占比 <span class="num">{{ "%.1f"|format(discipline.long_share * 100) }}%</span></dd>
+      </div>
+      <div class="stat">
+        <dt>近期等效篇数</dt>
+        <dd><span class="stat-num num">{{ "%.2f"|format(discipline.recent_count) }}</span><span class="stat-unit">篇</span></dd>
+        <dd class="stat-sub">近期占比 <span class="num">{{ "%.1f"|format(discipline.recent_share * 100) }}%</span></dd>
+      </div>
+      <div class="stat">
+        <dt>目标长期占比</dt>
+        <dd><span class="stat-num num">{{ "%.1f"|format(discipline.target_share * 100) }}</span><span class="stat-unit">%</span></dd>
+        <dd class="stat-sub">配置中的长期权重目标</dd>
+      </div>
+    </dl>
+    <p class="section-note">跨学科文章按 <code>discipline_weights</code> 把一篇拆成若干等效篇数计入各学科，因此各学科之和守恒为文章总数。</p>
+  </section>
+
+  <section class="section section-tight" aria-labelledby="articles-heading">
+    <div class="section-bar">
+      <h2 class="section-title" id="articles-heading"><span class="sec-no num" aria-hidden="true">02</span><span class="sec-label">相关文章</span><span class="sec-en" lang="en">Articles</span></h2>
+      <span class="sec-aside">{{ discipline.articles|length }} 篇把“{{ discipline.name }}”作为主学科</span>
+    </div>
+    {% if discipline.articles %}
+    <div class="entry-list">
+      {% for a in discipline.articles %}
+      {{ article_card(a, site, taxonomy_names, loop.index) }}
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-state">该学科还没有以它为主学科的文章。</p>
+    {% endif %}
+  </section>
+
+  {% if discipline.cross_articles %}
+  <section class="section section-tight" aria-labelledby="cross-heading">
+    <div class="section-bar">
+      <h2 class="section-title" id="cross-heading"><span class="sec-no num" aria-hidden="true">03</span><span class="sec-label">跨学科关联文章</span><span class="sec-en" lang="en">Cross-listed</span></h2>
+      <span class="sec-aside">{{ discipline.cross_articles|length }} 篇按权重部分计入本学科</span>
+    </div>
+    <div class="entry-list">
+      {% for a in discipline.cross_articles %}
+      {{ article_card(a, site, taxonomy_names, loop.index) }}
+      {% endfor %}
+    </div>
+  </section>
   {% endif %}
-</section>
 
-{% if discipline.cross_articles %}
-<section>
-  <h2>跨学科关联文章</h2>
-  <p class="muted">这些文章同时关联了其他学科，并在本学科中按权重分摊计入。</p>
-  <div class="card-grid">
-    {% for a in discipline.cross_articles %}{{ article_card(a, site, taxonomy_names) }}{% endfor %}
-  </div>
-</section>
-{% endif %}
+  <section class="section section-tight" aria-labelledby="sub-heading">
+    <div class="section-bar">
+      <h2 class="section-title" id="sub-heading"><span class="sec-no num" aria-hidden="true">04</span><span class="sec-label">下属小类</span><span class="sec-en" lang="en">Subfields</span></h2>
+      <span class="sec-aside">{{ discipline.subdisciplines|length }} 个小类</span>
+    </div>
+    {% if discipline.subdisciplines %}
+    <ol class="sub-list">
+      {% for sub in discipline.subdisciplines %}
+      <li class="sub-item">
+        <span class="sub-no num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
+        <div class="sub-body">
+          <div class="sub-head">
+            <h3 class="sub-name">{{ sub.name }}</h3>
+            <span class="id-code">{{ sub.id }}</span>
+          </div>
+          <p class="sub-desc">{{ sub.description }}</p>
+          {% if sub.count %}
+          <p class="sub-count">关联文章权重合计 <span class="num">{{ "%.2f"|format(sub.count) }}</span> 篇</p>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty-state">该学科尚未配置下属小类。</p>
+    {% endif %}
+  </section>
 
-<section>
-  <h2>下属小类</h2>
-  <ul class="knowledge-list">
-    {% for sub in discipline.subdisciplines %}
-    <li class="knowledge-item">
-      <h3>{{ sub.name }} <span class="muted">{{ sub.id }}</span></h3>
-      <p>{{ sub.description }}</p>
-      {% if sub.count %}<p class="muted">关联文章权重合计：{{ "%.2f"|format(sub.count) }} 篇</p>{% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-</section>
+  <p class="back-nav"><a class="sec-more" href="{{ site.root }}/disciplines/"><span aria-hidden="true">←</span> 返回学科总览</a><a class="sec-more" href="{{ site.root }}/articles/">翻阅全部文章 <span aria-hidden="true">→</span></a></p>
+</div>
+
 {% endblock %}

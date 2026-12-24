@@ -1,7 +1,30 @@
 {% extends "base.html" %}
-{% block title %}页面不存在 · {{ site.title }}{% endblock %}
+{% from "_macros.html" import horizon_plate %}
+{% block title %}404 · 图幅之外 · {{ site.title }}{% endblock %}
+{% block description %}这一页在可观测的地平线之外。{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, follow">{% endblock %}
+{% block body_class %}page page-404{% endblock %}
 {% block content %}
-<h1>404 · 页面不存在</h1>
-<p>你访问的页面可能已被移动或尚未发布。</p>
-<p><a href="{{ site.root }}/">返回首页</a></p>
+
+<section class="notfound" aria-labelledby="nf-title">
+  <div class="wrap nf-grid">
+    <div class="nf-text">
+      <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>错误 404 <span lang="en">/ Off the map</span></p>
+      <p class="nf-code num" aria-hidden="true">404 · 图幅之外</p>
+      <h1 id="nf-title" class="nf-title">这一页，<br>在可观测的<br>地平线之外。</h1>
+      <p class="nf-lede">你访问的地址可能已被移动、改名，或尚未出现在这张图上。不妨回到已知的坐标，从另一条路线重新出发。</p>
+      <nav class="nf-links" aria-label="404 页面导航">
+        <a class="button" href="{{ site.root }}/"><span aria-hidden="true">←</span> 返回首页</a>
+        <a class="button button-quiet" href="{{ site.root }}/articles/">浏览文章档案</a>
+        <a class="button button-quiet" href="{{ site.root }}/disciplines/">打开学科总览</a>
+      </nav>
+      <p class="nf-hint">如果你是从站内链接来到这里的，那是我们的一处漏校——欢迎回到<a href="{{ site.root }}/about/">关于页</a>查看反馈方式。</p>
+    </div>
+    <figure class="plate nf-plate">
+      {{ horizon_plate(mark='404', date='NOT FOUND') }}
+      <figcaption class="plate-caption"><span class="plate-caption-no">图版 404</span>未定位。请从已知的坐标重新出发。</figcaption>
+    </figure>
+  </div>
+</section>
+
 {% endblock %}
