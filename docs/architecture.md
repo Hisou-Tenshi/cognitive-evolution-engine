@@ -935,7 +935,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 | Agent 类（模块） | Prompt 文件 / 小节 | 方法 | LLM 调用键（`stage=`） | 硬顶 | 代码收尾与门禁 |
 |---|---|---|---|---|---|
-| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 3 | 清洗非法学科/小类与非法 mode 键 |
+| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 2 | 清洗非法学科/小类与非法 mode 键 |
 | `ExplorerAgent` | `explorer.md` / `explorer_candidates` | `generate_candidates` | `explorer_candidates` | 4 | 学科/模式校验、关键词 3~8 归一、frontier 非冷门降级 adjacent、slug/ID 兜底；不足 `min_valid_count` 最多补 2 次（`allow_supplement=False` 时不补） |
 | `PlannerAgent`（`planner.py`） | `planner.md` / `value_assess` | `assess_candidates`（每批 ≤15） | `value_assess` | 2 | post_validator 强校验候选 ID 集合无遗漏/多余/重复 |
 | `PlannerAgent` | `planner.md` / `dedup_judge` | `judge_duplicates` | `dedup_judge` | 2 | 核对候选 ID 集合；`overlapping_article_ids` 过滤到召回白名单 |
@@ -943,12 +943,12 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 | `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 2 | 输出 Schema 校验；不改选题标签/权重 |
 | `ResearcherAgent`（`researcher.py`） | `researcher.md` / `research_plan` | `plan_research` | `research_plan` | 2 | 查询清洗补齐；域名/seed_urls 经 `is_safe_public_url` SSRF 清洗 |
 | （Researcher 纯代码步骤） | 无 LLM | `collect_materials` | —（0 LLM） | 0 | 检索+核验+预算切片；不足时不产出 LLM 材料包 |
-| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 3 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正 |
+| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 4 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正；`SourcedPoint.text` 同义键映射与超额列表尾部裁剪不绕过必填/来源核验 |
 | `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` | `writer` | 3 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
 | `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 4 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；第 4 次调用仅用于格式/契约修复，不增加审核轮次 |
 | `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 2 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
 
-默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 **30** = `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。`explorer_hints`、`research_synthesize` 各留 3 次上限，`reviewer` 留 4 次上限，为真实模型的 Provider 内部 Schema 修复与 Agent 外层契约重试留出余量。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 **30** = `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。`explorer_hints` 留 2 次，`research_synthesize` 与 `reviewer` 各留 4 次上限，为最大结构化契约的 Provider 内部 Schema 修复、Agent 外层契约重试及审查修订留出余量。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
 
 ### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
 

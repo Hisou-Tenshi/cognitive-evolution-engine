@@ -25,6 +25,9 @@ def test_default_stage_ceilings_leave_reviewer_repair_slot_within_total() -> Non
     assert limits["writer"] == 3
     # Three review rounds (initial + two revisions) plus one schema/contract repair.
     assert limits["reviewer"] == 4
+    # Four raw synthesis attempts cover provider repair, outer contract repair and replan.
+    assert limits["research_synthesize"] == 4
+    assert limits["explorer_hints"] == 2
     # Per-stage ceilings partition, never enlarge, the global default call budget.
     assert sum(limits.values()) == 30
 

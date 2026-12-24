@@ -964,6 +964,32 @@ def test_research_dossier_coerces_object_items_in_string_lists():
     assert d.common_misconceptions == ["常见误解；纠正说明"]
 
 
+def test_research_dossier_accepts_common_statement_synonym_and_trims_excess_lists():
+    from cognitive_engine.schemas.workflow import ResearchDossier
+
+    item = {"text": "机制说明内容", "source_ids": ["src_000000000001"]}
+    payload = {
+        "topic_summary": "主题摘要" * 12,
+        "core_mechanism_summary": "核心机制摘要" * 12,
+        "mechanisms": [item],
+        "causal_chains": [item],
+        "intuitive_analogies": [f"类比{i}" for i in range(9)],
+        "common_misconceptions": [f"误解{i}" for i in range(9)],
+        "boundary_conditions": ["适用边界"],
+    }
+    d = ResearchDossier.model_validate(payload)
+    assert d.mechanisms[0].statement == "机制说明内容"
+    assert d.mechanisms[0].source_ids == ["src_000000000001"]
+    assert len(d.intuitive_analogies) == 5
+    assert len(d.common_misconceptions) == 6
+
+    # The synonym does not bypass the required length/type constraints.
+    import pydantic
+
+    with pytest.raises(pydantic.ValidationError):
+        ResearchDossier.model_validate({**payload, "causal_chains": [{"text": "短"}]})
+
+
 def test_tavily_and_deepseek_search_providers_and_chain(config_dir: Path):
     from cognitive_engine.research.search import (
         DeepSeekSearchProvider,

@@ -16,8 +16,8 @@
 1. **只用 `verified_sources` 中的 `source_id`** 作为引用来源。严禁编造 `source_id`，严禁引用未提供的文献。代码会把不在白名单中的 `source_id` 全部剔除。
 2. `mechanisms` 与 `causal_chains` 中每一条 `SourcedPoint` 的 `source_ids` **必须至少保留 1 个白名单 ID**，否则该条会被代码丢弃；若因此导致 `mechanisms` 或 `causal_chains` 为空，本次输出会被判失败并要求重做。
 3. `topic_summary`（30~600 字）概括主题范围与核心问题；`core_mechanism_summary`（30~1200 字）用清晰因果语言讲透核心机制。
-4. `mechanisms`：核心作用机制分解（附来源）；`causal_chains`：完整因果链条（A→B→C 机制，附来源）；`key_facts` 与 `data_points`：关键事实与量化数据（附来源，数据需忠于原文）。
-5. `intuitive_analogies`、`controversies`、`boundary_conditions`（至少 1 条，最多 6 条）、`common_misconceptions` 均为**字符串数组（`list[str]`）**：每项必须是一条纯文本字符串（如 `"用沙堆崩塌类比临界慢化"`），**禁止写成对象或嵌套结构**；分别说明直观类比及其边界、学术争议、理论成立前提与失效边界、常见误解及纠正要点。
+4. `mechanisms`：核心作用机制分解（附来源）；`causal_chains`：完整因果链条（A→B→C 机制，附来源）；`key_facts` 与 `data_points`：关键事实与量化数据（附来源，数据需忠于原文）。每个 `SourcedPoint` 的字段名必须严格是 `statement` 与 `source_ids`，不要改写成 `text`、`content` 或其他键；条数分别不得超过 `mechanisms` 8、`causal_chains` 8、`key_facts` 10、`data_points` 12。
+5. `intuitive_analogies`（最多 5 条）、`controversies`（最多 5 条）、`boundary_conditions`（至少 1 条，最多 6 条）、`common_misconceptions`（最多 6 条）均为**字符串数组（`list[str]`）**：每项必须是一条纯文本字符串（如 `"用沙堆崩塌类比临界慢化"`），**禁止写成对象或嵌套结构**；分别说明直观类比及其边界、学术争议、理论成立前提与失效边界、常见误解及纠正要点。
 6. `foundational_source_ids` 与 `evidence_source_ids` 分别从 `verified_sources` 对应 `source_category` 中挑选最有代表性的来源 ID。
 7. **写作导向是讲清原理机制，不是堆砌文献观点**：综合材料形成连贯解释，不要把每个来源写成独立的一段摘要。
 

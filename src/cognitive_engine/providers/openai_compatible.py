@@ -323,12 +323,12 @@ class OpenAICompatibleLLMProvider:
                 try:
                     validated = response_model.model_validate(parsed_json)
                 except ValidationError as exc:
-                    # Real models occasionally include extra keys despite the JSON Schema.
-                    # Strip unknown keys ONLY when every error is extra_forbidden, then
-                    # re-validate; required-field/type errors are never masked.
-                    if exc.errors() and all(
-                        e.get("type") == "extra_forbidden" for e in exc.errors()
-                    ):
+                    # Real models occasionally include extra keys despite the JSON Schema,
+                    # sometimes alongside a genuine missing/type error. Strip only unknown
+                    # keys, then re-validate so missing/type/length errors are never masked.
+                    # (A missing field that was merely misnamed still fails after stripping;
+                    # explicit schema aliases/normalizers handle known synonyms separately.)
+                    if any(e.get("type") == "extra_forbidden" for e in exc.errors()):
                         stripped = _strip_extra_for_model(parsed_json, response_model)
                         validated = response_model.model_validate(stripped)
                     else:

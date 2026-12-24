@@ -40,14 +40,16 @@ def default_per_stage_limits() -> dict[str, int]:
     uses ~13 LLM calls (format repair retries included via pre-checks).
     """
     return {
-        "explorer_hints": 3,  # initial + provider/contract repair headroom
+        "explorer_hints": 2,  # initial + one repair; cheap stage with low observed retry need
         "explorer_candidates": 4,  # initial + <=2 tag-fix supplements + <=1 replan regeneration
         "value_assess": 2,  # initial + <=1 replan batch assessment
         "dedup_judge": 2,  # initial + <=1 after replan
         "zpd": 3,  # at most zpd_top_k (3) candidates assessed once each
         "learning_plan": 2,  # initial + <=1 on replan
         "research_plan": 2,  # initial + <=1 on replan
-        "research_synthesize": 3,  # initial + <=1 contract repair + <=1 replan
+        # Evidence synthesis is the largest structured contract; real runs may need
+        # provider-internal format repair, an outer contract repair, and a replan.
+        "research_synthesize": 4,
         "writer": 3,  # initial draft + <=2 revisions
         # <=3 reviews for <=3 drafts + one schema/contract repair. The reviewer is the
         # final quality gate: a malformed third report must not discard a completed article

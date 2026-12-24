@@ -231,6 +231,22 @@ def test_llm_structured_strips_extra_forbidden_keys_from_real_models() -> None:
             [{"role": "user", "content": "x"}], _Outer, stage="explorer_hints"
         )
 
+    # Extraneous keys mixed with another error: drop only extras, then let the genuine
+    # missing/type error surface. A valid payload with surplus extras succeeds.
+    def mixed_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=_chat_payload('{"items":[{"name":"a","extra":1}],"extra_top":2}')
+        )
+
+    mixed_client = httpx.Client(transport=httpx.MockTransport(mixed_handler))
+    mixed_provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=mixed_client)
+    assert [
+        i.name
+        for i in mixed_provider.complete_structured(
+            [{"role": "user", "content": "x"}], _Outer, stage="explorer_hints"
+        ).data.items
+    ] == ["a"]
+
 
 def test_llm_markdown_fence_and_schema_repair_retry() -> None:
     calls = []

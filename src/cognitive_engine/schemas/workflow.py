@@ -86,6 +86,23 @@ class SourcedPoint(StrictModel):
     statement: str = Field(min_length=5, max_length=400)
     source_ids: list[str] = Field(default_factory=list, max_length=5)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_text_as_statement(cls, value: Any) -> Any:
+        """Accept the common ``text`` synonym without relaxing the required statement.
+
+        Some JSON generators rename ``statement`` to ``text`` inside SourcedPoint. We
+        map only that exact synonym and preserve all content validation (length, type,
+        and verified source IDs). If both are supplied, the canonical field wins.
+        """
+        if not isinstance(value, dict) or "text" not in value:
+            return value
+        normalized = dict(value)
+        text = normalized.pop("text")
+        if "statement" not in normalized and isinstance(text, str):
+            normalized["statement"] = text
+        return normalized
+
 
 def _coerce_str_items(value: Any) -> Any:
     """Normalize LLM-provided list[str] items: objects/numbers become plain strings.
@@ -144,6 +161,39 @@ class ResearchDossier(StrictModel):
     @classmethod
     def _normalize_str_lists(cls, value: Any) -> Any:
         return _coerce_str_items(value)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _trim_excess_list_items(cls, value: Any) -> Any:
+        """Trim surplus items before enforcing documented per-list maxima.
+
+        Real models sometimes add one or two helpful analogies/misconceptions beyond
+        the requested count and then repeat the entire expensive synthesis merely for
+        ``too_long``. Trim only the tail of these bounded evidence lists; item types,
+        required fields, minimum counts and verified-ID checks remain fully enforced.
+        """
+        if not isinstance(value, dict):
+            return value
+        caps = {
+            "mechanisms": 8,
+            "causal_chains": 8,
+            "key_facts": 10,
+            "data_points": 12,
+            "intuitive_analogies": 5,
+            "controversies": 5,
+            "boundary_conditions": 6,
+            "common_misconceptions": 6,
+            "foundational_source_ids": 12,
+            "evidence_source_ids": 12,
+        }
+        normalized = value
+        for field_name, cap in caps.items():
+            items = value.get(field_name)
+            if isinstance(items, list) and len(items) > cap:
+                if normalized is value:
+                    normalized = dict(value)
+                normalized[field_name] = items[:cap]
+        return normalized
 
 
 class DraftArticle(StrictModel):
