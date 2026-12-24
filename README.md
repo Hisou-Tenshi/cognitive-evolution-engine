@@ -42,7 +42,7 @@
   - `.github/workflows/feedback.yml`：仅接受绑定 `Hisou-Tenshi` 的 `feedback-submitted` 事件，再次校验子载荷后在 runner 内用私有状态仓做判分/画像入库并推送，不向日志打印答案。
   - `scripts/publish_horizons.py`、`prepare_public_root.py`、`sync_private_state.py`、`github_summary.py`：分别负责 `/horizons/` 子路径原子发布、隔离公开数据根、私有状态同步与脱敏日志摘要。
   - **Horizons 视觉从零重设计**：全部模板、`static/css/style.css`、`static/js/site.js` 重写（纸墨/朱砂/观测台设计语言，独立于个人主页和旧临时样式），并新增纯浏览器本地交互的 `static/js/community.js`；页面已实际部署到 <https://hisoutenshi.uk/horizons/>。
-  - `cloudflare/`：零运行时依赖 Worker，含 UTC `0 20 * * *`（= 次日北京时间 04:00）Cron 触发、Owner-only GitHub OAuth 及反馈/手动运行 dispatch；63 项纯 Node 测试全过。**尚未部署到 Cloudflare**（当前环境未登录且没有 Cloudflare 部署凭据），因此定时触发、线上 OAuth 回调与线上反馈入库尚未端到端验证。
+  - `cloudflare/`：零运行时依赖 Worker，含 UTC `0 20 * * *`（= 次日北京时间 04:00）Cron 触发、Owner-only GitHub OAuth 及反馈/手动运行 dispatch；64 项纯 Node 测试全过，并已在本地 workerd 实际启动验证 `/healthz`、OAuth 登录跳转、伪造 state 拒绝、匿名反馈 401、CORS 预检与 scheduled 路由；Wrangler 部署 dry-run 打包成功。**尚未部署到 Cloudflare**（当前环境未登录且没有 Cloudflare 部署凭据），因此云端定时触发、真实 GitHub OAuth 回调与反馈入库尚未端到端验证。
   - **托管完整真实 Dry Run 已成功**：GitHub Actions run [`51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915)，耗时 17m50s，20 次 LLM 调用 / 276,503 Token，2 轮修订后完成全部阶段，`publish` 按 Dry Run 跳过；公开代码仓与 Pages 均未被写入，状态推回私有仓。全量离线回归 **135 passed**。为真实模型的 `ResearchDossier` 键名/超额列表差异补充了不绕过必填与来源核验的规范化，并在 `research_synthesize`、`reviewer` 预算内保留修复性调用，总和仍为 30。
   - 交付细节、部署命令、密钥清单与当前阻塞见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)。
 - [ ] Phase 7 — 首次完整试运行与验收（需单独授权，绝不自动发布）

@@ -11,7 +11,8 @@
 | 线上站点 | <https://hisoutenshi.uk/horizons/>（Pages 仓 `horizons/` 子路径，根主页与 `CNAME` 未改） |
 | Phase 6 代码 HEAD | `00a23fb`（最后一次修复已推送；文档收尾提交见远端日志） |
 | 托管真实 Dry Run | [run `51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915)，`success`，17m50s |
-| 离线回归 | `135 passed`（`pytest -q`，Mock，不调用付费接口）；`ruff check` 通过；Worker 63 项 Node 测试通过 |
+| 离线回归 | `135 passed`（`pytest -q`，Mock，不调用付费接口）；`ruff check` 通过；Worker 64 项 Node 测试通过 |
+| Worker 本地运行时验收 | 本地 workerd 实际启动通过 `/healthz`、OAuth 登录跳转、伪造 state 拒绝、匿名反馈 401、CORS 预检、scheduled 路由；Wrangler 部署 dry-run 打包成功。已修入口导出常量导致 workerd 无法启动的问题（常量移至 `cloudflare/src/constants.js` 并加回归测试） |
 | GitHub Actions | `daily-run.yml` 与 `feedback.yml` 已启用；无 `schedule`，定时由 Cloudflare Worker 承担 |
 | Cloudflare Worker | 代码在 `cloudflare/`，**未部署**；当前环境 `wrangler whoami` 未登录，需用户 Cloudflare 凭据与 GitHub OAuth App |
 

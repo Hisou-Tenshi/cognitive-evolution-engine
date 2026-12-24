@@ -10,12 +10,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import worker, {
+import worker, * as workerModule from '../src/index.js';
+import {
   SESSION_COOKIE,
   STATE_COOKIE,
   SESSION_TTL_SECONDS,
   STATE_TTL_SECONDS,
   MAX_FEEDBACK_BYTES,
+} from '../src/constants.js';
+import {
   parseSiteOrigins,
   getConfig,
   parseCookies,
@@ -33,6 +36,15 @@ import worker, {
   handleFetch,
   handleScheduled,
 } from '../src/index.js';
+
+test('entrypoint exports only callable handlers (Cloudflare rejects exported constants at startup)', () => {
+  for (const [name, value] of Object.entries(workerModule)) {
+    if (name === 'default') continue;
+    assert.equal(typeof value, 'function', `entrypoint export ${name} must be callable`);
+  }
+  assert.equal(typeof worker.fetch, 'function');
+  assert.equal(typeof worker.scheduled, 'function');
+});
 
 /* -------------------------------------------------------------------------- */
 /* Fixtures and helpers                                                       */

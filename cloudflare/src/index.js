@@ -21,12 +21,15 @@ const GITHUB_ACCEPT = 'application/vnd.github+json';
 const GITHUB_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 
-export const SESSION_COOKIE = 'cee_session';
-export const STATE_COOKIE = 'cee_oauth_state';
-export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
-export const STATE_TTL_SECONDS = 10 * 60; // 10 minutes
-export const MAX_FEEDBACK_BYTES = 16 * 1024;
-export const MAX_DISPATCH_BYTES = 4 * 1024;
+import {
+  SESSION_COOKIE,
+  STATE_COOKIE,
+  SESSION_TTL_SECONDS,
+  STATE_TTL_SECONDS,
+  MAX_FEEDBACK_BYTES,
+  MAX_DISPATCH_BYTES,
+} from './constants.js';
+
 const MAX_RETURN_TO_LENGTH = 2048;
 const MAX_TOKEN_LENGTH = 4096;
 const UPSTREAM_TIMEOUT_MS = 10_000;

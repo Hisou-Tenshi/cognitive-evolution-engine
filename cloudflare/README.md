@@ -409,11 +409,17 @@ Triggers (should show `0 20 * * *`). `wrangler tail` streams structured logs.
 Notes about this checkout as delivered:
 
 - **Not deployed from here.** No Cloudflare API token / account id / wrangler login was available in
-  the build environment, and the registry was not reliably reachable, so `wrangler deploy`,
-  `wrangler deploy --dry-run` and `npm install` were **not** executed. Deploying needs Cloudflare
+  the build environment, so `wrangler deploy` was **not** executed. Deploying needs Cloudflare
   credentials (`wrangler login` or `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`) and the four
-  secrets above. What *was* executed: `node --check src/index.js` and `node --test` (63/63 passing on
-  Node v22.14.0) with no dependencies installed.
+  secrets above. What *was* executed: `node --check src/index.js`, `node --test` (64/64 passing on
+  bundled Node v24.22.3 with no npm install), `wrangler deploy --dry-run` (built 44.26 KiB bundle
+  with global Wrangler 4.176.2), and `wrangler dev --local --test-scheduled` in the real workerd
+  runtime with ephemeral fake credentials. The local runtime smoke exercised `/healthz`, OAuth
+  login redirect, forged-state rejection, anonymous feedback 401, CORS preflight and the scheduled
+  route. It caught a startup-only defect: exported constants in the entrypoint are rejected by
+  workerd (`Incorrect type for map entry 'MAX_DISPATCH_BYTES'`). The constants now live in
+  `src/constants.js`, and a unit regression asserts the entrypoint exports only callable handlers.
+  Cloud deployment, real OAuth callback and live Cron remain unverified until credentials exist.
 - `wrangler` is pinned to `4.177.0` in `package.json`; `compatibility_date = "2026-11-01"` in
   `wrangler.toml`. No compatibility flags / Node polyfills are required.
 - `workers_dev = true` keeps the `*.workers.dev` URL enabled. After the first deploy, set the OAuth
@@ -536,12 +542,13 @@ cloudflare/
 ├── wrangler.toml         # name cee-horizons-feedback, main src/index.js, compat date, cron, vars, observability, route options
 ├── .dev.vars.example     # local dev placeholder values (names only in docs; file has fake placeholders)
 ├── .gitignore            # node_modules, dist, .wrangler, .dev.vars*
-├── src/index.js          # Worker: default export {fetch, scheduled} + named testable helpers
-├── test/worker.test.js   # node:test suite (63 tests), mocked global fetch, real Web Crypto
+├── src/index.js          # Worker: default export {fetch, scheduled} + callable testable helpers
+├── src/constants.js      # protocol constants kept out of the Worker entrypoint
+├── test/worker.test.js   # node:test suite (64 tests), mocked global fetch, real Web Crypto
 └── README.md
 ```
 
-Test coverage summary (63 tests, all passing):
+Test coverage summary (64 tests, all passing):
 
 - cron: payload/token/headers, Asia/Shanghai conversion, repo override/default, missing token,
   upstream failure, network error redaction, `dispatchRepositoryEvent`;

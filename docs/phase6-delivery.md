@@ -12,7 +12,7 @@
 | Actions：daily-run | 已提交；托管真实 Dry Run 成功（未发布） | `.github/workflows/daily-run.yml`；run `51582827915` |
 | Actions：feedback | 已提交，仅 owner 事件可入库 | `.github/workflows/feedback.yml` |
 | GitHub Actions Secrets | 12 项已写入；其中 2 项是临时全权限令牌的复用 | 见第 5 节，必须替换 |
-| Cloudflare Worker | 代码完成，63 项本地测试通过，**未部署** | `cloudflare/`；当前环境未登录且没有 Cloudflare 部署凭据 |
+| Cloudflare Worker | 代码完成，64 项本地测试通过，本地 workerd 启动与接口冒烟通过，Wrangler 部署 dry-run 通过，**未部署** | `cloudflare/`；当前环境未登录且没有 Cloudflare 部署凭据 |
 | 定时 cron | **未生效**（等 Worker 部署） | `cloudflare/wrangler.toml`：`0 20 * * *` |
 | 线上 OAuth / 反馈入库 | **未端到端验证**（等 Worker 与 OAuth App 配置） | 见第 6 节 |
 
@@ -66,7 +66,8 @@ Horizons 关于页社区面板（community.js）
 ## 4. 验证记录
 
 - Python：`.venv/bin/python -m pytest -q` → **135 passed**（2026-12-24，离线 Mock 测试，不调用付费接口）。
-- Worker：`cd cloudflare && node --check src/index.js && node --test` → **63 tests / 63 pass**（纯 Node 无依赖，mock fetch）。
+- Worker：`cd cloudflare && node --check src/index.js && node --test` → **64 tests / 64 pass**（纯 Node 无依赖，mock fetch）。
+- **Worker 本地 workerd 实际启动验收**（bundled Node `v24.22.3`、Wrangler `4.176.2`、`wrangler dev --local --test-scheduled`，临时假凭据、不接触 GitHub）：`/healthz` 200；`/api/auth/login` 302 到真实 GitHub authorize 模板并下发 `HttpOnly; Secure; SameSite=None` state cookie，`return_to` 只有页内路径、外域被忽略；伪造 state 的 callback 302 `auth_error=state_mismatch` 且不发网络请求；匿名反馈 401；允许源 CORS 预检 204；本地 `/__scheduled?cron=0+20+*+*+*` 返回 200 并按设计记录假 token 的 401 `dispatch_failed`，没有触发真实 Actions。该冒烟发现并修复了真实部署阻断：Worker 入口原先导出 6 个字符串/数值常量，Node 单测不报错但 workerd 启动报 `Incorrect type for map entry 'MAX_DISPATCH_BYTES'`。常量已移到 `cloudflare/src/constants.js`，新增“入口只导出可调用 handler”的回归测试。`wrangler deploy --dry-run --outdir /tmp/cee-worker-dist` 也成功（bundle 44.26 KiB / gzip 10.84 KiB）；这只是打包验证，不是云端部署。
 - **托管完整真实 Dry Run 成功**：GitHub Actions [run `51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915)（commit `00a23fb`，`workflow_dispatch`，`dry_run=true, live_llm=true`，17m50s）。私有状态 run `20261224T121539Z-1d337c`：`status=completed, current_stage=publish, revision_count=2, dry_run=true, error_summary=null`；20 次 LLM 调用、276,503 Token（上限 30 / 400,000）；分配：explorer_hints 1、explorer_candidates 1、value_assess 2、dedup_judge 2、zpd 3、learning_plan 1、research_plan 1、research_synthesize 1、writer 3、reviewer 3、knowledge_updater 2。选中文 `20261224-interstellar-ice-quantum-tunneling`；`publish` 按 Dry Run 跳过。公开代码仓 `git_status` 与私有 checkout `private_git_status` 都是 `committed=false, pushed=false`，Pages 仓 HEAD 未变；运行状态已提交并推回私有仓 `6dd72c6`。托管验收中修复的四次真实模型问题：忽略文章级 ZPD 额外键并让候选级失败降级、写入外层契约失败原因更清晰、为 reviewer 保留第 4 次修复余量、规范化 `ResearchDossier` 的 `text→statement` 与超额列表尾部并给合成留 4 次上限（explorer_hints 相应由 3 调为 2，阶段上限之和仍 30）。
 - 空数据站点构建：`cognitive-engine build-site --public-data-dir data --output-dir <tmp>` → 18 页，`broken_links: []`。
 - Pages 发布：空壳 91 个文件提交并推送至 Pages 仓 `horizons/`，保留旧主页根目录；Pages build API 返回 `status=built`；线上首页、关于页与静态资源返回 200（首次请求恰逢 Pages 构建时曾被 Cloudflare 缓存一条 404，缓存过期后已恢复）。
