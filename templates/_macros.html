@@ -3,7 +3,7 @@
 {#- 图版 01 是固定的参考图版，不随文章日期或期号重绘；404 仅切换为静态的错误图版。 -#}
 {% macro horizon_plate(variant='plate') -%}
 {%- set is_404 = variant == '404' -%}
-<svg class="plate-svg" viewBox="0 0 560 476" role="img" aria-label="{{ '图外未定位图版：404 标记停在地平线原太阳的位置，一条偏离轨迹指向图幅之外，标注坐标未找到。' if is_404 else '地平观测图：量角天球仪上，朱红半日升于水平基准线，太阳光芒向四周散开；一条朱红虚线轨迹越过天球外圈，指向右上方尚未观测的新地平线；水平线下是刻度与剖面线勾勒的已知地层与铅垂观测原点。' }}">
+<svg class="plate-svg{{ ' js-solar-plate' if not is_404 }}" viewBox="0 0 560 476" role="img" {% if not is_404 %}data-solar-plate="shanghai" {% endif %}aria-label="{{ '图外未定位图版：404 标记停在地平线原太阳的位置，一条偏离轨迹指向图幅之外，标注坐标未找到。' if is_404 else '地平观测图：面向东方的观测视角，左北 N、右南 S；量角天球仪上朱红半日升于水平基准线；从观测原点沿半径引出一条直虚线，角度按上海坐标与当前日期估算的正午太阳高度角动态绘制。水平线下是剖面线与铅垂观测原点。' }}">
   <defs>
     <pattern id="hp-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(0)">
       <path d="M0 9L9 0" fill="none" stroke="currentColor" stroke-width="0.8" opacity=".32"/>
@@ -77,8 +77,8 @@
 
   <!-- 水平基准线压顶，向两侧延伸至图幅边界 -->
   <path d="M28 336H532" fill="none" stroke="currentColor" stroke-width="2.6"/>
-  <text x="28" y="328" class="p-mono p-muted" font-size="11" letter-spacing="1" aria-hidden="true">E</text>
-  <text x="532" y="328" text-anchor="end" class="p-mono p-muted" font-size="11" letter-spacing="1" aria-hidden="true">W</text>
+  <text x="28" y="328" class="p-mono p-muted" font-size="11" letter-spacing="1" aria-hidden="true">N</text>
+  <text x="532" y="328" text-anchor="end" class="p-mono p-muted" font-size="11" letter-spacing="1" aria-hidden="true">S</text>
 
   {% if is_404 %}
   <!-- 偏离轨迹与缺失坐标 -->
@@ -90,13 +90,12 @@
   <text x="466" y="135" text-anchor="middle" class="p-mono p-muted" font-size="10" letter-spacing=".6">NOT IN CATALOGUE</text>
   <text x="282" y="402" class="p-mono p-ink p-halo" font-size="11">原点偏离 · 坐标未定位</text>
   {% else %}
-  <!-- 越出当前视界的探索轨迹与目标点 -->
-  <path d="M306 282Q368 250 449 166" fill="none" stroke="var(--paper)" stroke-width="4.6" stroke-linecap="round" aria-hidden="true"/>
-  <path d="M306 282Q368 250 449 166" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="5 4" aria-hidden="true"/>
-  <polygon points="451.8,163.1 445.4,176.4 438.7,170" fill="var(--accent)" stroke="var(--paper)" stroke-width="1.4" paint-order="stroke fill" aria-hidden="true"/>
-  <circle cx="462" cy="153" r="7" class="p-target"/>
-  <text x="466" y="118" text-anchor="middle" class="p-serif p-ink" font-size="14" font-weight="700">下一道地平线</text>
-  <text x="466" y="135" text-anchor="middle" class="p-mono p-muted" font-size="10" letter-spacing=".8">尚未观测 · +1°</text>
+  <!-- 沿半径引出的正午太阳高度角（前端按上海坐标与当前日期动态更新） -->
+  <path class="js-solar-arc" d="M386.0 336.0A118 118 0 0 0 329.2 235.1" fill="none" stroke="var(--accent)" stroke-width="1.5" opacity=".85" aria-hidden="true"/>
+  <line class="js-solar-line" x1="302.2" y1="279.6" x2="375.8" y2="158.1" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="5 4" aria-hidden="true"/>
+  <circle class="js-solar-target p-target" cx="375.8" cy="158.1" r="6.5" aria-hidden="true"/>
+  <text class="p-serif p-ink p-sky-halo js-solar-title" text-anchor="middle" x="309.3" y="180.8" font-size="13.5" font-weight="700">正午高度角</text>
+  <text class="p-mono p-sky-halo js-solar-value" text-anchor="middle" x="309.3" y="197.8" font-size="11" font-weight="700" fill="var(--accent-dark)">h ≈ 58.8°</text>
   <!-- 铅垂线与观测原点 -->
   <path d="M268 337V392" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="4 3" aria-hidden="true"/>
   <polygon points="268,390 262.5,399 268,405 273.5,399" class="p-bob" aria-hidden="true"/>
@@ -114,7 +113,7 @@
     <path d="M28 441H100V447H28Z" fill="none" stroke="currentColor" stroke-width="0.8"/>
   </g>
   <text x="110" y="449" class="p-mono p-muted" font-size="10.5" letter-spacing=".5">{{ '航线已偏 · 建议折返已知刻度' if is_404 else '步幅标尺 · 每一格都可复核' }}</text>
-  <text x="532" y="449" text-anchor="end" class="p-mono p-muted" font-size="10.5" letter-spacing=".6">{{ 'HISOU TENSHI · 404' if is_404 else '视高 +1 · 视界外推' }}</text>
+  <text x="532" y="449" text-anchor="end" class="{{ 'p-mono p-muted' if is_404 else 'p-mono p-muted js-solar-meta' }}" font-size="10.5" letter-spacing=".6">{{ 'HISOU TENSHI · 404' if is_404 else '上海 31.23°N · 正午高度角' }}</text>
 </svg>
 {%- endmacro %}
 

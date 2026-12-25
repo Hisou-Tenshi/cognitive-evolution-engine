@@ -270,8 +270,11 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert 'class="brand-current" href="/horizons/"' in index_html
     assert '<a class="brand"' not in index_html
     # Plate 01 carries its observatory title and editorial caption copy.
-    assert "地平观测图" in index_html and "下一道地平线" in index_html
+    assert "地平观测图" in index_html and "正午高度角" in index_html
+    assert 'data-solar-plate="shanghai"' in index_html and "js-solar-line" in index_html
+    assert ">N</text>" in index_html and ">S</text>" in index_html
     assert "站得越高，地平线退得越远。" in index_html
+    assert "solarNoonAltitude" in js
     # Chapter numbers stay consecutive even when optional sections are omitted.
     sec_nos = re.findall(r'class="sec-no num"[^>]*>(\d+)</span>', index_html)
     assert [int(n) for n in sec_nos] == list(range(1, len(sec_nos) + 1))
