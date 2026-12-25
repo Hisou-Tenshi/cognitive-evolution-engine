@@ -159,6 +159,138 @@ def test_per_stage_llm_provider_routing_and_key_safety(
         )
 
 
+def test_flat_per_agent_env_overrides_routing_merging_and_secret_safety(
+    config_dir: Path,
+) -> None:
+    roles = {
+        "explorer": "EXPLORER",
+        "planner": "PLANNER",
+        "zpd": "ZPD",
+        "researcher": "RESEARCHER",
+        "writer": "WRITER",
+        "reviewer": "REVIEWER",
+        "knowledge_updater": "KNOWLEDGE_UPDATER",
+    }
+    env = {
+        "LLM_API_KEY": "base-secret-123456",
+        "LLM_BASE_URL": "https://base.example.test/v1",
+        "LLM_MODEL": "base-model",
+        "EMBEDDING_API_KEY": "embed-secret-123456",
+    }
+    for role, prefix in roles.items():
+        env.update(
+            {
+                f"{prefix}_PROVIDER": "openai_compatible",
+                f"{prefix}_BASE_URL": f"https://{role}.example.test/v1",
+                f"{prefix}_MODEL": f"{role}-model",
+                f"{prefix}_API_KEY": f"{role}-secret-123456",
+                f"{prefix}_TEMPERATURE": "0.25",
+                f"{prefix}_MAX_OUTPUT_TOKENS": "4321",
+            }
+        )
+    s = load_settings(config_dir=config_dir, environ=env)
+    # Every role is resolved to its dedicated endpoint and key, without the raw secret
+    # ever entering the Settings/YAML model.
+    for role, prefix in roles.items():
+        cfg = s.resolve_stage_llm(role)
+        assert cfg.base_url == f"https://{role}.example.test/v1"
+        assert cfg.model == f"{role}-model"
+        assert cfg.temperature == 0.25
+        assert cfg.max_output_tokens == 4321
+        assert cfg.api_key is not None
+        assert cfg.api_key.get_secret_value() == f"{role}-secret-123456"
+        assert s.llm.stage_overrides[role].api_key_env == f"{prefix}_API_KEY"
+        assert f"{role}-secret-123456" not in repr(s)
+        assert f"{role}-secret-123456" not in s.model_dump_json()
+    # Fine-grained call keys fall back to their role override.
+    hints = s.resolve_stage_llm("explorer_hints")
+    assert hints.model == "explorer-model" and hints.base_url == "https://explorer.example.test/v1"
+    plan = s.resolve_stage_llm("research_synthesize")
+    assert plan.model == "researcher-model"
+    assert s.resolve_stage_llm("value_assess").model == "planner-model"
+    assert s.resolve_stage_llm("learning_plan").model == "planner-model"
+    assert s.resolve_stage_llm("research_plan").model == "researcher-model"
+
+    # Template-style blanks are ignored and never create overrides.
+    blank_env = {"LLM_API_KEY": "base-secret-123456", "LLM_MODEL": "base-model"}
+    for _, prefix in roles.items():
+        for suffix in (
+            "PROVIDER",
+            "BASE_URL",
+            "MODEL",
+            "API_KEY",
+            "TEMPERATURE",
+            "MAX_OUTPUT_TOKENS",
+        ):
+            blank_env[f"{prefix}_{suffix}"] = ""
+    s_blank = load_settings(config_dir=config_dir, environ=blank_env)
+    assert s_blank.llm.stage_overrides == {}
+
+    # Key-only override reuses base endpoint/model with a dedicated credential.
+    s_key = load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_API_KEY": "base-secret-123456",
+            "LLM_BASE_URL": "https://base.example.test/v1",
+            "LLM_MODEL": "base-model",
+            "WRITER_API_KEY": "writer-only-secret-123456",
+        },
+    )
+    w_only = s_key.resolve_stage_llm("writer")
+    assert w_only.base_url == "https://base.example.test/v1"
+    assert w_only.model == "base-model"
+    assert w_only.api_key is not None
+    assert w_only.api_key.get_secret_value() == "writer-only-secret-123456"
+
+    # Explicit "null" temperature is preserved (used to omit the parameter).
+    s_null = load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_API_KEY": "base-secret-123456",
+            "LLM_BASE_URL": "https://base.example.test/v1",
+            "LLM_MODEL": "base-model",
+            "REVIEWER_API_KEY": "reviewer-secret-123456",
+            "REVIEWER_TEMPERATURE": "null",
+        },
+    )
+    assert "temperature" in s_null.llm.stage_overrides["reviewer"].model_fields_set
+    assert s_null.resolve_stage_llm("reviewer").temperature is None
+
+    # Malformed numeric env values fail loudly naming the variable, never the secret.
+    with pytest.raises(ConfigError, match="WRITER_MAX_OUTPUT_TOKENS"):
+        load_settings(
+            config_dir=config_dir,
+            environ={
+                "LLM_API_KEY": "base-secret-123456",
+                "WRITER_API_KEY": "writer-secret-123456",
+                "WRITER_MAX_OUTPUT_TOKENS": "not-an-int",
+            },
+        )
+
+
+def test_env_example_lists_every_per_agent_variable(repo_root: Path) -> None:
+    template = (repo_root / ".env.example").read_text(encoding="utf-8")
+    for prefix in (
+        "EXPLORER",
+        "PLANNER",
+        "ZPD",
+        "RESEARCHER",
+        "WRITER",
+        "REVIEWER",
+        "KNOWLEDGE_UPDATER",
+    ):
+        for suffix in (
+            "PROVIDER",
+            "BASE_URL",
+            "MODEL",
+            "API_KEY",
+            "TEMPERATURE",
+            "MAX_OUTPUT_TOKENS",
+        ):
+            assert f"{prefix}_{suffix}=" in template
+    assert "\nTAVILY_API_KEY=\n" in template
+
+
 def _validate_with_exported(repo_root: Path, filename: str, payload: dict) -> None:
     schema = json.loads((repo_root / "schemas" / filename).read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)

@@ -561,6 +561,57 @@ def load_dotenv_values(path: str | Path) -> dict[str, str]:
     return parse_dotenv(dotenv_file.read_text(encoding="utf-8"))
 
 
+def _apply_stage_env_overrides(
+    raw: dict[str, Any], env_map: Mapping[str, str], env_module: Any
+) -> None:
+    """Merge flat per-agent ``<PREFIX>_*`` variables into ``llm.stage_overrides``.
+
+    Empty values are ignored so an untouched template or an unset GitHub Secret never
+    creates a broken override. ``<PREFIX>_API_KEY`` contributes only the variable *name*
+    to ``api_key_env``; the secret value stays in the environment map.
+    """
+    prefixes = getattr(env_module, "STAGE_ENV_PREFIXES", {})
+    fields = getattr(env_module, "STAGE_ENV_FIELDS", {})
+    if not prefixes:
+        return
+
+    llm_raw = raw.setdefault("llm", {})
+    if not isinstance(llm_raw, dict):
+        raise ConfigError("settings.yaml llm section must be a mapping")
+    stage_overrides = llm_raw.setdefault("stage_overrides", {})
+    if stage_overrides is None:
+        stage_overrides = {}
+    if not isinstance(stage_overrides, dict):
+        raise ConfigError("settings.yaml llm.stage_overrides must be a mapping")
+
+    for role, prefix in prefixes.items():
+        parsed: dict[str, Any] = {}
+        for suffix, (field_name, caster_name) in fields.items():
+            env_name = f"{prefix}_{suffix}"
+            raw_value = env_map.get(env_name)
+            if raw_value is None or raw_value.strip() == "":
+                continue
+            if suffix == "API_KEY":
+                # Never copy the secret itself into settings/YAML. Resolution reads it
+                # from the environment map via api_key_env.
+                parsed["api_key_env"] = env_name
+                continue
+            try:
+                parsed[field_name] = env_module.CASTERS[caster_name](raw_value)
+            except ValueError as exc:
+                raise ConfigError(f"Invalid value for environment variable {env_name}") from exc
+        if not parsed:
+            continue
+        existing = stage_overrides.get(role)
+        if existing is None:
+            existing = {}
+        elif not isinstance(existing, dict):
+            raise ConfigError(f"settings.yaml llm.stage_overrides.{role} must be a mapping")
+        stage_overrides[role] = {**existing, **parsed}
+
+    llm_raw["stage_overrides"] = stage_overrides
+
+
 def load_settings(
     *,
     config_dir: str | Path | None = None,
@@ -614,6 +665,8 @@ def load_settings(
         except ValueError as exc:
             raise ConfigError(f"Invalid value for environment variable {env_name}") from exc
         _deep_set(dotted_path, cast_value, raw)
+
+    _apply_stage_env_overrides(raw, env_map, env_module)
 
     if overrides:
         for section, values in overrides.items():

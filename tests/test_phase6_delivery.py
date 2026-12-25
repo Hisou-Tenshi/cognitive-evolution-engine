@@ -293,6 +293,27 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
         "PAGES_REPO_TOKEN",
     ]:
         assert f"secrets.{secret}" in daily_text, secret
+    # Optional per-agent LLM routing variables must also reach the scheduled runner.
+    for role in (
+        "EXPLORER",
+        "PLANNER",
+        "ZPD",
+        "RESEARCHER",
+        "WRITER",
+        "REVIEWER",
+        "KNOWLEDGE_UPDATER",
+    ):
+        for field in (
+            "PROVIDER",
+            "BASE_URL",
+            "MODEL",
+            "API_KEY",
+            "TEMPERATURE",
+            "MAX_OUTPUT_TOKENS",
+        ):
+            env_name = f"{role}_{field}"
+            assert env_name in daily_text, env_name
+            assert f"secrets.{env_name}" in daily_text, env_name
     assert "--no-dry-run" in daily_text and "publish_horizons.py" in daily_text
     assert "if: always()" in daily_text and "sync_private_state.py" in daily_text
     assert "--source web_export" in feedback_text

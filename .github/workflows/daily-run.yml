@@ -147,6 +147,49 @@ jobs:
           EMBEDDING_SEND_DIMENSIONS: ${{ secrets.EMBEDDING_SEND_DIMENSIONS }}
           EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          # Optional per-agent LLM routing (all may be unset/empty; blank values are ignored).
+          EXPLORER_PROVIDER: ${{ secrets.EXPLORER_PROVIDER }}
+          EXPLORER_BASE_URL: ${{ secrets.EXPLORER_BASE_URL }}
+          EXPLORER_MODEL: ${{ secrets.EXPLORER_MODEL }}
+          EXPLORER_API_KEY: ${{ secrets.EXPLORER_API_KEY }}
+          EXPLORER_TEMPERATURE: ${{ secrets.EXPLORER_TEMPERATURE }}
+          EXPLORER_MAX_OUTPUT_TOKENS: ${{ secrets.EXPLORER_MAX_OUTPUT_TOKENS }}
+          PLANNER_PROVIDER: ${{ secrets.PLANNER_PROVIDER }}
+          PLANNER_BASE_URL: ${{ secrets.PLANNER_BASE_URL }}
+          PLANNER_MODEL: ${{ secrets.PLANNER_MODEL }}
+          PLANNER_API_KEY: ${{ secrets.PLANNER_API_KEY }}
+          PLANNER_TEMPERATURE: ${{ secrets.PLANNER_TEMPERATURE }}
+          PLANNER_MAX_OUTPUT_TOKENS: ${{ secrets.PLANNER_MAX_OUTPUT_TOKENS }}
+          ZPD_PROVIDER: ${{ secrets.ZPD_PROVIDER }}
+          ZPD_BASE_URL: ${{ secrets.ZPD_BASE_URL }}
+          ZPD_MODEL: ${{ secrets.ZPD_MODEL }}
+          ZPD_API_KEY: ${{ secrets.ZPD_API_KEY }}
+          ZPD_TEMPERATURE: ${{ secrets.ZPD_TEMPERATURE }}
+          ZPD_MAX_OUTPUT_TOKENS: ${{ secrets.ZPD_MAX_OUTPUT_TOKENS }}
+          RESEARCHER_PROVIDER: ${{ secrets.RESEARCHER_PROVIDER }}
+          RESEARCHER_BASE_URL: ${{ secrets.RESEARCHER_BASE_URL }}
+          RESEARCHER_MODEL: ${{ secrets.RESEARCHER_MODEL }}
+          RESEARCHER_API_KEY: ${{ secrets.RESEARCHER_API_KEY }}
+          RESEARCHER_TEMPERATURE: ${{ secrets.RESEARCHER_TEMPERATURE }}
+          RESEARCHER_MAX_OUTPUT_TOKENS: ${{ secrets.RESEARCHER_MAX_OUTPUT_TOKENS }}
+          WRITER_PROVIDER: ${{ secrets.WRITER_PROVIDER }}
+          WRITER_BASE_URL: ${{ secrets.WRITER_BASE_URL }}
+          WRITER_MODEL: ${{ secrets.WRITER_MODEL }}
+          WRITER_API_KEY: ${{ secrets.WRITER_API_KEY }}
+          WRITER_TEMPERATURE: ${{ secrets.WRITER_TEMPERATURE }}
+          WRITER_MAX_OUTPUT_TOKENS: ${{ secrets.WRITER_MAX_OUTPUT_TOKENS }}
+          REVIEWER_PROVIDER: ${{ secrets.REVIEWER_PROVIDER }}
+          REVIEWER_BASE_URL: ${{ secrets.REVIEWER_BASE_URL }}
+          REVIEWER_MODEL: ${{ secrets.REVIEWER_MODEL }}
+          REVIEWER_API_KEY: ${{ secrets.REVIEWER_API_KEY }}
+          REVIEWER_TEMPERATURE: ${{ secrets.REVIEWER_TEMPERATURE }}
+          REVIEWER_MAX_OUTPUT_TOKENS: ${{ secrets.REVIEWER_MAX_OUTPUT_TOKENS }}
+          KNOWLEDGE_UPDATER_PROVIDER: ${{ secrets.KNOWLEDGE_UPDATER_PROVIDER }}
+          KNOWLEDGE_UPDATER_BASE_URL: ${{ secrets.KNOWLEDGE_UPDATER_BASE_URL }}
+          KNOWLEDGE_UPDATER_MODEL: ${{ secrets.KNOWLEDGE_UPDATER_MODEL }}
+          KNOWLEDGE_UPDATER_API_KEY: ${{ secrets.KNOWLEDGE_UPDATER_API_KEY }}
+          KNOWLEDGE_UPDATER_TEMPERATURE: ${{ secrets.KNOWLEDGE_UPDATER_TEMPERATURE }}
+          KNOWLEDGE_UPDATER_MAX_OUTPUT_TOKENS: ${{ secrets.KNOWLEDGE_UPDATER_MAX_OUTPUT_TOKENS }}
           CE_PRIVATE_STATE_DIR: ${{ runner.temp }}/state
           CE_FEEDBACK_API_BASE: ${{ vars.FEEDBACK_API_BASE }}
         run: |

@@ -22,15 +22,23 @@ from cognitive_engine.schemas.workflow import (
 )
 
 INSTRUCTION_WRITE = (
-    "请撰写一篇深入解释原理机制的中文长文及配套客观题，输出 DraftArticle。"
+    "请撰写一篇中文博物科普及配套客观题，输出 DraftArticle，"
+    "让聪明、好奇但不是同行的读者弄懂一件事物或现象。"
+    "开场对象从学习计划中选：围绕 core_thesis 指向的谜，"
+    "从 core_questions 首个问题所落的具体对象或反常现象写起，"
+    "也可另选一个同样贴题、看得见的切口；每篇按主题找切口，不套固定开场。"
+    "随后按 causal_chain_sketch 的讲述顺序，顺着读者的疑问推进，讲清机制、因果与边界。"
+    "主角是事物本身，不是研究者和实验；不用“背景—方法—结果—讨论”式分节，也不写“某团队某年发现”。"
+    "数字只在能改变理解时才写，并换成可感的尺度。"
     "硬性要求：正文 body_markdown 字数（字符数）必须落在 length_bounds_chars 范围内；"
     "正文中用 [^src_xxxxxxxxxxxx] 格式引用 allowed_sources 中真实存在的 source_id（严禁编造）；"
     "每道题目 question_id、question_type、dimension 必须与 question_plan 完全一致；"
     "single_choice 恰好 4 个选项且 1 个正确，multiple_choice 4~5 个选项且正确数在 2~选项数-1；"
     "正确项 misconception 必须为 null，每个干扰项必须写非空 misconception；每个选项 note 4~300 字；"
     "explanation 20~500 字且写清机制原理；objective_index 必须在 0..len(learning_objectives)-1 内。"
-    "选题与难度严格按 TeachingSpec 六维、intuition_anchors、misconceptions_to_preempt、"
-    "prerequisites_to_bridge 和 plain_language_emphasis 执行。严禁写成文献综述。"
+    "题目考机制的理解与迁移，包括解释为什么、用到新情境、识破误解；不考实验数值、样本量、统计指标或谁在哪年发现。"
+    "难度与表达严格按 TeachingSpec 六维、intuition_anchors、misconceptions_to_preempt、"
+    "prerequisites_to_bridge 和 plain_language_emphasis 执行。严禁写成文献综述或低配论文。"
 )
 INSTRUCTION_REVISE = (
     "请保留原稿优点，针对 revision.review_report 的全部问题与未通过检查项完整重写修订，"

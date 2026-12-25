@@ -91,6 +91,31 @@ ENV_OVERRIDES: dict[str, tuple[str, str]] = {
     "CE_FEEDBACK_API_BASE": ("site.feedback_api_base", "str"),
 }
 
+# Per-agent role overrides exposed as flat environment variables. Each prefix maps to an
+# ``llm.stage_overrides.<role>`` entry; sub-calls fall back to that role automatically
+# (for example ``explorer_hints`` / ``explorer_candidates`` -> ``explorer``).
+# ``<PREFIX>_API_KEY`` is special: only its *variable name* is stored in ``api_key_env``;
+# the secret value itself stays in the environment map and is never written to YAML.
+STAGE_ENV_PREFIXES: dict[str, str] = {
+    "explorer": "EXPLORER",
+    "planner": "PLANNER",
+    "zpd": "ZPD",
+    "researcher": "RESEARCHER",
+    "writer": "WRITER",
+    "reviewer": "REVIEWER",
+    "knowledge_updater": "KNOWLEDGE_UPDATER",
+}
+
+# Environment suffix -> (LLMStageOverride field, caster in CASTERS).
+STAGE_ENV_FIELDS: dict[str, tuple[str, str]] = {
+    "PROVIDER": ("provider", "str"),
+    "BASE_URL": ("base_url", "str"),
+    "MODEL": ("model", "str"),
+    "TEMPERATURE": ("temperature", "nullable_float"),
+    "MAX_OUTPUT_TOKENS": ("max_output_tokens", "int"),
+    "API_KEY": ("api_key_env", "str"),
+}
+
 
 def collect_secret_values(environ: dict[str, str]) -> list[str]:
     """Return non-empty secret values present in the environment (for redaction registry)."""

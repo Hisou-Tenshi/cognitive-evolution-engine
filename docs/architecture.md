@@ -44,7 +44,7 @@
    - `selection/` 包不接收、不 import `DomainProfile`、`FeedbackRecord` 或 `TeachingSpec`。
    - 选题只由学科长短期覆盖、历史主题重复度、知识/跨学科/新颖性价值与四种探索模式平衡决定。
    - 反馈与 DomainProfile **只流向 ZPD 评估与 TeachingSpec**（讲解深浅、先修桥接、直觉案例比重、题干与术语表述清晰度），绝不改变选题结果。
-5. **以真正理解知识为目标**：围绕原理、机制、因果关系与知识迁移写作；严禁文献综述、拼接摘要、按论文时间线罗列。Reviewer 把关 + 代码硬门禁双重约束。
+5. **以博物科普讲清理解为目标**：读者聪明、好奇但不是同行；让事物或现象当主角，从可感的切口出发讲清机制、因果与边界，并考察理解与迁移。来源服务准确而非炫耀查证，数据只取能改变理解的；严禁文献综述、拼接摘要、按论文时间线罗列或堆砌实验数据与统计指标。Reviewer 把关 + 代码硬门禁双重约束。
 6. **隐私最小暴露面（新增架构原则）**：个人作答、能力画像、运行上下文只写入私有状态目录/私有仓库；公开仓库工作区内不驻留私有 Git 仓库数据文件，所有跨仓提交只走**显式路径白名单**；终端与 Actions 日志只输出白名单指标与公开 ID。
 
 ---
@@ -866,6 +866,7 @@ git:
   - 路径/仓库配置：`CE_PRIVATE_STATE_DIR`（私有状态目录）、`CE_PRIVATE_STATE_REPO`（远端私有仓名覆盖）。
   - 非密一般配置覆盖：`LLM_BASE_URL`、`LLM_MODEL`、`LLM_PROVIDER`、`EMBEDDING_BASE_URL`、`EMBEDDING_MODEL`、`EMBEDDING_DIM`、`CE_TIMEZONE`、`CE_MAX_COST_USD` 等（在 `env.py` 中用映射表 `{env_name: (yaml_dotted_path, caster)}` 集中声明，由 `core/config.py` 统一覆盖）。
   - 安全约束：`embedding` 默认不继承 `llm` 的 Key（防跨厂商发错密钥）；仅当 `embedding.inherit_llm_key: true` 且 `embedding.base_url` 与 `llm.base_url` 的 host 完全一致时才允许复用。
+  - **按 Agent 的扁平覆盖（`.env.example` 已列全）**：`config/env.py` 的 `STAGE_ENV_PREFIXES` 定义 7 个角色前缀 `EXPLORER` / `PLANNER` / `ZPD` / `RESEARCHER` / `WRITER` / `REVIEWER` / `KNOWLEDGE_UPDATER`；每个前缀支持 `PROVIDER` / `BASE_URL` / `MODEL` / `API_KEY` / `TEMPERATURE`（支持 `null`）/ `MAX_OUTPUT_TOKENS`。`load_settings` 在读取 `.env`/进程环境后把它们合并为 `llm.stage_overrides.<role>`（空值忽略，只填 `API_KEY` 时沿用基础端点和模型）；`<PREFIX>_API_KEY` 只把变量名写入 `api_key_env`，密钥值保留在 `Settings._environ`，不序列化。`daily-run.yml` 的 Run 步骤同时透传这 42 个同名可选 GitHub Secrets。
   - **本地 `.env` 自动加载（v1.2 已实现于 `core/config.py`）**：纯标准库 `parse_dotenv`（支持注释、`export ` 前缀、单/双引号值、行内注释、忽略非法键名），`load_settings` 默认 `load_dotenv=True` 自动读取仓库根 `.env`（也可传 `dotenv_path` 指定路径），合并优先级为 **进程 `os.environ` > `.env` > `settings.yaml`**；当显式传入 `environ=...`（如测试传 `environ={}`）时**完全不读取 `.env` 与宿主进程环境**，保证测试确定性隔离。无需 `python-dotenv` 依赖；`.env` 在 `.gitignore` 中忽略，`.env.example` 提供模板。
   - 合并后的环境映射保存在 `Settings` 的 `PrivateAttr`（不参与序列化或 `repr`），供 `settings.resolve_stage_llm(stage)` 解析阶段级 `api_key_env` 使用；解析出的 `LLMSettings` 中 `api_key` 仍为 `SecretStr`。
 
@@ -986,6 +987,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 `Settings.resolve_stage_llm(stage_key)` 解析顺序：`llm.stage_overrides[stage_key]` → 角色回退键（`STAGE_ROLE_FALLBACKS`：`explorer_hints`/`explorer_candidates`→`explorer`；`value_assess`/`dedup_judge`/`learning_plan`→`planner`；`research_plan`/`research_synthesize`→`researcher`；`zpd`→`zpd`；`writer`/`reviewer`/`knowledge_updater` 同名）→ 默认 `llm` 配置。
 
 - `LLMStageOverride` 支持 `provider`、`base_url`、`model`、`temperature`（含显式 `null`）、`api_key_env`、`max_output_tokens`。
+- 上述覆盖既可在 `settings.yaml` 手写，也可用扁平环境变量按 Agent 配置（优先级：显式 `overrides` 参数 > `.env`/进程环境 > YAML）：`EXPLORER_*` → `explorer`（覆盖 `explorer_hints`、`explorer_candidates`）、`PLANNER_*` → `planner`（覆盖 `value_assess`、`dedup_judge`、`learning_plan`）、`ZPD_*` → `zpd`、`RESEARCHER_*` → `researcher`（覆盖 `research_plan`、`research_synthesize`）、`WRITER_*` → `writer`、`REVIEWER_*` → `reviewer`、`KNOWLEDGE_UPDATER_*` → `knowledge_updater`。字段后缀为 `PROVIDER` / `BASE_URL` / `MODEL` / `API_KEY` / `TEMPERATURE` / `MAX_OUTPUT_TOKENS`；空值忽略；`API_KEY` 仅登记 `api_key_env=<PREFIX>_API_KEY`。完整模板见 `.env.example`。
 - 返回副本 `stage_overrides={}` 防二次叠加；修改 `base_url` 导致 host 变化时必须显式指定 `api_key_env` 且对应环境变量已设置，否则抛 `ConfigError`（绝不把默认 Key 发往第三方 host）。
 
 **全阶段最终兜底（DeepSeek-as-final-fallback，Phase 5 增强）**：`llm.fallback_to_default`（默认 `true`，环境变量 `LLM_FALLBACK_TO_DEFAULT` 可覆盖）。基础 `llm` 配置（`.env` 中 DeepSeek）作为所有阶段的最终兜底：
