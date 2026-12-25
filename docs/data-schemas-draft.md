@@ -351,7 +351,7 @@
 `RunState`（存私有仓 `runtime/runs/<run_id>/state.json`）：
 - `run_id`、`status`（6 态枚举）、`dry_run`、`live_llm`、`target_date`
 - `created_at` / `started_at` / `finished_at`、`current_stage`
-- `replan_count`（≤1）、`revision_count`（≤2）、`selected_candidate_id` / `selected_article_id`
+- `replan_count`（≤1）、`revision_count`（≤4）、`selected_candidate_id` / `selected_article_id`
 - `stages`：`{<stage_key>: {status, attempts, started_at, finished_at, input_hash, artifact_paths, error}}`（`artifact_paths` 相对私有仓路径，不含公开仓之外的绝对敏感路径泄露给公开日志）
 - `budget`（`BudgetLedger`）：`llm_calls_by_stage`, `total_llm_calls`, `total_input_tokens`, `total_output_tokens`, `total_tokens`, `estimated_cost_usd`, `embedding_calls`, `search_queries_used`, `pages_fetched`, `limits`
 - `git_status`（公开仓）：`{committed, commit_hash, pushed, error}`

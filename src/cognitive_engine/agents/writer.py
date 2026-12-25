@@ -42,7 +42,10 @@ INSTRUCTION_WRITE = (
 )
 INSTRUCTION_REVISE = (
     "请保留原稿优点，针对 revision.review_report 的全部问题与未通过检查项完整重写修订，"
-    "输出修订后的完整 DraftArticle（不是 diff）。仍然必须满足全部字数、引用白名单、"
+    "输出修订后的完整 DraftArticle（不是 diff）。先处理 critical / major：如果审查指出某个断言"
+    "证据不足、摘录不支持或把假说写成了定论，必须删除或明确降格为待验证假说，并同步修改标题、"
+    "核心论点、摘要、学习目标、选择题选项、答案解析与总结，不得只在文末加一句免责声明而保留前后矛盾。"
+    "不要新增没有 allowed_sources 摘录直接支撑的机制或预测。仍然必须满足全部字数、引用白名单、"
     "question_plan 一致性、选项与 misconception 规则以及 TeachingSpec 要求。"
 )
 

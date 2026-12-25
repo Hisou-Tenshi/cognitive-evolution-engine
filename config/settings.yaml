@@ -123,7 +123,7 @@ feedback:
   low_confidence_band_ceiling: 0.2
 
 review:
-  max_revision_rounds: 2
+  max_revision_rounds: 4                  # 严格 Reviewer 下允许多轮收敛；Writer 硬顶 8、Reviewer 硬顶 10 仍有预算余量
   on_exhausted: "abort"                  # abort | awaiting_approval
   min_article_chars: 2200
   max_article_chars: 12000
