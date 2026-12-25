@@ -57,7 +57,7 @@ embedding:
 budgets:
   # Ceilings include bounded retry/fallback headroom for unstable relay models; typical
   # Clean pass uses ~13 calls. Per-stage ceilings sum to 121 (<= global call cap).
-  # Real revisions need room for provider fallback, schema repairs and up to 12
+  # Real revisions need room for provider fallback, schema repairs and up to 16
   # review/revision rounds; the hard token cap still protects total spend.
   max_total_llm_calls: 140
   max_total_tokens: 4000000
@@ -125,7 +125,7 @@ feedback:
   low_confidence_band_ceiling: 0.2
 
 review:
-  max_revision_rounds: 12                 # schema 硬顶 12；Writer/Reviewer 阶段硬顶仍覆盖修复与回退开销
+  max_revision_rounds: 16                 # schema 硬顶 16；Writer/Reviewer 阶段硬顶仍覆盖修复与回退开销
   on_exhausted: "abort"                  # abort | awaiting_approval
   min_article_chars: 2200
   max_article_chars: 12000

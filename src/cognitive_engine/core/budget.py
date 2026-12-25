@@ -52,7 +52,7 @@ def default_per_stage_limits() -> dict[str, int]:
         # Evidence synthesis is the largest structured contract; real runs may need
         # provider-internal format repair, an outer contract repair, and a replan.
         "research_synthesize": 8,
-        "writer": 32,  # initial draft + <=12 revisions, with repair/fallback headroom
+        "writer": 32,  # initial draft + <=16 revisions, with repair/fallback headroom
         # One review per draft + bounded format/fallback repairs; global caps still apply.
         "reviewer": 36,
         "knowledge_updater": 4,
