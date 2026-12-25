@@ -5,7 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from cognitive_engine.agents.planner import INSTRUCTION_LEARNING_PLAN
-from cognitive_engine.agents.writer import INSTRUCTION_REVISE, INSTRUCTION_WRITE
+from cognitive_engine.agents.writer import (
+    INSTRUCTION_RECALIBRATE_PLAN,
+    INSTRUCTION_REVISE,
+    INSTRUCTION_WRITE,
+)
 
 PROMPT_FILES = (
     "explorer.md",
@@ -81,3 +85,24 @@ def test_reviewer_and_researcher_address_both_paper_slips(repo_root: Path) -> No
     assert "不要原样堆砌论文摘要、实验设计或数据表" in (
         repo_root / "config" / "prompts" / "writer.md"
     ).read_text(encoding="utf-8")
+
+
+def test_spec_conflict_lets_writer_replace_misleading_teaching_items(
+    repo_root: Path,
+) -> None:
+    writer = (repo_root / "config" / "prompts" / "writer.md").read_text(encoding="utf-8")
+    reviewer = (repo_root / "config" / "prompts" / "reviewer.md").read_text(encoding="utf-8")
+    # The review must be permitted to delete or qualify a misleading anchor instead
+    # of obeying a stale TeachingSpec literally while also being blamed for it.
+    assert "教学建议，不是必须逐条保留的证据或证明义务" in writer
+    assert "以证据边界为准" in writer
+    assert "修订时必须在 `revised_teaching_spec` 输出完整修正版" in writer
+    assert "把相关性、排除单一替代因素、个别实验误当成因果或普遍证明" in writer
+    assert "不要为了凑数量保留" in INSTRUCTION_RECALIBRATE_PLAN
+    assert "current_draft 不是证据" in INSTRUCTION_RECALIBRATE_PLAN
+    assert "证据、因果准确性和常识优先于 `teaching_spec`" in reviewer
+    assert "不是必须逐条保留或证明的清单" in reviewer
+    assert "由 Writer 在 `revised_teaching_spec` 中删除、弱化或修正该条" in reviewer
+    assert "把相关性、排除单一替代因素、个别实验误当成因果或普遍证明" in reviewer
+    assert "清楚标注为待检验假说、几何思想实验或候选解释" in reviewer
+    assert "不要求文章证明它" in reviewer

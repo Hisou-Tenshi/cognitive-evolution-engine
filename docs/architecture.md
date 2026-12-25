@@ -1161,3 +1161,15 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - `review.max_revision_rounds` 12 → **16**（schema `le=16`；默认配置 16），`config/settings.yaml` 注释同步。Writer/Reviewer 阶段硬顶仍 32/36，全局 140 次 / 4,000,000 Token 不变（16 轮加修复/回退最坏需要更多 writer 余量，32 是初始 1 + 16 修订 + 15 次修复/回退；reviewer 36 给 17 次审查各最多约 2 次尝试；全局仍硬顶）。
 - 测试同步：`test_config` 默认 16 且超限用例 17；`test_pipeline_phase4` 强制 revise 的耗尽轮数 16、writer/reviewer 调用各 17；`test_budget` 无需变。全量 182 passed、`ruff check .` 全绿，33 Schema 重新导出。
 - 未放松 Reviewer 门禁、未手工改生产产物；下一动作仍是对同一 `resume_run_id=20261225T024250Z-5ad2ab` 从 `write_review` 续跑，验证是否在第 13–16 轮通过并完整发布。
+
+
+## 30. 教学规格与证据冲突的修订闭环（2026-12-25 第七轮补丁）
+
+续跑 `51734717951`（`76cabcb`，当时修订上限 16）在第 16 轮后以 `review_revision_rounds_exhausted` 结束，13m27s 中累计 66 次调用 / 1,513,894 Token。逐轮比对私有状态的 `selection_plan.json` 与最终稿，发现不是预算或超时，而是 **PlanAmendment 校准后的 `teaching_spec` 本身把草稿里的类比、不能覆盖全部替代解释的机制断言固化成教学要求**：例如把夜间沙漏、月光罗盘等写进 `intuition_anchors`，把个别实验或排除某一因素写成普遍纠偏。Writer 一方面被要求遵守这些锚点/误区，另一方面 Reviewer 按证据边界反对它们；`DraftArticle.revised_teaching_spec` 虽已支持写回，但原提示词把 Writer 顶层字段限制为五个正文/题目字段、又要求保留 `teaching_spec` 的例子和锚点，所以模型始终返回 `null`。结果同一类冲突在多轮修订中反复出现，耗尽轮次。
+
+- **不放宽质量门禁、不手工修改产物**。修订仅调整写作、重校准与审稿的职责边界：
+- `config/prompts/writer.md`：顶层输出纪律改为完整的 `DraftArticle` 允许字段（含 `revised_learning_plan` / `revised_teaching_spec`）；明确锚点、误区、先修桥接是教学建议而非必须保留的事实/证明义务；若某条把未证实机制、内部过程或预测写成定论，或把相关性、排除单一替代因素、个别实验误当成因果/普遍证明，或与来源/审稿冲突，必须提交 `revised_teaching_spec` 删除或改成证据允许的表述，并联动正文和全部题解。删除错误的句子或把定论降为明示的待检验假说不等于把讲解删成空话；不要整体压缩正确段落。
+- `src/cognitive_engine/agents/writer.py`：同步强化 `INSTRUCTION_WRITE` / `INSTRUCTION_REVISE` / `INSTRUCTION_RECALIBRATE_PLAN`。`current_draft` 不是证据，PlanAmendment 不得把草稿里的比喻、推测或未经核对的实验解释抄进教学规格；直觉锚点只保留来源支持的现象/事实，或明确局限且不暗示未证实机制的辅助类比；无法安全表述就删除，宁可少而准确。
+- `config/prompts/reviewer.md`：增加“当 `teaching_spec` 与证据边界冲突时”。证据优先；spec 不是事实清单；若某个 anchor/误区/桥接本身不实，应把它作为 issue 并要求 Writer 用 `revised_teaching_spec` 删除/弱化/修正，不能一边判不实一边因缺少该 anchor 扣 `matches_teaching_spec` / `questions_aligned_with_objectives`；清楚标注的待检验假说、几何思想实验或候选解释不要求被证明，只检查是否被误写成定论、当作后续前提或未交代边界。
+- **回归测试**：`tests/test_natural_history_writing_prompts.py` 断言上述关键契约；`tests/test_pipeline_phase4.py::test_writer_can_replace_conflicting_teaching_spec_and_reviewer_sees_revision` 使用 MockRouter 验证 Writer 提交的 `revised_teaching_spec` 持久化到 `selection_plan.json`，且下一次 Reviewer 实际看到修订后的锚点。该测试证明代码写回与审稿读取链路是通的；模型是否遵从新提示仍需真实调用验证，不能用离线测试替代。
+- **操作暂停**：真实生产续跑已经多次消耗大量 Token 且仍失败；离线修复与回归通过后先停止派发（不自动触发全量、不手工删改私有状态），等待用户确认后再以受控单步/小预算方式验证提示词修改，未验证前不声称第 25 天文章已发布。

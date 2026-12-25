@@ -618,6 +618,59 @@ def test_plan_amendment_normalizes_overlong_teaching_lists() -> None:
     assert amendment.teaching_spec.derivation_depth == spec["derivation_depth"]
 
 
+def test_writer_can_replace_conflicting_teaching_spec_and_reviewer_sees_revision(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
+):
+    """A later Writer revision must be able to remove a misleading spec requirement.
+
+    Real run: plan recalibration added an analogy/claim that the next Reviewer rejected.
+    The Writer kept the DraftArticle amendment fields null while trying to satisfy both
+    the stale spec and the review, so the same conflict kept resurfacing. Persisting a
+    Writer-proposed replacement must make the very next Reviewer see the corrected spec.
+    """
+    bad_anchor = "把夜间沙漏写成已经被实验证实的内部计时机制"
+    safe_anchor = "只用有来源支持的现象作比喻；待检验的机制必须明确标注为假说"
+    bad_spec = make_teaching_spec().model_copy(update={"intuition_anchors": [bad_anchor]})
+    safe_spec = make_teaching_spec().model_copy(update={"intuition_anchors": [safe_anchor]})
+    router = MockRouter()
+    orig_handle = router._handle
+    seen: dict[str, list[list[str]]] = {"reviewer_anchors": [], "revision_anchors": []}
+
+    def _spec_amendment_handle(call_index, stage, messages, response_model):
+        payload = user_json(messages)
+        if stage == "reviewer":
+            seen["reviewer_anchors"].append(list(payload["teaching_spec"]["intuition_anchors"]))
+        if stage == "writer" and seen["reviewer_anchors"]:
+            # This is the revision call triggered by the first review report.
+            seen["revision_anchors"].append(list(payload["teaching_spec"]["intuition_anchors"]))
+        result = orig_handle(call_index, stage, messages, response_model)
+        if stage == "learning_plan" and response_model is PlanAmendment:
+            return result.model_copy(update={"teaching_spec": bad_spec})
+        if stage == "writer" and seen["reviewer_anchors"]:
+            return result.model_copy(update={"revised_teaching_spec": safe_spec})
+        if stage == "reviewer":
+            qids = [q["question_id"] for q in payload["question_plan"]]
+            if len(seen["reviewer_anchors"]) == 1:
+                return make_review_report("revise", qids, failed_check="no_factual_errors")
+            return make_review_report("pass", qids)
+        return result
+
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+    router._shared_mock._handler = _spec_amendment_handle
+    out = pipe.run(target_date=DATE, dry_run=True)
+
+    assert out.status == RunStatus.COMPLETED, out.error_summary
+    assert out.revision_count == 1
+    assert seen["revision_anchors"] == [[bad_anchor]]
+    assert len(seen["reviewer_anchors"]) == 2
+    assert seen["reviewer_anchors"][1] == [safe_anchor]
+    plan_doc = pipe.run_store.load_artifact(out.run_id, "selection_plan.json")
+    assert plan_doc["teaching_spec"]["intuition_anchors"] == [safe_anchor]
+    assert plan_doc["plan_evidence_calibrated"] is True
+    final_draft = pipe.run_store.load_artifact(out.run_id, "draft_final.json")
+    assert final_draft["revised_teaching_spec"]["intuition_anchors"] == [safe_anchor]
+
+
 def test_resume_write_review_uses_saved_draft_and_review_report(
     settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
 ):
