@@ -332,7 +332,7 @@ class FeedbackSettings(SettingsModel):
 
 
 class ReviewSettings(SettingsModel):
-    max_revision_rounds: int = Field(default=6, ge=0, le=24)
+    max_revision_rounds: int = Field(default=3, ge=0, le=3)
     on_exhausted: Literal["abort", "awaiting_approval"] = "abort"
     min_article_chars: int = Field(default=2200, ge=500)
     max_article_chars: int = Field(default=12000, ge=1000)

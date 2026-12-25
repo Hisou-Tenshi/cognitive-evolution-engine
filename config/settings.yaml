@@ -127,7 +127,7 @@ feedback:
   low_confidence_band_ceiling: 0.2
 
 review:
-  max_revision_rounds: 24                 # schema 硬顶 24；已耗尽 16 轮的失败 run 可续跑并保留历史与预算台账
+  max_revision_rounds: 3                  # 最多三次返修；修订后直接通过，不再发起下一轮审稿
   on_exhausted: "abort"                  # abort | awaiting_approval
   min_article_chars: 2200
   max_article_chars: 12000

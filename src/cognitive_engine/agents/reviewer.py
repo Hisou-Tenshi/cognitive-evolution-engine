@@ -93,6 +93,8 @@ class ReviewerAgent(AgentStage):
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         code_gate_issues: Sequence[str] = (),
+        review_round: int | None = None,
+        max_review_rounds: int | None = None,
     ) -> ReviewReport:
         payload = self.context.review_context(
             draft,
@@ -103,7 +105,14 @@ class ReviewerAgent(AgentStage):
             allowed_sources=allowed_sources,
             code_gate_issues=code_gate_issues,
         )
-        report = self.run_structured(
-            "reviewer", "reviewer", INSTRUCTION_REVIEW, ReviewReport, payload
-        )
+        instruction = INSTRUCTION_REVIEW
+        if review_round is not None and max_review_rounds is not None:
+            instruction += (
+                f"本次是第{review_round}/{max_review_rounds}次审稿。这是本稿最后一次返修机会："
+                "请直接指出最值得修正的关键问题，勿在轻微润色上反复提出新要求；"
+                "修订后的稿件到期将直接通过，不再进行下一轮审稿。"
+                if review_round == max_review_rounds
+                else f"本次是第{review_round}/{max_review_rounds}次审稿。"
+            )
+        report = self.run_structured("reviewer", "reviewer", instruction, ReviewReport, payload)
         return enforce_review_overrides(report, [q.question_id for q in question_plan])

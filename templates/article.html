@@ -44,6 +44,16 @@
           </dd>
         </div>
         {% endif %}
+        {% if article.credits and (article.credits.author or article.credits.editors or article.credits.planners) %}
+        <div class="fact fact-wide article-credits">
+          <dt>模型署名</dt>
+          <dd>
+            {% if article.credits.author %}<span>作者 {{ article.credits.author }}</span>{% endif %}
+            {% if article.credits.editors %}<span>编辑 {{ article.credits.editors|join('、') }}</span>{% endif %}
+            {% if article.credits.planners %}<span>策划 {{ article.credits.planners|join('、') }}</span>{% endif %}
+          </dd>
+        </div>
+        {% endif %}
       </dl>
 
       {% if article.keywords %}

@@ -246,6 +246,7 @@ class SiteRenderer:
             ],
             "body_html": render_markdown_with_citations(article.body_markdown, article.sources),
             "learning_objectives": list(article.learning_objectives),
+            "credits": article.credits.model_dump(mode="json"),
             "concepts": concept_views,
             "sources_foundational": foundational,
             "sources_evidence": evidence,

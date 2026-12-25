@@ -156,6 +156,14 @@ class Topic(StrictModel):
     dedup_angle: str = ""
 
 
+class ArticleCredits(StrictModel):
+    """Models actually credited for the first draft, reviews, and planning."""
+
+    author: str = ""
+    editors: list[str] = Field(default_factory=list, max_length=16)
+    planners: list[str] = Field(default_factory=list, max_length=16)
+
+
 class Article(StrictModel):
     schema_version: Literal[1] = 1
     article_id: str = Field(pattern=ART_RE)
@@ -179,6 +187,7 @@ class Article(StrictModel):
     questions: list[Question] = Field(min_length=4, max_length=8)
     teaching_spec: TeachingSpec
     learning_objectives: list[str] = Field(min_length=3, max_length=5)
+    credits: ArticleCredits = Field(default_factory=ArticleCredits)
     html_path: str = Field(pattern=HTML_PATH_RE)
     url_path: str = Field(min_length=1)
     run_id: str = Field(pattern=RUN_RE)

@@ -70,6 +70,7 @@ from cognitive_engine.retrieval.service import RetrievalService
 from cognitive_engine.retrieval.store import EmbeddingIndex
 from cognitive_engine.schemas.article import (
     Article,
+    ArticleCredits,
     ArticleSummary,
     QuestionPlanItem,
     Topic,
@@ -406,7 +407,11 @@ class DailyPipeline:
                     self._start_stage(run_id, name)
                     paths: list[str] = []
                     logger.info("pipeline stage start run_id=%s stage=%s", run_id, name)
-                    handlers[name](ctx, paths)
+                    try:
+                        handlers[name](ctx, paths)
+                    finally:
+                        # Successful calls in this stage survive a later failure or resume.
+                        self._remember_article_credits(ctx)
                     st_after = self.run_store.load_run(run_id).stages[name].status
                     if st_after == StageStatus.RUNNING:
                         self.run_store.transition_stage(
@@ -1182,10 +1187,11 @@ class DailyPipeline:
             # Resume the failed revision loop from the saved draft + actionable review instead
             # of discarding both and spending calls on another first draft.
             if st.revision_count >= self.settings.review.max_revision_rounds:
-                raise _PipelineAbort(
-                    "review_revision_rounds_exhausted",
-                    awaiting_approval=(self.settings.review.on_exhausted == "awaiting_approval"),
-                )
+                # A pre-cap run may have already completed its last revision. Accept it
+                # directly instead of asking a reviewer for one more round.
+                self._save_json_artifact(ctx.run_id, "draft_current.json", draft, paths)
+                self._save_json_artifact(ctx.run_id, "draft_final.json", draft, paths)
+                return
             lp, ts = self._maybe_recalibrate_plan(
                 ctx,
                 doc,
@@ -1237,6 +1243,8 @@ class DailyPipeline:
                     question_plan=qp,
                     dossier=dossier,
                     allowed_sources=allowed_sources,
+                    review_round=self.run_store.load_run(ctx.run_id).revision_count + 1,
+                    max_review_rounds=self.settings.review.max_revision_rounds,
                 )
             self._save_json_artifact(ctx.run_id, "review_report.json", report, paths)
             if report.verdict == "pass":
@@ -1273,6 +1281,11 @@ class DailyPipeline:
                     learner_context=ctx.learner_context,
                 )
                 lp, ts = self._apply_revised_plan(ctx, doc, draft, paths)
+                if st.revision_count + 1 >= self.settings.review.max_revision_rounds:
+                    # The last permitted revision is accepted without another review call.
+                    self._save_json_artifact(ctx.run_id, "draft_current.json", draft, paths)
+                    self._save_json_artifact(ctx.run_id, "draft_final.json", draft, paths)
+                    return
                 continue
 
             raise _PipelineAbort(
@@ -1281,6 +1294,34 @@ class DailyPipeline:
             )
 
     # 9 --------------------------------------------------------- knowledge_update
+    def _remember_article_credits(self, ctx: _RunContext) -> ArticleCredits:
+        """Merge successful model calls into a private, resume-safe credit ledger."""
+        path = self.run_store.run_dir(ctx.run_id) / "artifacts" / "model_credits.json"
+        raw = read_json(path) if path.is_file() else {}
+        author = str(raw.get("author", "")) if isinstance(raw, dict) else ""
+        editors = list(raw.get("editors", [])) if isinstance(raw, dict) else []
+        planners = list(raw.get("planners", [])) if isinstance(raw, dict) else []
+
+        def models(agent: Any) -> list[str]:
+            return [
+                str(entry.get("model_used") or entry.get("model"))
+                for entry in agent.call_log
+                if entry.get("model_used") or entry.get("model")
+            ]
+
+        writer_models = models(ctx.writer)
+        if not author and writer_models:
+            author = writer_models[0]
+        for name in models(ctx.reviewer):
+            if name not in editors:
+                editors.append(name)
+        for name in models(ctx.explorer) + models(ctx.planner):
+            if name not in planners:
+                planners.append(name)
+        credits = ArticleCredits(author=author, editors=editors, planners=planners)
+        atomic_write_json(path, credits.model_dump(mode="json"), private=True)
+        return credits
+
     def _build_article(
         self,
         ctx: _RunContext,
@@ -1344,6 +1385,7 @@ class DailyPipeline:
             questions=questions,
             teaching_spec=ts,
             learning_objectives=list(lp.learning_objectives),
+            credits=self._remember_article_credits(ctx),
             html_path=f"articles/{article_id}/index.html",
             url_path=(
                 f"{base_path}/articles/{article_id}/" if base_path else f"/articles/{article_id}/"

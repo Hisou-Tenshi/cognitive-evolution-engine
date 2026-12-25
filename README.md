@@ -130,5 +130,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 ## 许可证
 
-本项目以 **GNU Affero General Public License v3.0（AGPL-3.0）** 授权开源（见 `LICENSE`）。
-后续前端将本地 vendor 的 KaTeX 遵循其自身 MIT 许可证并附带许可证文本。
+本仓库的**代码与工程实现**以 **GNU Affero General Public License v3.0（AGPL-3.0）** 授权开源（见 `LICENSE`；包元数据 `pyproject.toml` 声明为 `AGPL-3.0-only`）。随站本地 vendor 的 KaTeX 遵循其自身 MIT 许可证并附带许可证文本；随站分发的字体遵循各自 SIL OFL 许可证。
+
+发布到主站 `https://hisoutenshi.uk/horizons/` 的网页服务与原创非代码文章正文同时受主站网站政策约束：代码仍为 AGPL，而维护者拥有权利的**网站原创文本保留所有权利（All Rights Reserved）**，仅授予有限浏览/普通链接/独立用户即时会话阅读与法定例外权限，并附加改编自 [the-shop/mitnc](https://github.com/the-shop/mitnc)（MITNC-1.1，NC 指 **No Capture** 而非 NonCommercial）的 No Capture 条款。修订只向前生效，不追溯撤销已不可撤销授予的权利或第三方许可。
+
+- [主站服务条款](https://hisoutenshi.uk/terms-and-conditions/)（泛化覆盖 `hisoutenshi.uk` 全部现有及未来子域名与所有现有及未来文件夹/路径）
+- [主站隐私政策](https://hisoutenshi.uk/privacy-policy/)（含 `/horizons/` 静态分发、Worker 会话检查、GitHub OAuth Cookie 与私有学习档案存储说明）
+- [网站文本内容条款（ARR + No Capture）](https://hisoutenshi.uk/terms-and-conditions/#content-license)（英文控制文本亦见主仓 `CONTENT-LICENSE.md`）

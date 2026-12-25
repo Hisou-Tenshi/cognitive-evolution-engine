@@ -127,6 +127,14 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     settings: Settings, taxonomy: Taxonomy, public_repo_dir: Path, tmp_path: Path
 ):
     data_dir = seed_site_public(public_repo_dir, settings)
+    credited = data_dir / "articles/20261222-second-article.json"
+    article_doc = json.loads(credited.read_text("utf-8"))
+    article_doc["credits"] = {
+        "author": "first-writer-model",
+        "editors": ["editor-model"],
+        "planners": ["explorer-model", "planner-model"],
+    }
+    credited.write_text(json.dumps(article_doc, ensure_ascii=False), "utf-8")
     site_dir = tmp_path / "site-out"
     result = SiteRenderer(settings, taxonomy).render(data_dir, site_dir)
     assert result.article_count == 2
@@ -166,6 +174,9 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert 'id="source-src_' in art_html and "https://doi.org/" in art_html
     assert "基础来源" in art_html and "证据来源" in art_html
     assert "核心概念" in art_html and 'id="concept-' not in art_html  # link target is knowledge
+    assert "作者 first-writer-model" in art_html
+    assert "编辑 editor-model" in art_html
+    assert "策划 explorer-model、planner-model" in art_html
     assert "/knowledge/#concept-" + make_concept_id("自由能") in art_html
     assert 'id="quiz-root"' in art_html
     assert 'data-article-id="20261222-second-article"' in art_html
