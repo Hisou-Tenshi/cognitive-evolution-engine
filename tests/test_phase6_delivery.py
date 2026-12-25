@@ -299,13 +299,13 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
     assert "resume_run_id:" in daily_text and "from_stage:" in daily_text
     assert "--resume" in daily_text and "--from-stage" in daily_text
     # Optional per-agent LLM routing variables must also reach the scheduled runner.
+    # Reviewer intentionally has no dedicated override: it uses the base LLM config.
     for role in (
         "EXPLORER",
         "PLANNER",
         "ZPD",
         "RESEARCHER",
         "WRITER",
-        "REVIEWER",
         "KNOWLEDGE_UPDATER",
     ):
         for field in (
@@ -319,6 +319,7 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
             env_name = f"{role}_{field}"
             assert env_name in daily_text, env_name
             assert f"secrets.{env_name}" in daily_text, env_name
+    assert "REVIEWER_" not in daily_text
     assert "--no-dry-run" in daily_text and "publish_horizons.py" in daily_text
     assert "if: always()" in daily_text and "sync_private_state.py" in daily_text
     assert "--source web_export" in feedback_text
