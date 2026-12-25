@@ -128,7 +128,7 @@ class LLMSettings(SettingsModel):
     model: str = ""
     temperature: float | None = Field(default=0.4, ge=0.0, le=2.0)
     max_output_tokens: int = Field(default=8192, gt=0, le=128000)
-    timeout_seconds: float = Field(default=120.0, gt=0)
+    timeout_seconds: float = Field(default=300.0, gt=0)
     max_retries: int = Field(default=2, ge=0, le=5)
     schema_parse_retries: int = Field(default=1, ge=0, le=3)
     supports_json_schema: bool = True

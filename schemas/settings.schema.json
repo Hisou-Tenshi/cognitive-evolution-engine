@@ -383,7 +383,7 @@
           "title": "Temperature"
         },
         "timeout_seconds": {
-          "default": 120.0,
+          "default": 300.0,
           "exclusiveMinimum": 0,
           "title": "Timeout Seconds",
           "type": "number"

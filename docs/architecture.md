@@ -756,7 +756,7 @@ llm:
   model: ""                             # 用户配置或环境变量 LLM_MODEL
   temperature: 0.4                      # 可设 null 兼容推理模型
   max_output_tokens: 32768             # 推理模型（如 deepseek-v4.1-flash）思考 token 计入上限，8192 会截断长文输出
-  timeout_seconds: 120
+  timeout_seconds: 300                 # 单次 HTTP 请求读超时；长上下文修订输出需要更长等待；可用 LLM_TIMEOUT_SECONDS 覆盖
   max_retries: 2                       # 仅 provider 层：瞬时 HTTP/网络错误指数退避重试；可用 LLM_MAX_RETRIES 覆盖
   supports_json_schema: true
   fallback_to_default: true            # 基础 llm（DeepSeek）作为全阶段最终兜底
@@ -1123,6 +1123,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 ## 26. 模型稳定性、结构化兼容与预算余量（2026-12-25）
 
 - **两类失败分开处理**：主模型/中转 HTTP 瞬时错误在 `OpenAICompatibleLLMProvider` 内指数退避（`LLM_MAX_RETRIES`，默认 2 次；基础延迟 1s、封顶 20s、±10% 抖动，`Retry-After` 作为下限并受封顶约束），覆盖 408/409/425/429 与 5xx 及网络/超时；重试耗尽或 401/403/404 等非瞬时错误进入 Agent 层一次基础 `llm` 回退。HTTP 200 但响应是拒答（`message.refusal`、`content_filter` 或短自然语言拒绝文本、`finish_reason=reasoning_only`）立即抛 `ModelRefusalError`；**拒绝文本绝不做格式修复、不重试、不落盘原文**，直接回退。Agent 层不再叠加 `run_with_retries`，瞬时错误请求数严格有界。
+- **长上下文读超时与断点续跑**：单次 LLM HTTP 读超时默认 300 秒（原 120 秒），可用 `LLM_TIMEOUT_SECONDS` 或同名 GitHub secret 覆盖；真实生产 run `51711288744` 在 `write_review` 的修订调用上主模型与基础回退模型均于 120 秒读超时（修订 payload 约 71KB）。`daily-run.yml` 的 `workflow_dispatch` 支持可选 `resume_run_id` / `from_stage`，传入后 CLI 使用 `--resume` / `--from-stage` 从私有状态仓恢复并跳过已完成阶段（`repository_dispatch` 不传这两个参数，仍为全新运行）。
 - **真实平铺评分规范化**：`CandidateValueAssessment` 接受模型实际常返回的平铺 `knowledge_value/interdisciplinary_value/novelty_value/reasons`，规范化为 `scores` 嵌套对象，落盘形态不变；prompt 同步明确嵌套结构。
 - **未转义引号窄修复**：完成严格 `json.loads` 失败后，仅对字符串值内未转义 ASCII 双引号做受控转义再解析；不放松 Pydantic 校验和枚举约束。
 - **预算余量**：全局调用 72（原 30）、Token 900000（原 400000）；11 个阶段硬顶总和 67（explorer_hints 4 / explorer_candidates 8 / value_assess 6 / dedup_judge 6 / zpd 3 / learning_plan 6 / research_plan 4 / research_synthesize 8 / writer 8 / reviewer 10 / knowledge_updater 4）。预算仍是硬顶，`BudgetExceededError` 永不回退。

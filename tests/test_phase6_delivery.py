@@ -284,6 +284,7 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
         "LLM_MODEL",
         "LLM_PROVIDER",
         "LLM_MAX_RETRIES",
+        "LLM_TIMEOUT_SECONDS",
         "EMBEDDING_API_KEY",
         "EMBEDDING_BASE_URL",
         "EMBEDDING_MODEL",
@@ -294,6 +295,9 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
         "PAGES_REPO_TOKEN",
     ]:
         assert f"secrets.{secret}" in daily_text, secret
+    # A failed production run can be resumed from private state without re-running completed stages.
+    assert "resume_run_id:" in daily_text and "from_stage:" in daily_text
+    assert "--resume" in daily_text and "--from-stage" in daily_text
     # Optional per-agent LLM routing variables must also reach the scheduled runner.
     for role in (
         "EXPLORER",

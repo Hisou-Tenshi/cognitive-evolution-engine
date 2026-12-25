@@ -24,6 +24,16 @@ on:
         type: string
         required: false
         default: ""
+      resume_run_id:
+        description: "Optional existing run_id in private state to resume (skips completed stages)"
+        type: string
+        required: false
+        default: ""
+      from_stage:
+        description: "Optional stage to restart when resuming (empty = first unfinished stage)"
+        type: string
+        required: false
+        default: ""
   repository_dispatch:
     types: [daily-run]
 
@@ -60,6 +70,8 @@ jobs:
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_LIVE_LLM: ${{ inputs.live_llm }}
           INPUT_TARGET_DATE: ${{ inputs.target_date }}
+          INPUT_RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          INPUT_FROM_STAGE: ${{ inputs.from_stage }}
           CLIENT_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
@@ -74,6 +86,8 @@ jobs:
                   return False
               return default
 
+          resume_run_id = ""
+          from_stage = ""
           if os.environ.get("EVENT_NAME") == "repository_dispatch":
               try:
                   payload = json.loads(os.environ.get("CLIENT_PAYLOAD") or "{}") or {}
@@ -89,11 +103,21 @@ jobs:
               dry_run = as_bool(os.environ.get("INPUT_DRY_RUN"), True)
               live_llm = as_bool(os.environ.get("INPUT_LIVE_LLM"), True)
               target_date = str(os.environ.get("INPUT_TARGET_DATE") or "").strip()
+              resume_run_id = str(os.environ.get("INPUT_RESUME_RUN_ID") or "").strip()
+              from_stage = str(os.environ.get("INPUT_FROM_STAGE") or "").strip()
           if target_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", target_date):
               raise SystemExit("target_date must be YYYY-MM-DD")
+          if resume_run_id and not re.fullmatch(r"[A-Za-z0-9_-]+", resume_run_id):
+              raise SystemExit("resume_run_id has invalid characters")
+          if from_stage and not resume_run_id:
+              raise SystemExit("from_stage requires resume_run_id")
+          if resume_run_id:
+              target_date = ""
           print(f"dry_run={'true' if dry_run else 'false'}")
           print(f"live_llm={'true' if live_llm else 'false'}")
           print(f"target_date={target_date}")
+          print(f"resume_run_id={resume_run_id}")
+          print(f"from_stage={from_stage}")
           PY
 
       # actions/checkout only accepts paths inside GITHUB_WORKSPACE. Check out into a
@@ -142,6 +166,7 @@ jobs:
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MAX_RETRIES: ${{ secrets.LLM_MAX_RETRIES }}
+          LLM_TIMEOUT_SECONDS: ${{ secrets.LLM_TIMEOUT_SECONDS }}
           EMBEDDING_BASE_URL: ${{ secrets.EMBEDDING_BASE_URL }}
           EMBEDDING_MODEL: ${{ secrets.EMBEDDING_MODEL }}
           EMBEDDING_DIM: ${{ secrets.EMBEDDING_DIM }}
@@ -204,6 +229,12 @@ jobs:
           fi
           if [ -n "${{ steps.opts.outputs.target_date }}" ]; then
             args+=(--target-date "${{ steps.opts.outputs.target_date }}")
+          fi
+          if [ -n "${{ steps.opts.outputs.resume_run_id }}" ]; then
+            args+=(--resume "${{ steps.opts.outputs.resume_run_id }}")
+          fi
+          if [ -n "${{ steps.opts.outputs.from_stage }}" ]; then
+            args+=(--from-stage "${{ steps.opts.outputs.from_stage }}")
           fi
           set +e
           cognitive-engine run "${args[@]}" --private-state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/run-output.json"

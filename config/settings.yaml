@@ -20,7 +20,7 @@ llm:
   model: ""                              # Must be provided via YAML or LLM_MODEL before real calls
   temperature: 0.4                       # Float in [0, 2] or null (omit parameter for reasoning models)
   max_output_tokens: 32768                  # reasoning models count thinking tokens here; 8192 truncates long writer output
-  timeout_seconds: 120
+  timeout_seconds: 300                  # 长上下文修订/推理输出需要更长的读超时；可用 LLM_TIMEOUT_SECONDS 覆盖
   max_retries: 2
   schema_parse_retries: 1
   supports_json_schema: true
