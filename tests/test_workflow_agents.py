@@ -1059,6 +1059,32 @@ def test_doi_mismatch_rejected_and_ssrf_blocked_and_query_budget():
         bad_client.close()
 
 
+def test_research_fetch_treats_redirect_idna_failure_as_unverifiable():
+    """A malformed redirect is a bad candidate, not a fatal collector error."""
+
+    def invalid_redirect(req: httpx.Request) -> httpx.Response:
+        raise UnicodeEncodeError("idna", "a" * 122, 91, 122, "label too long")
+
+    client = httpx.Client(transport=httpx.MockTransport(invalid_redirect))
+    settings = load_settings(config_dir=Path(__file__).resolve().parents[1] / "config")
+    rc = ResearchCollector(
+        settings.research,
+        BudgetGuard(BudgetLimits(max_search_queries=2, max_pages_fetched=2)),
+        search_providers=[],
+        http_client=client,
+    )
+    try:
+        assert rc._fetch_page("https://doi.org/10.1098/rsos.252071/v2/review1") == (
+            None,
+            False,
+            "",
+            "",
+        )
+    finally:
+        rc.close()
+        client.close()
+
+
 def test_research_collector_fair_evidence_quota_and_min_evidence(
     settings: Settings, budget: BudgetGuard
 ):

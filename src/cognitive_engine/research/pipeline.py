@@ -85,7 +85,7 @@ class ResearchCollector:
                 timeout=self.settings.fetch_timeout_seconds,
                 follow_redirects=True,
             )
-        except httpx.HTTPError:
+        except (httpx.HTTPError, UnicodeError):
             return None
         if resp.status_code != 200:
             return None
@@ -104,7 +104,7 @@ class ResearchCollector:
                 timeout=self.settings.fetch_timeout_seconds,
                 follow_redirects=True,
             )
-        except httpx.HTTPError:
+        except (httpx.HTTPError, UnicodeError):
             return None
         if resp.status_code != 200:
             return None
@@ -125,7 +125,10 @@ class ResearchCollector:
                 timeout=self.settings.fetch_timeout_seconds,
                 follow_redirects=True,
             )
-        except httpx.HTTPError:
+        # Redirects are followed inside httpx. A publisher can return a Location that
+        # cannot be IDNA-encoded; this is an unusable candidate URL, not a collector
+        # failure. Keep the fetch result local so other verified sources can still be used.
+        except (httpx.HTTPError, UnicodeError):
             return None, False, "", ""
         status = int(resp.status_code)
         reachable = 200 <= status < 300
