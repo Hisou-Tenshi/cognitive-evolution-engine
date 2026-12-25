@@ -121,7 +121,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 - **环境变量集中声明**：`config/env.py` 是非密环境变量覆盖映射与常规密钥变量名的注册表；业务代码不直接调用 `os.getenv`。
 - **`.env` 自动加载**：复制 `.env.example` 为 `.env` 后，`load_settings()` 会自动解析并加载（无需手动 `source` 或 `uv run --env-file`）。优先级为 **进程环境变量 > `.env` > `settings.yaml`**；代码或测试中显式传入 `environ={...}` 时完全忽略 `.env` 与宿主环境，保证测试隔离。`.env` 已被 `.gitignore` 忽略。
 - **阶段级模型路由（Phase 4 已实现）**：在 `llm.stage_overrides` 下为特定阶段（如 `writer`、`reviewer`）设置独立的 `provider`、`base_url`、`model`、`temperature`（可显式设为 `null` 表示调用时不传 temperature 参数）、`max_output_tokens` 和 `api_key_env`（环境变量**名称**，如 `DEEPSEEK_API_KEY`，禁止在 YAML 中直接写明文 `api_key`）。若覆盖 `base_url` 导致域名 host 与默认不同，必须显式指定 `api_key_env` 且该环境变量已设置，否则抛 `ConfigError`，杜绝把默认 Key 发到另一家服务。
-- **按 Agent 的扁平环境变量（`.env.example` 已列全）**：`EXPLORER_*`、`PLANNER_*`、`ZPD_*`、`RESEARCHER_*`、`WRITER_*`、`REVIEWER_*`、`KNOWLEDGE_UPDATER_*`，每组支持 `PROVIDER` / `BASE_URL` / `MODEL` / `API_KEY` / `TEMPERATURE` / `MAX_OUTPUT_TOKENS`，会自动映射到对应 `llm.stage_overrides.<role>`；空值忽略，只填 `API_KEY` 时复用默认端点与模型。`API_KEY` 的密钥值只留在环境映射，写入配置的只有变量名 `api_key_env`；`.github/workflows/daily-run.yml` 已透传同名可选 GitHub Secrets（未创建时为空、自动忽略；`reviewer` 不设独立覆盖，直接使用基础 `llm` 配置）。
+- **按 Agent 的扁平环境变量（`.env.example` 已列全）**：`EXPLORER_*`、`PLANNER_*`、`ZPD_*`、`RESEARCHER_*`、`WRITER_*`、`REVIEWER_*`、`KNOWLEDGE_UPDATER_*`，每组支持 `PROVIDER` / `BASE_URL` / `MODEL` / `API_KEY` / `TEMPERATURE` / `MAX_OUTPUT_TOKENS`，会自动映射到对应 `llm.stage_overrides.<role>`；空值忽略，只填 `API_KEY` 时复用默认端点与模型。`API_KEY` 的密钥值只留在环境映射，写入配置的只有变量名 `api_key_env`；`.github/workflows/daily-run.yml` 已透传同名可选 GitHub Secrets（未创建时为空、自动忽略）。
 - 密钥一律使用 Pydantic `SecretStr` 封装，序列化/日志/repr 均不输出明文，同时自动注册进日志脱敏过滤器。
 
 ## 私有状态目录约束
