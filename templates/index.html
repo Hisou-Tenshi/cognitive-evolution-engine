@@ -4,12 +4,16 @@
 {% block description %}认知演化引擎（Horizons）：每天，向一个值得理解的问题多走一步。用解释型中文长文讲清原理、机制与因果，并给出可验证的来源、自测与反驳空间。{% endblock %}
 {% block body_class %}page page-home{% endblock %}
 {% block content %}
+{% set sec_ns = namespace(n=0) %}
 
 <section class="front" aria-labelledby="front-title">
   <div class="wrap">
     <div class="front-top">
       <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>地平线 <span lang="en">/ HORIZONS</span><span class="kicker-dot" aria-hidden="true">·</span>一份关于“如何理解”的每日刊物</p>
-      <p class="front-coords num" aria-hidden="true">N 00°00′ · E 00°00′ · 观测站</p>
+      <p class="front-coords">
+        <span class="hero-seal" aria-hidden="true"><span>探索</span><span>日新</span></span>
+        <span class="front-coords-text"><span lang="ja">有頂天より</span><span class="front-coords-en" lang="en">HISOU TENSHI · DAILY</span></span>
+      </p>
     </div>
     <h1 id="front-title" class="front-title">
       <span class="front-title-zh">认知演化<span class="front-title-tail">引擎</span></span>
@@ -19,6 +23,18 @@
       <p class="front-lead">每天，向一个值得理解的问题多走一步。</p>
       <p class="front-note">用解释型中文长文，讲清原理、机制与因果。阅读与反馈完全自愿——答错不会“记仇”，它只告诉我们，下一篇该从哪里讲起。</p>
     </div>
+    <svg class="hero-emblem" viewBox="0 0 240 180" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor">
+        <path d="M14 162A106 106 0 0 1 226 162" stroke-width="1.2" opacity=".65"/>
+        <path d="M32 162A88 88 0 0 1 208 162" stroke-width="0.9" opacity=".3" stroke-dasharray="3 5"/>
+        <path d="M176 147L187.6 143.9 M170.2 133L180.6 127 M161 121L169.5 112.5 M149 111.8L155 101.4 M135 106L138.1 94.4 M105 106L101.9 94.4 M91 111.8L85 101.4 M79 121L70.5 112.5 M69.8 133L59.4 127 M64 147L52.4 143.9" stroke="var(--accent)" stroke-width="1.2" opacity=".8"/>
+        <path d="M226 162L237 162 M211.8 109L221.3 103.5 M173 70.2L178.5 60.7 M120 56L120 45 M67 70.2L61.5 60.7 M28.2 109L18.7 103.5 M14 162L3 162" stroke-width="1.3" opacity=".7"/>
+        <path d="M226.4 143.2L232.3 142.2 M221.5 125.1L227.1 123 M202.7 92.6L207.3 88.7 M189.4 79.3L193.3 74.7 M156.9 60.5L159 54.9 M138.8 55.6L139.8 49.7 M101.2 55.6L100.2 49.7 M83.1 60.5L81 54.9 M50.6 79.3L46.7 74.7 M37.3 92.6L32.7 88.7 M18.5 125.1L12.9 123 M13.6 143.2L7.7 142.2" stroke-width="1" opacity=".45"/>
+      </g>
+      <path d="M80 162A40 40 0 0 1 160 162Z" class="plate-sun"/>
+      <path d="M70 162A50 50 0 0 1 170 162" fill="none" stroke="var(--accent)" stroke-width="1" opacity=".5"/>
+      <path d="M4 162H236" stroke="currentColor" stroke-width="2.2"/>
+    </svg>
     <div class="tick-rule" aria-hidden="true"></div>
   </div>
 </section>
@@ -44,7 +60,7 @@
     </div>
     <figure class="plate lead-plate">
       {{ horizon_plate() }}
-      <figcaption class="plate-caption"><span class="plate-caption-no">图版 01</span>每一个答案，都只是下一道地平线的起点。</figcaption>
+      <figcaption class="plate-caption"><span class="plate-caption-no">图版 01</span><div class="plate-caption-body"><p class="plate-caption-title">站得越高，地平线退得越远。</p><p class="plate-caption-text">红日升处是此刻的理解边界，朱红虚线指向尚未观测的方向；每天读懂一个问题，就是把脚下的立足点抬高一点。</p></div></figcaption>
     </figure>
   </div>
 </section>
@@ -57,9 +73,10 @@
 
 {% if recent and recent|length > 1 %}
 <section class="section" aria-labelledby="threads-heading">
+  {% set sec_ns.n = sec_ns.n + 1 %}
   <div class="wrap">
     <div class="section-bar">
-      <h2 class="section-title" id="threads-heading"><span class="sec-no num" aria-hidden="true">01</span><span class="sec-label">继续线索</span><span class="sec-en" lang="en">Threads to follow</span></h2>
+      <h2 class="section-title" id="threads-heading"><span class="sec-no num" aria-hidden="true">{{ "%02d"|format(sec_ns.n) }}</span><span class="sec-label">继续线索</span><span class="sec-en" lang="en">Threads to follow</span></h2>
       <span class="sec-aside">从最近几篇里，接着往下想</span>
     </div>
     <ol class="thread-list">
@@ -87,9 +104,10 @@
 
 {% if recent %}
 <section class="section" id="recent" aria-labelledby="recent-heading">
+  {% set sec_ns.n = sec_ns.n + 1 %}
   <div class="wrap">
     <div class="section-bar">
-      <h2 class="section-title" id="recent-heading"><span class="sec-no num" aria-hidden="true">02</span><span class="sec-label">最近文章</span><span class="sec-en" lang="en">Contents</span></h2>
+      <h2 class="section-title" id="recent-heading"><span class="sec-no num" aria-hidden="true">{{ "%02d"|format(sec_ns.n) }}</span><span class="sec-label">最近文章</span><span class="sec-en" lang="en">Contents</span></h2>
       <a class="sec-more" href="{{ site.root }}/articles/">全部 {{ total_articles }} 篇 <span class="arrow" aria-hidden="true">→</span></a>
     </div>
     <ol class="issue-list">
@@ -115,9 +133,10 @@
 {% endif %}
 
 <section class="section section-coverage" aria-labelledby="coverage-heading">
+  {% set sec_ns.n = sec_ns.n + 1 %}
   <div class="wrap">
     <div class="section-bar">
-      <h2 class="section-title" id="coverage-heading"><span class="sec-no num" aria-hidden="true">03</span><span class="sec-label">学科覆盖概览</span><span class="sec-en" lang="en">The map</span></h2>
+      <h2 class="section-title" id="coverage-heading"><span class="sec-no num" aria-hidden="true">{{ "%02d"|format(sec_ns.n) }}</span><span class="sec-label">学科覆盖概览</span><span class="sec-en" lang="en">The map</span></h2>
       <a class="sec-more" href="{{ site.root }}/disciplines/">打开完整地图 <span class="arrow" aria-hidden="true">→</span></a>
     </div>
     <p class="section-note">共 {{ total_articles }} 篇文章。多学科交叉文章按权重分摊计入长期与近期窗口，合计守恒——地图不重复计数。</p>
@@ -130,9 +149,10 @@
 </section>
 
 <section class="section" aria-labelledby="explore-heading">
+  {% set sec_ns.n = sec_ns.n + 1 %}
   <div class="wrap">
     <div class="section-bar">
-      <h2 class="section-title" id="explore-heading"><span class="sec-no num" aria-hidden="true">04</span><span class="sec-label">探索入口</span><span class="sec-en" lang="en">Ways in</span></h2>
+      <h2 class="section-title" id="explore-heading"><span class="sec-no num" aria-hidden="true">{{ "%02d"|format(sec_ns.n) }}</span><span class="sec-label">探索入口</span><span class="sec-en" lang="en">Ways in</span></h2>
       <span class="sec-aside">三条路线，任选其一</span>
     </div>
     <nav class="explore-grid" aria-label="探索入口">
