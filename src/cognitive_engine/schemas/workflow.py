@@ -6,6 +6,7 @@ Deterministic IDs, code verification, cross-field checks and budgets are applied
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
@@ -83,6 +84,43 @@ class PlanAmendment(StrictModel):
 
     learning_plan: LearningPlan
     teaching_spec: TeachingSpec
+
+    @field_validator("teaching_spec", mode="before")
+    @classmethod
+    def _trim_overlong_teaching_lists(cls, value: Any) -> Any:
+        """Trim harmless list overruns instead of burning retries on a long replacement plan.
+
+        A real recalibration response returned more than five
+        ``misconceptions_to_preempt`` entries, failed strict validation twice on the primary
+        model and twice on fallback, and exhausted the learning-plan call budget without ever
+        replacing the stale thesis. Keep all scalar/cross-field constraints strict, but bound
+        the three advisory list fields to the same maxima as TeachingSpec, preserving model
+        order (most important first). Prerequisite bridge hints are clipped to their limit.
+        """
+        if not isinstance(value, Mapping):
+            return value
+        normalized = dict(value)
+        maxima = {
+            "prerequisites_to_bridge": 12,
+            "intuition_anchors": 8,
+            "misconceptions_to_preempt": 5,
+        }
+        for field, cap in maxima.items():
+            items = normalized.get(field)
+            if isinstance(items, list) and len(items) > cap:
+                normalized[field] = items[:cap]
+        prerequisites = normalized.get("prerequisites_to_bridge")
+        if isinstance(prerequisites, list):
+            clipped: list[Any] = []
+            for item in prerequisites:
+                if isinstance(item, Mapping):
+                    item = dict(item)
+                    hint = item.get("bridge_hint")
+                    if isinstance(hint, str) and len(hint) > 300:
+                        item["bridge_hint"] = hint[:300]
+                clipped.append(item)
+            normalized["prerequisites_to_bridge"] = clipped
+        return normalized
 
 
 class ResearchPlan(StrictModel):

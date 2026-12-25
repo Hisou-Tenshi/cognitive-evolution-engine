@@ -588,6 +588,36 @@ def test_forced_plan_recalibration_before_revision_persists_and_reaches_reviewer
     assert router.stage_calls["writer"] == 2
 
 
+def test_plan_amendment_normalizes_overlong_teaching_lists() -> None:
+    """Recalibration must not burn retries when the model returns too many advisory items."""
+    spec = make_teaching_spec().model_dump(mode="json")
+    spec.update(
+        {
+            "misconceptions_to_preempt": [f"误区{i}" for i in range(9)],
+            "intuition_anchors": [f"直觉{i}" for i in range(11)],
+            "prerequisites_to_bridge": [
+                {
+                    "name": f"先修{i}",
+                    "why_needed": "理解本文概念所需的前置知识。",
+                    "bridge_hint": "桥" * 350,
+                }
+                for i in range(15)
+            ],
+        }
+    )
+    amendment = PlanAmendment.model_validate(
+        {
+            "learning_plan": make_learning_plan().model_dump(mode="json"),
+            "teaching_spec": spec,
+        }
+    )
+    assert len(amendment.teaching_spec.misconceptions_to_preempt) == 5
+    assert len(amendment.teaching_spec.intuition_anchors) == 8
+    assert len(amendment.teaching_spec.prerequisites_to_bridge) == 12
+    assert len(amendment.teaching_spec.prerequisites_to_bridge[0].bridge_hint) == 300
+    assert amendment.teaching_spec.derivation_depth == spec["derivation_depth"]
+
+
 def test_resume_write_review_uses_saved_draft_and_review_report(
     settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
 ):

@@ -31,10 +31,10 @@ def test_default_stage_ceilings_leave_reviewer_repair_slot_within_total() -> Non
     # stage ceiling interrupts a logical call.
     assert limits["value_assess"] == 6
     assert limits["dedup_judge"] == 6
-    assert limits["learning_plan"] == 6
+    assert limits["learning_plan"] == 10
     assert limits["writer"] == 14
     # Per-stage ceilings stay bounded by the global default call budget.
-    assert sum(limits.values()) == 77
+    assert sum(limits.values()) == 81
     defaults = BudgetLimits()
     assert defaults.max_total_llm_calls == 84
     assert defaults.max_total_tokens == 1200000
