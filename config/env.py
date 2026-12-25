@@ -78,6 +78,8 @@ ENV_OVERRIDES: dict[str, tuple[str, str]] = {
     "LLM_MAX_OUTPUT_TOKENS": ("llm.max_output_tokens", "int"),
     "LLM_MAX_RETRIES": ("llm.max_retries", "int"),
     "LLM_TIMEOUT_SECONDS": ("llm.timeout_seconds", "float"),
+    "LLM_STREAM": ("llm.stream", "bool"),
+    "LLM_FIRST_TOKEN_TIMEOUT_SECONDS": ("llm.first_token_timeout_seconds", "float"),
     "LLM_SUPPORTS_JSON_SCHEMA": ("llm.supports_json_schema", "bool"),
     "LLM_FALLBACK_TO_DEFAULT": ("llm.fallback_to_default", "bool"),
     "EMBEDDING_BASE_URL": ("embedding.base_url", "str"),

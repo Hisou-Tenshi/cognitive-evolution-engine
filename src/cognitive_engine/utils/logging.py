@@ -9,6 +9,9 @@ import os
 import re
 import sys
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -74,6 +77,50 @@ STATUS_VALUES: frozenset[str] = frozenset(
 )
 
 _SUPPRESSED = "[SUPPRESSED]"
+
+
+@contextmanager
+def run_log_context(
+    log_path: str | Path,
+    *,
+    guard: PrivacyGuard | None = None,
+    logger_name: str = "cognitive_engine",
+    level: int = logging.INFO,
+) -> Iterator[Path]:
+    """Attach private append-only engine.log and stderr handlers for one pipeline run.
+
+    Only metadata and sanitized errors belong here. Model response bodies go to
+    ``llm_raw/`` instead. The redacting formatter guards both destinations.
+    """
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    privacy = guard or PrivacyGuard()
+    formatter = RedactingFormatter(
+        privacy,
+        fmt="%(asctime)sZ %(levelname)s %(name)s %(message)s",
+        datefmt="%Y-%m-%dT%H:%M:%S",
+    )
+    formatter.converter = time.gmtime
+    file_handler = logging.FileHandler(path, mode="a", encoding="utf-8")
+    os.chmod(path, 0o600)
+    file_handler.setFormatter(formatter)
+    stream_handler = logging.StreamHandler(sys.stderr)
+    stream_handler.setFormatter(formatter)
+    target = logging.getLogger(logger_name)
+    previous_level = target.level
+    target.setLevel(level)
+    target.addHandler(file_handler)
+    target.addHandler(stream_handler)
+    try:
+        yield path
+    finally:
+        target.removeHandler(file_handler)
+        target.removeHandler(stream_handler)
+        target.setLevel(previous_level)
+        file_handler.flush()
+        file_handler.close()
+        stream_handler.flush()
+        stream_handler.close()
 
 
 def _sanitize_metric_value(value: Any) -> Any:

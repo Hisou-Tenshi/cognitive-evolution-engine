@@ -13,11 +13,12 @@ Scope & isolation guarantees:
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ from cognitive_engine.core.errors import (
     SchemaValidationError,
     StateTransitionError,
 )
+from cognitive_engine.core.privacy import PrivacyGuard
 from cognitive_engine.core.state import RunStore
 from cognitive_engine.feedback.learner_profile import (
     difficulty_hints_for,
@@ -102,8 +104,11 @@ from cognitive_engine.selection.scoring import score_candidate
 from cognitive_engine.selection.taxonomy import Taxonomy
 from cognitive_engine.utils.ids import clean_slug, make_article_id, make_run_id, sha256_text
 from cognitive_engine.utils.jsonio import atomic_write_json, read_json
+from cognitive_engine.utils.logging import run_log_context
 from cognitive_engine.utils.text import normalize_keyword
 from cognitive_engine.utils.time import local_date_str, utc_now_iso
+
+logger = logging.getLogger(__name__)
 
 
 class _PipelineAbort(Exception):
@@ -382,6 +387,14 @@ class DailyPipeline:
 
         current_stage_name = DAILY_STAGE_NAMES[start_idx]
         with self._open_context(run_id) as ctx:
+            logger.info(
+                "pipeline run start run_id=%s target_date=%s dry_run=%s resume=%s from_stage=%s",
+                run_id,
+                target_date,
+                dry_run,
+                resume_run_id is not None,
+                from_stage,
+            )
             handlers = self._stage_handlers(ctx)
             try:
                 for idx in range(start_idx, len(DAILY_STAGE_NAMES)):
@@ -392,6 +405,7 @@ class DailyPipeline:
                         continue
                     self._start_stage(run_id, name)
                     paths: list[str] = []
+                    logger.info("pipeline stage start run_id=%s stage=%s", run_id, name)
                     handlers[name](ctx, paths)
                     st_after = self.run_store.load_run(run_id).stages[name].status
                     if st_after == StageStatus.RUNNING:
@@ -402,7 +416,22 @@ class DailyPipeline:
                             artifact_paths=paths,
                         )
                     self._patch_fields(run_id)
+                    logger.info(
+                        "pipeline stage end run_id=%s stage=%s status=%s artifacts=%d",
+                        run_id,
+                        name,
+                        self.run_store.load_run(run_id).stages[name].status.value,
+                        len(paths),
+                    )
+                logger.info("pipeline stage loop complete run_id=%s", run_id)
             except _PipelineAbort as abort:
+                logger.warning(
+                    "pipeline stage abort run_id=%s stage=%s awaiting_approval=%s reason=%s",
+                    run_id,
+                    current_stage_name,
+                    abort.awaiting_approval,
+                    abort.reason[:300],
+                )
                 self._patch_fields(run_id)
                 st_now = self.run_store.load_run(run_id).stages[current_stage_name].status
                 if abort.awaiting_approval:
@@ -416,6 +445,11 @@ class DailyPipeline:
                         current_stage=current_stage_name,
                     )
                     self._patch_fields(run_id)
+                    logger.info(
+                        "pipeline run end run_id=%s status=%s",
+                        run_id,
+                        self.run_store.load_run(run_id).status.value,
+                    )
                     return self._outcome_from_state(run_id)
                 if st_now == StageStatus.RUNNING:
                     self.run_store.transition_stage(
@@ -431,9 +465,20 @@ class DailyPipeline:
                     error_summary=abort.reason[:600],
                 )
                 self._patch_fields(run_id)
+                logger.info(
+                    "pipeline run end run_id=%s status=%s",
+                    run_id,
+                    self.run_store.load_run(run_id).status.value,
+                )
                 return self._outcome_from_state(run_id, failed_stage=current_stage_name)
             except Exception as exc:  # noqa: BLE001
                 redacted = _redact(f"{type(exc).__name__}: {exc}", self._secrets_for_redaction())
+                logger.error(
+                    "pipeline stage failed run_id=%s stage=%s error=%s",
+                    run_id,
+                    current_stage_name,
+                    redacted,
+                )
                 self._patch_fields(run_id)
                 st_now = self.run_store.load_run(run_id).stages[current_stage_name].status
                 if st_now == StageStatus.RUNNING:
@@ -449,12 +494,22 @@ class DailyPipeline:
                         error_summary=redacted,
                     )
                 self._patch_fields(run_id)
+                logger.info(
+                    "pipeline run end run_id=%s status=%s",
+                    run_id,
+                    self.run_store.load_run(run_id).status.value,
+                )
                 return self._outcome_from_state(run_id, failed_stage=current_stage_name)
 
-        if self.run_store.load_run(run_id).status == RunStatus.RUNNING:
-            self.run_store.transition_run(run_id, RunStatus.COMPLETED, current_stage=None)
-        self._patch_fields(run_id)
-        return self._outcome_from_state(run_id)
+            if self.run_store.load_run(run_id).status == RunStatus.RUNNING:
+                self.run_store.transition_run(run_id, RunStatus.COMPLETED, current_stage=None)
+            self._patch_fields(run_id)
+            logger.info(
+                "pipeline run end run_id=%s status=%s",
+                run_id,
+                self.run_store.load_run(run_id).status.value,
+            )
+            return self._outcome_from_state(run_id)
 
     def resume(
         self,
@@ -477,6 +532,7 @@ class DailyPipeline:
         index: EmbeddingIndex | None = None
         owned_embedder: Any = None
         agents: list[Any] = []
+        log_stack = ExitStack()
         try:
             concepts = kb_store.load_concepts()
             theories = kb_store.load_theories()
@@ -556,6 +612,13 @@ class DailyPipeline:
             )
             ctx.context_counter = 0
             ctx.run_dir = self.run_store.run_dir(run_id)
+            guard = PrivacyGuard(self._secrets_for_redaction())
+            guard.register_private_path(self.private_state_dir)
+            log_stack.enter_context(run_log_context(ctx.run_dir / "engine.log", guard=guard))
+            raw_output_dir = ctx.run_dir / "llm_raw"
+            raw_output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            for ag in agents:
+                ag.raw_output_dir = raw_output_dir
 
             def _sink(stage_key: str, payload: Mapping[str, Any]) -> None:
                 ctx.context_counter += 1
@@ -575,6 +638,7 @@ class DailyPipeline:
                 ag.context_sink = _sink
             yield ctx
         finally:
+            log_stack.close()
             for ag in agents:
                 ag.close()
             if index is not None:

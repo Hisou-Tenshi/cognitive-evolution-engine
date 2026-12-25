@@ -14,10 +14,12 @@ Design guarantees:
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import types
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TypeVar, Union, get_args, get_origin
 
 import httpx
@@ -34,10 +36,12 @@ from cognitive_engine.core.errors import (
 )
 from cognitive_engine.core.retry import run_with_retries
 from cognitive_engine.providers.base import EmbeddingProvider, LLMResult, LLMUsage, l2_normalize
+from cognitive_engine.providers.raw_log import RawExchangeLog, open_raw_exchange_log
 from cognitive_engine.utils.text import estimate_tokens
 
 T = TypeVar("T", bound=BaseModel)
 _UNSET: Any = object()
+logger = logging.getLogger(__name__)
 _FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*(.*?)\s*```$", re.DOTALL)
 _SCHEMA_FALLBACK_STATUSES = frozenset({400, 422})
 _SCHEMA_ERROR_HINTS = ("response_format", "response format", "json_schema", "json_object")
@@ -113,6 +117,47 @@ class _ProviderHTTPError(Exception):
         self.request_id = request_id
         self.retry_after = retry_after
         self.schema_fallback_eligible = schema_fallback_eligible
+
+
+class _StreamOptionsUnsupported(Exception):
+    """Gateway rejected stream_options while the streaming endpoint itself is usable."""
+
+
+class _StreamUnsupported(Exception):
+    """Gateway explicitly rejected streaming; retry this attempt as a plain JSON request."""
+
+
+def _extract_delta_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(
+            part.get("text", "")
+            for part in value
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    return ""
+
+
+def _stream_error_category(body: str) -> str | None:
+    """Classify an in-memory 400/422 body without ever echoing its contents into errors/logs."""
+    lower = (body or "")[:8192].lower()
+    if "stream_options" in lower:
+        return "stream_options"
+    # A response_format incompatibility is handled by complete_structured's mode fallback.
+    if "response_format" in lower:
+        return None
+    rejection_hints = (
+        "not support",
+        "unsupported",
+        "unknown field",
+        "unknown parameter",
+        "invalid value",
+        "invalid parameter",
+    )
+    if ("stream" in lower or "流式" in lower) and any(hint in lower for hint in rejection_hints):
+        return "stream"
+    return None
 
 
 def _extract_content(message: dict[str, Any]) -> str:
@@ -225,10 +270,13 @@ class OpenAICompatibleLLMProvider:
         budget: BudgetGuard | None = None,
         http_client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        raw_output_dir: str | Path | None = None,
     ) -> None:
         self.settings = settings
         self.budget = budget
         self._sleep = sleep
+        self._raw_output_dir = Path(raw_output_dir) if raw_output_dir is not None else None
+        self._raw_sequence = 0
         self._owns_client = http_client is None
         self._client = http_client or httpx.Client(timeout=settings.timeout_seconds)
 
@@ -248,45 +296,500 @@ class OpenAICompatibleLLMProvider:
             headers["Authorization"] = f"Bearer {self.settings.api_key.get_secret_value()}"
         return headers
 
-    def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
-        url = f"{self._base_url()}/chat/completions"
+    def _open_raw_log(
+        self, *, stage: str, model: str, transport: str, attempt: int
+    ) -> RawExchangeLog | None:
+        if self._raw_output_dir is None:
+            return None
+        self._raw_sequence += 1
+        log = open_raw_exchange_log(
+            self._raw_output_dir,
+            sequence=self._raw_sequence,
+            stage=stage,
+            model=model,
+            transport=transport,
+        )
+        if log is not None:
+            log.record(
+                "request_meta",
+                stage=stage,
+                model=model,
+                transport=transport,
+                attempt=attempt,
+                stream=self.settings.stream,
+            )
+        return log
 
-        def _once() -> dict[str, Any]:
+    @staticmethod
+    def _retry_after(response: httpx.Response) -> float | None:
+        raw = response.headers.get("retry-after")
+        if not raw:
+            return None
+        try:
+            return min(20.0, max(0.0, float(raw)))
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _raise_transient(response: httpx.Response) -> None:
+        raise RetryableError(f"LLM transient HTTP {response.status_code}") from _ProviderHTTPError(
+            response.status_code,
+            response.headers.get("x-request-id"),
+            OpenAICompatibleLLMProvider._retry_after(response),
+        )
+
+    @staticmethod
+    def _record_http_error(recorder: RawExchangeLog | None, response: httpx.Response) -> None:
+        """Keep provider error bodies only in the private raw JSONL, with a bounded size."""
+        if recorder is not None:
+            recorder.record(
+                "http_error",
+                status_code=response.status_code,
+                request_id=response.headers.get("x-request-id"),
+                body=(response.text or "")[:8192],
+            )
+
+    def _error_response_details(self, response: httpx.Response) -> tuple[bool, str | None]:
+        status = response.status_code
+        fallback_eligible = False
+        stream_category = None
+        if status in _SCHEMA_FALLBACK_STATUSES:
+            body = (response.text or "")[:8192]
+            lower = body.lower()
+            fallback_eligible = any(h in lower for h in _SCHEMA_ERROR_HINTS)
+            stream_category = _stream_error_category(lower)
+        return fallback_eligible, stream_category
+
+    def _request_plain(
+        self, url: str, payload: dict[str, Any], *, stage: str, model: str, attempt: int
+    ) -> dict[str, Any]:
+        recorder = self._open_raw_log(stage=stage, model=model, transport="json", attempt=attempt)
+        started = time.monotonic()
+        try:
             try:
                 response = self._client.post(url, json=payload, headers=self._headers())
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 raise RetryableError("LLM network or timeout error") from exc
-            request_id = response.headers.get("x-request-id")
-            if _is_transient_http_status(response.status_code):
-                retry_after_raw = response.headers.get("retry-after")
-                retry_after: float | None = None
-                if retry_after_raw:
-                    try:
-                        retry_after = min(20.0, max(0.0, float(retry_after_raw)))
-                    except ValueError:
-                        retry_after = None
-                raise RetryableError(
-                    f"LLM transient HTTP {response.status_code}"
-                ) from _ProviderHTTPError(response.status_code, request_id, retry_after)
             if response.status_code != 200:
-                fallback_eligible = False
-                if response.status_code in _SCHEMA_FALLBACK_STATUSES:
-                    # Inspect body in memory ONLY to detect response_format incompatibility;
-                    # never copy body text into exceptions or logs (may contain secrets/prompts).
-                    body_hint = (response.text or "")[:8192].lower()
-                    fallback_eligible = any(h in body_hint for h in _SCHEMA_ERROR_HINTS)
+                self._record_http_error(recorder, response)
+            if _is_transient_http_status(response.status_code):
+                self._raise_transient(response)
+            if response.status_code != 200:
+                fallback_eligible, _ = self._error_response_details(response)
                 raise _ProviderHTTPError(
                     response.status_code,
-                    request_id,
+                    response.headers.get("x-request-id"),
+                    self._retry_after(response),
                     schema_fallback_eligible=fallback_eligible,
                 )
             try:
                 data = response.json()
             except ValueError as exc:
+                if recorder is not None:
+                    recorder.record("response_body", text=response.text)
                 raise SchemaValidationError("LLM HTTP 200 returned non-JSON body") from exc
             if not isinstance(data, dict):
                 raise SchemaValidationError("LLM HTTP 200 JSON body is not an object")
+            if recorder is not None:
+                recorder.record("response", data=data)
+            logger.info(
+                "llm response complete stage=%s model=%s transport=json attempt=%d "
+                "status=%d elapsed_seconds=%.3f request_id=%s",
+                stage,
+                model,
+                attempt,
+                response.status_code,
+                time.monotonic() - started,
+                response.headers.get("x-request-id"),
+            )
             return data
+        except Exception as exc:
+            if recorder is not None:
+                recorder.record("error", error_type=type(exc).__name__, detail=str(exc)[:300])
+            raise
+        finally:
+            if recorder is not None:
+                recorder.close()
+
+    def _request_stream(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        *,
+        stage: str,
+        model: str,
+        attempt: int,
+        include_usage: bool,
+    ) -> dict[str, Any]:
+        recorder = self._open_raw_log(stage=stage, model=model, transport="sse", attempt=attempt)
+        started = time.monotonic()
+        timeout_seconds = self.settings.timeout_seconds
+        first_token_limit = min(timeout_seconds, self.settings.first_token_timeout_seconds)
+        deadline = started + first_token_limit
+        read_timeout = httpx.Timeout(
+            timeout_seconds,
+            connect=min(10.0, timeout_seconds),
+            read=first_token_limit,
+            write=min(30.0, timeout_seconds),
+            pool=min(10.0, timeout_seconds),
+        )
+        request_payload = dict(payload)
+        request_payload["stream"] = True
+        if include_usage:
+            request_payload["stream_options"] = {"include_usage": True}
+        if recorder is not None:
+            recorder.record("request_meta", stream_options_included=include_usage)
+
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        refusal_parts: list[str] = []
+        usage: dict[str, Any] | None = None
+        response_id: str | None = None
+        response_model = model
+        finish_reason: str | None = None
+        first_token_seen = False
+        first_token_seconds: float | None = None
+        chunk_count = 0
+        done = False
+        received_completion = False
+        non_sse_lines: list[str] = []
+
+        def _consume_stream_payload(raw: str) -> bool:
+            nonlocal usage, response_id, response_model, finish_reason
+            nonlocal first_token_seen, first_token_seconds, chunk_count, received_completion
+            if raw == "[DONE]":
+                if recorder is not None:
+                    recorder.record("stream_done", sentinel="[DONE]")
+                return True
+            try:
+                chunk = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                if recorder is not None:
+                    recorder.record("invalid_chunk", text=raw[:8192])
+                raise SchemaValidationError("LLM stream returned malformed JSON chunk") from exc
+            if not isinstance(chunk, dict):
+                if recorder is not None:
+                    recorder.record("invalid_chunk", text=raw[:8192])
+                raise SchemaValidationError("LLM stream chunk is not an object")
+            chunk_count += 1
+            if recorder is not None:
+                recorder.record("stream_chunk", index=chunk_count, data=chunk)
+            if chunk.get("error") is not None:
+                raise RetryableError("LLM stream returned an error event")
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            if isinstance(chunk.get("id"), str):
+                response_id = chunk["id"]
+            if isinstance(chunk.get("model"), str) and chunk["model"]:
+                response_model = chunk["model"]
+            choices = chunk.get("choices")
+            if not isinstance(choices, list) or not choices:
+                return False
+            choice = choices[0]
+            if not isinstance(choice, dict):
+                return False
+            delta = choice.get("delta")
+            if not isinstance(delta, dict):
+                delta = {}
+            content_delta = _extract_delta_text(delta.get("content"))
+            reasoning_delta = _extract_delta_text(
+                delta.get("reasoning_content", delta.get("reasoning"))
+            )
+            refusal_delta = _extract_delta_text(delta.get("refusal"))
+            visible = bool(
+                content_delta or reasoning_delta or refusal_delta or delta.get("tool_calls")
+            )
+            if visible:
+                received_completion = True
+            if visible and not first_token_seen:
+                first_token_seen = True
+                first_token_seconds = time.monotonic() - started
+                logger.info(
+                    "llm stream first_token stage=%s model=%s attempt=%d latency_seconds=%.3f",
+                    stage,
+                    response_model,
+                    attempt,
+                    first_token_seconds,
+                )
+            if content_delta:
+                content_parts.append(content_delta)
+            if reasoning_delta:
+                reasoning_parts.append(reasoning_delta)
+            if refusal_delta:
+                refusal_parts.append(refusal_delta)
+            if isinstance(choice.get("finish_reason"), str):
+                finish_reason = choice["finish_reason"]
+            return False
+
+        try:
+            try:
+                with self._client.stream(
+                    "POST",
+                    url,
+                    json=request_payload,
+                    headers={**self._headers(), "Accept": "text/event-stream"},
+                    timeout=read_timeout,
+                ) as response:
+                    if response.status_code != 200:
+                        self._record_http_error(recorder, response)
+                    if _is_transient_http_status(response.status_code):
+                        self._raise_transient(response)
+                    if response.status_code != 200:
+                        fallback_eligible, stream_category = self._error_response_details(response)
+                        if stream_category == "stream_options":
+                            raise _StreamOptionsUnsupported()
+                        if stream_category == "stream":
+                            raise _StreamUnsupported()
+                        raise _ProviderHTTPError(
+                            response.status_code,
+                            response.headers.get("x-request-id"),
+                            self._retry_after(response),
+                            schema_fallback_eligible=fallback_eligible,
+                        )
+                    content_type = response.headers.get("content-type", "").lower()
+                    if "text/event-stream" not in content_type:
+                        # Some relays ignore stream=true and return a normal completion.
+                        response.read()
+                        text = response.text
+                        try:
+                            data = response.json()
+                        except ValueError:
+                            data = None
+                        if isinstance(data, dict):
+                            if recorder is not None:
+                                recorder.record("response", data=data, ignored_stream=True)
+                            logger.warning(
+                                "llm stream fallback_to_json_response stage=%s model=%s attempt=%d",
+                                stage,
+                                model,
+                                attempt,
+                            )
+                            return data
+                        try:
+                            for line in text.splitlines():
+                                stripped = line.rstrip("\r")
+                                if stripped.startswith("data:"):
+                                    value = stripped[5:].lstrip(" ")
+                                    if value and _consume_stream_payload(value):
+                                        done = True
+                                        break
+                                elif stripped.startswith(":"):
+                                    continue
+                        except SchemaValidationError:
+                            if recorder is not None:
+                                recorder.record("response_body", text=text)
+                            raise
+                        if not (first_token_seen or finish_reason or done):
+                            if recorder is not None:
+                                recorder.record("response_body", text=text)
+                            raise SchemaValidationError(
+                                "LLM HTTP 200 returned an unrecognized streaming body"
+                            )
+                    else:
+                        pending_data: list[str] = []
+
+                        def _flush_event() -> bool:
+                            if not pending_data:
+                                return False
+                            raw_event = "\n".join(pending_data)
+                            pending_data.clear()
+                            return _consume_stream_payload(raw_event)
+
+                        for raw_line in response.iter_lines():
+                            if not first_token_seen and time.monotonic() > deadline:
+                                raise TimeoutError("first_token_deadline")
+                            line = raw_line.rstrip("\r")
+                            if line == "":
+                                if _flush_event():
+                                    done = True
+                                    break
+                                continue
+                            if line.startswith(":"):
+                                continue
+                            if line.startswith("data:"):
+                                pending_data.append(line[5:].lstrip(" "))
+                                continue
+                            if line.startswith(("event:", "id:", "retry:")):
+                                continue
+                            non_sse_lines.append(line)
+                        if pending_data and not done:
+                            done = _flush_event()
+                        if non_sse_lines and not chunk_count:
+                            try:
+                                data = json.loads("\n".join(non_sse_lines))
+                            except json.JSONDecodeError:
+                                data = None
+                            if isinstance(data, dict):
+                                if recorder is not None:
+                                    recorder.record("response", data=data, ignored_stream=True)
+                                return data
+            except (httpx.TimeoutException, httpx.TransportError, TimeoutError) as exc:
+                if not first_token_seen:
+                    detail = "first_token_timeout"
+                    message = f"LLM stream first-token timeout after {first_token_limit:g}s"
+                else:
+                    detail = "stream_read_or_transport_error"
+                    message = "LLM stream interrupted after first token"
+                logger.warning(
+                    "llm stream aborted stage=%s model=%s attempt=%d detail=%s "
+                    "elapsed_seconds=%.3f chunks=%d partial_content_chars=%d "
+                    "partial_reasoning_chars=%d",
+                    stage,
+                    response_model,
+                    attempt,
+                    detail,
+                    time.monotonic() - started,
+                    chunk_count,
+                    sum(len(p) for p in content_parts),
+                    sum(len(p) for p in reasoning_parts),
+                )
+                if recorder is not None:
+                    recorder.record(
+                        "partial",
+                        detail=detail,
+                        content_chars=sum(len(p) for p in content_parts),
+                        reasoning_chars=sum(len(p) for p in reasoning_parts),
+                    )
+                raise RetryableError(message) from exc
+            if not done and finish_reason is None:
+                raise RetryableError("LLM stream ended before finish_reason or [DONE]")
+            if not received_completion and not finish_reason:
+                raise RetryableError("LLM stream ended without any completion output")
+            content = "".join(content_parts)
+            reasoning = "".join(reasoning_parts)
+            refusal = "".join(refusal_parts)
+            message: dict[str, Any] = {"role": "assistant", "content": content}
+            if reasoning:
+                message["reasoning_content"] = reasoning
+            if refusal:
+                message["refusal"] = refusal
+            completion: dict[str, Any] = {
+                "id": response_id,
+                "model": response_model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": message,
+                        "finish_reason": finish_reason,
+                    }
+                ],
+            }
+            if usage is not None:
+                completion["usage"] = usage
+            if recorder is not None:
+                recorder.record(
+                    "stream_complete",
+                    content_chars=len(content),
+                    reasoning_chars=len(reasoning),
+                    refusal_chars=len(refusal),
+                    finish_reason=finish_reason,
+                    chunks=chunk_count,
+                    usage_recorded=usage is not None,
+                    first_token_seconds=first_token_seconds,
+                )
+            logger.info(
+                "llm stream complete stage=%s model=%s attempt=%d chunks=%d "
+                "content_chars=%d reasoning_chars=%d finish_reason=%s usage_recorded=%s "
+                "first_token_seconds=%s elapsed_seconds=%.3f request_id=%s",
+                stage,
+                response_model,
+                attempt,
+                chunk_count,
+                len(content),
+                len(reasoning),
+                finish_reason,
+                usage is not None,
+                f"{first_token_seconds:.3f}" if first_token_seconds is not None else "none",
+                time.monotonic() - started,
+                response_id,
+            )
+            return completion
+        except Exception as exc:
+            if recorder is not None:
+                recorder.record("error", error_type=type(exc).__name__, detail=str(exc)[:300])
+            raise
+        finally:
+            if recorder is not None:
+                recorder.close()
+
+    def _post_chat(self, payload: dict[str, Any], *, stage: str = "unknown") -> dict[str, Any]:
+        url = f"{self._base_url()}/chat/completions"
+        model = str(payload.get("model") or "")
+        stream_enabled = self.settings.stream
+        include_usage = True
+        attempts = 0
+
+        def _once() -> dict[str, Any]:
+            nonlocal stream_enabled, include_usage, attempts
+            attempts += 1
+            logger.info(
+                "llm request start stage=%s model=%s transport=%s attempt=%d",
+                stage,
+                model,
+                "sse" if stream_enabled else "json",
+                attempts,
+            )
+            if not stream_enabled:
+                return self._request_plain(url, payload, stage=stage, model=model, attempt=attempts)
+            try:
+                return self._request_stream(
+                    url,
+                    payload,
+                    stage=stage,
+                    model=model,
+                    attempt=attempts,
+                    include_usage=include_usage,
+                )
+            except _StreamOptionsUnsupported:
+                include_usage = False
+                logger.warning(
+                    "llm stream_options unsupported; retrying stream without usage option "
+                    "stage=%s model=%s attempt=%d",
+                    stage,
+                    model,
+                    attempts,
+                )
+                try:
+                    return self._request_stream(
+                        url,
+                        payload,
+                        stage=stage,
+                        model=model,
+                        attempt=attempts,
+                        include_usage=False,
+                    )
+                except _StreamUnsupported:
+                    stream_enabled = False
+                    logger.warning(
+                        "llm stream unsupported; retrying plain JSON stage=%s model=%s attempt=%d",
+                        stage,
+                        model,
+                        attempts,
+                    )
+                    return self._request_plain(
+                        url, payload, stage=stage, model=model, attempt=attempts
+                    )
+            except _StreamUnsupported:
+                stream_enabled = False
+                logger.warning(
+                    "llm stream unsupported; retrying plain JSON stage=%s model=%s attempt=%d",
+                    stage,
+                    model,
+                    attempts,
+                )
+                return self._request_plain(url, payload, stage=stage, model=model, attempt=attempts)
+
+        def _on_retry(attempt: int, exc: BaseException, delay: float) -> None:
+            logger.warning(
+                "llm retry scheduled stage=%s model=%s retry=%d error_type=%s "
+                "detail=%s delay_seconds=%.2f",
+                stage,
+                model,
+                attempt,
+                type(exc).__name__,
+                str(exc)[:200],
+                delay,
+            )
 
         try:
             return run_with_retries(
@@ -295,9 +798,16 @@ class OpenAICompatibleLLMProvider:
                 base_delay_seconds=1.0,
                 max_delay_seconds=20.0,
                 retry_on=(RetryableError,),
+                on_retry=_on_retry,
                 sleep=self._sleep,
             )
         except RetryableError as exc:
+            logger.error(
+                "llm retries exhausted stage=%s model=%s detail=%s",
+                stage,
+                model,
+                str(exc)[:200],
+            )
             raise RetryableError(str(exc)) from None
 
     def complete_structured(
@@ -363,7 +873,7 @@ class OpenAICompatibleLLMProvider:
                 self.budget.pre_check_llm(stage, prompt_est, max_out)
 
             try:
-                data = self._post_chat(payload)
+                data = self._post_chat(payload, stage=stage)
             except _ProviderHTTPError as http_err:
                 if (
                     http_err.status_code in _SCHEMA_FALLBACK_STATUSES

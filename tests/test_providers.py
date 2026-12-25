@@ -610,3 +610,337 @@ def test_hashing_mock_embedding_semantic_proxy() -> None:
     assert _cosine(v1, v2) > _cosine(v1, v3)
     assert emb.embed(["information entropy uncertainty measurement"])[0] == v1
     assert HashingMockEmbedding(dim=256).embed(["quantum particle spin tunneling"])[0] == v3
+
+
+# ---------------------------------------------------------------- streaming
+def _sse_bytes(events: list[dict], *, done: bool = True) -> bytes:
+    body = "".join(f"data: {json.dumps(event, ensure_ascii=False)}\n\n" for event in events)
+    if done:
+        body += "data: [DONE]\n\n"
+    return body.encode("utf-8")
+
+
+def _stream_events(
+    text: str,
+    *,
+    finish_reason: str | None = "stop",
+    usage: bool = True,
+    reasoning: str = "",
+) -> list[dict]:
+    split = max(1, len(text) // 2)
+    first: dict = {"content": text[:split]}
+    if reasoning:
+        first["reasoning_content"] = reasoning
+    events: list[dict] = [
+        {
+            "id": "chatcmpl-stream",
+            "model": "served-model",
+            "choices": [{"index": 0, "delta": {"role": "assistant"}}],
+        },
+        {
+            "id": "chatcmpl-stream",
+            "model": "served-model",
+            "choices": [{"index": 0, "delta": first}],
+        },
+        {
+            "choices": [
+                {"index": 0, "delta": {"content": text[split:]}, "finish_reason": finish_reason}
+            ]
+        },
+    ]
+    if usage:
+        events.append(
+            {
+                "choices": [],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 20, "total_tokens": 70},
+            }
+        )
+    return events
+
+
+def _sse_response(events: list[dict], *, done: bool = True) -> httpx.Response:
+    return httpx.Response(
+        200,
+        content=_sse_bytes(events, done=done),
+        headers={"content-type": "text/event-stream", "x-request-id": "stream-req"},
+    )
+
+
+def _jsonl_records(directory) -> list[dict]:
+    records: list[dict] = []
+    for path in sorted(directory.glob("*.jsonl")):
+        records.extend(json.loads(line) for line in path.read_text("utf-8").splitlines())
+    return records
+
+
+def test_llm_stream_assembles_chunks_usage_logs_and_private_raw_file(tmp_path, caplog) -> None:
+    import logging
+
+    caplog.set_level(logging.INFO, logger="cognitive_engine.providers.openai_compatible")
+    seen: list[dict] = []
+    answer = '{"title":"信息熵","score":0.9}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return _sse_response(_stream_events(answer, reasoning="先思考再作答"))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    budget = _budget()
+    raw_dir = tmp_path / "llm_raw"
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(),
+        budget=budget,
+        http_client=client,
+        raw_output_dir=raw_dir,
+        sleep=lambda _: None,
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "PRIVATE_PROMPT_SENTINEL"}], SampleSchema, stage="writer"
+    )
+    assert result.data.title == "信息熵"
+    assert result.data.score == pytest.approx(0.9)
+    assert len(seen) == 1
+    assert seen[0]["stream"] is True
+    assert seen[0]["stream_options"] == {"include_usage": True}
+    assert budget.ledger.total_llm_calls == 1
+    assert budget.ledger.total_tokens == 70
+
+    files = list(raw_dir.glob("*.jsonl"))
+    assert len(files) == 1 and "_writer_" in files[0].name and "_sse.jsonl" in files[0].name
+    records = _jsonl_records(raw_dir)
+    events = [r["event"] for r in records]
+    assert "request_meta" in events and "stream_chunk" in events
+    assert "stream_done" in events and "stream_complete" in events
+    chunk_deltas = [
+        r["data"]["choices"][0]["delta"]
+        for r in records
+        if r["event"] == "stream_chunk" and r["data"].get("choices")
+    ]
+    assert any(d.get("reasoning_content") == "先思考再作答" for d in chunk_deltas)
+    assert "".join(d.get("content") or "" for d in chunk_deltas) == answer
+    assert any(
+        r["event"] == "stream_chunk" and r["data"].get("usage", {}).get("total_tokens") == 70
+        for r in records
+    )
+    assert "PRIVATE_PROMPT_SENTINEL" not in files[0].read_text("utf-8")
+    assert "llm stream first_token" in caplog.text
+    assert "first_token_seconds=" in caplog.text
+    assert answer not in caplog.text
+
+
+def test_llm_stream_options_unsupported_retries_stream_without_option() -> None:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "stream_options" in body:
+            return httpx.Response(
+                400, json={"error": {"message": "Unknown parameter: stream_options"}}
+            )
+        return _sse_response(_stream_events('{"title":"ok","score":1}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="s"
+    )
+    assert result.data.title == "ok"
+    assert len(bodies) == 2
+    assert bodies[0]["stream"] is True and "stream_options" in bodies[0]
+    assert bodies[1]["stream"] is True and "stream_options" not in bodies[1]
+
+
+def test_llm_stream_unsupported_retries_plain_json_once(tmp_path) -> None:
+    bodies: list[dict] = []
+    raw_dir = tmp_path / "llm_raw"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if body.get("stream"):
+            return httpx.Response(
+                400, json={"error": {"message": "This model does not support stream"}}
+            )
+        return httpx.Response(200, json=_chat_payload('{"title":"plain","score":0.5}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+        raw_output_dir=raw_dir,
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="s"
+    )
+    assert result.data.title == "plain"
+    assert len(bodies) == 2
+    assert bodies[0]["stream"] is True
+    assert not bodies[1].get("stream")
+    raw_records = _jsonl_records(raw_dir)
+    rejected = [r for r in raw_records if r["event"] == "http_error"]
+    assert len(rejected) == 1
+    assert rejected[0]["status_code"] == 400
+    assert "does not support stream" in rejected[0]["body"]
+    assert any(r["event"] == "stream_complete" or r["event"] == "response" for r in raw_records)
+
+
+class _ClockAdvancingStream(httpx.SyncByteStream):
+    """Valid role-only SSE frame, then simulated elapsed first-token budget."""
+
+    def __init__(self, payload: bytes, clock: dict, jump: float) -> None:
+        self._payload = payload
+        self._clock = clock
+        self._jump = jump
+
+    def __iter__(self):
+        yield self._payload[:1]
+        self._clock["now"] += self._jump
+        yield self._payload[1:]
+
+    def close(self) -> None:
+        return None
+
+
+def test_llm_stream_first_token_deadline_aborts_role_only_heartbeat_and_retries(
+    monkeypatch, tmp_path
+) -> None:
+    from cognitive_engine.providers import openai_compatible as oc
+
+    clock = {"now": 100.0}
+    monkeypatch.setattr(oc.time, "monotonic", lambda: clock["now"])
+    role_only = _sse_bytes(
+        [{"choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}],
+        done=False,
+    )
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            stream=_ClockAdvancingStream(role_only, clock, 31.0),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    sleeps: list[float] = []
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=1, first_token_timeout_seconds=30),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        raw_output_dir=tmp_path,
+        sleep=sleeps.append,
+    )
+    with pytest.raises(RetryableError, match=r"first-token timeout after 30s"):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert calls == 2
+    assert len(sleeps) == 1 and 0.9 <= sleeps[0] <= 1.1
+    records = _jsonl_records(tmp_path)
+    assert any(r["event"] == "partial" and r["detail"] == "first_token_timeout" for r in records)
+    assert any(r["event"] == "error" and r["error_type"] == "RetryableError" for r in records)
+
+
+class _InterruptingStream(httpx.SyncByteStream):
+    def __init__(self, first: bytes) -> None:
+        self._first = first
+
+    def __iter__(self):
+        yield self._first
+        raise httpx.ReadTimeout("simulated mid-stream timeout")
+
+    def close(self) -> None:
+        return None
+
+
+def test_llm_stream_midstream_timeout_preserves_partial_and_discards_it_on_retry(tmp_path) -> None:
+    calls = 0
+    first_event = _sse_bytes(
+        [
+            {
+                "choices": [
+                    {"index": 0, "delta": {"content": '{"title":"half'}, "finish_reason": None}
+                ]
+            }
+        ],
+        done=False,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(
+                200,
+                stream=_InterruptingStream(first_event),
+                headers={"content-type": "text/event-stream"},
+            )
+        return _sse_response(_stream_events('{"title":"recovered","score":0.8}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=1),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        raw_output_dir=tmp_path / "raw",
+        sleep=lambda _: None,
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+    )
+    assert result.data.title == "recovered"
+    assert calls == 2
+    records = _jsonl_records(tmp_path / "raw")
+    assert any(
+        r["event"] == "stream_chunk"
+        and r["data"]["choices"][0]["delta"].get("content") == '{"title":"half'
+        for r in records
+    )
+    assert any(
+        r["event"] == "partial" and r["detail"] == "stream_read_or_transport_error" for r in records
+    )
+    assert len(list((tmp_path / "raw").glob("*.jsonl"))) == 2
+
+
+def test_llm_stream_without_finish_or_done_is_truncated_and_retried() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _sse_response(
+            _stream_events('{"title":"incomplete","score":0.1}', finish_reason=None), done=False
+        )
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(RetryableError, match="before finish_reason or \\[DONE\\]"):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert calls == 1
+
+
+def test_llm_stream_refusal_fails_fast_without_retry() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _sse_response(_stream_events("I'm sorry, but I can't assist with that."))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=2),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(ModelRefusalError):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert calls == 1

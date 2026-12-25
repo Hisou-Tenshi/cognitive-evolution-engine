@@ -364,9 +364,18 @@ def test_happy_path_dry_run_exact_calls_and_zero_public_write(
     assert state.budget.total_llm_calls > 0
     assert state.budget.total_tokens > 0
 
-    _assert_run_invariants(
-        public_repo_dir, pipe.run_store.run_dir(out.run_id), state.model_dump(mode="json")
-    )
+    run_dir = pipe.run_store.run_dir(out.run_id)
+    engine_log = run_dir / "engine.log"
+    assert engine_log.is_file()
+    assert engine_log.stat().st_mode & 0o777 == 0o600
+    log_text = engine_log.read_text("utf-8")
+    assert f"pipeline run start run_id={out.run_id}" in log_text
+    assert "stage=writer" in log_text
+    assert f"pipeline stage loop complete run_id={out.run_id}" in log_text
+    # Raw exchange capture belongs to this run's private directory even for mocked providers.
+    assert (run_dir / "llm_raw").is_dir()
+
+    _assert_run_invariants(public_repo_dir, run_dir, state.model_dump(mode="json"))
 
 
 def test_non_dry_run_publishes_atomically_and_daily_skip_guard(

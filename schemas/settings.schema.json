@@ -322,6 +322,13 @@
           "title": "Fallback To Default",
           "type": "boolean"
         },
+        "first_token_timeout_seconds": {
+          "default": 30.0,
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "title": "First Token Timeout Seconds",
+          "type": "number"
+        },
         "max_output_tokens": {
           "default": 8192,
           "exclusiveMinimum": 0,
@@ -362,6 +369,11 @@
           },
           "title": "Stage Overrides",
           "type": "object"
+        },
+        "stream": {
+          "default": true,
+          "title": "Stream",
+          "type": "boolean"
         },
         "supports_json_schema": {
           "default": true,

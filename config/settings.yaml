@@ -21,6 +21,8 @@ llm:
   temperature: 0.4                       # Float in [0, 2] or null (omit parameter for reasoning models)
   max_output_tokens: 32768                  # reasoning models count thinking tokens here; 8192 truncates long writer output
   timeout_seconds: 300                  # 长上下文修订/推理输出需要更长的读超时；可用 LLM_TIMEOUT_SECONDS 覆盖
+  stream: true                          # 优先使用 SSE 流式；LLM_STREAM=false 可关闭
+  first_token_timeout_seconds: 30       # 流式首字等待上限；超时立即中止本次请求并重试下一次
   max_retries: 2
   schema_parse_retries: 1
   supports_json_schema: true

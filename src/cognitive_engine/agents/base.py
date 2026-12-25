@@ -84,6 +84,8 @@ class AgentStage:
         self.fallback_log: list[dict[str, Any]] = []
         # Optional hook set by the orchestrator to persist context snapshots privately.
         self.context_sink: Callable[[str, Mapping[str, Any]], None] | None = None
+        # Set by the pipeline after run_dir is known. Raw exchanges stay private.
+        self.raw_output_dir: Path | None = None
 
     def _load_prompt(self, prompt_name: str) -> str:
         if prompt_name not in self._prompt_cache:
@@ -93,12 +95,19 @@ class AgentStage:
             self._prompt_cache[prompt_name] = path.read_text(encoding="utf-8")
         return self._prompt_cache[prompt_name]
 
-    @staticmethod
-    def _client_cache_key(cfg: LLMSettings) -> tuple[Any, ...]:
+    def _client_cache_key(self, cfg: LLMSettings) -> tuple[Any, ...]:
         key_hash = (
             sha256_text(cfg.api_key.get_secret_value())[:16] if cfg.api_key is not None else None
         )
-        return (cfg.provider, cfg.base_url, cfg.model, key_hash, cfg.max_output_tokens)
+        raw_dir = str(self.raw_output_dir) if self.raw_output_dir is not None else None
+        return (
+            cfg.provider,
+            cfg.base_url,
+            cfg.model,
+            key_hash,
+            cfg.max_output_tokens,
+            raw_dir,
+        )
 
     def _get_client(self, llm_cfg: LLMSettings, stage_key: str) -> Any:
         if self._client_factory is not None:
@@ -109,7 +118,10 @@ class AgentStage:
         key = self._client_cache_key(llm_cfg)
         if key not in self._default_clients:
             self._default_clients[key] = OpenAICompatibleLLMProvider(
-                llm_cfg, budget=self.budget, sleep=self._sleep
+                llm_cfg,
+                budget=self.budget,
+                sleep=self._sleep,
+                raw_output_dir=self.raw_output_dir,
             )
         return self._default_clients[key]
 
@@ -189,6 +201,14 @@ class AgentStage:
 
         for attempt in range(_MAX_OUTER_SCHEMA_ATTEMPTS):
             client = self._get_client(cfg, stage_key)
+            logger.info(
+                "agent request start stage=%s model=%s outer_attempt=%d/%d fallback=%s",
+                stage_key,
+                cfg.model,
+                attempt + 1,
+                _MAX_OUTER_SCHEMA_ATTEMPTS,
+                fallback_used,
+            )
 
             def _call(client: Any = client, messages: list[dict[str, str]] = messages) -> Any:
                 return client.complete_structured(
@@ -206,7 +226,25 @@ class AgentStage:
                 result = _call()
             except (SchemaValidationError, ValueError) as exc:
                 last_error, last_reason = self._as_schema_error(exc)
+                logger.warning(
+                    "agent output contract failed stage=%s model=%s outer_attempt=%d/%d reason=%s",
+                    stage_key,
+                    cfg.model,
+                    attempt + 1,
+                    _MAX_OUTER_SCHEMA_ATTEMPTS,
+                    last_reason[:240],
+                )
             else:
+                logger.info(
+                    "agent request complete stage=%s model=%s model_used=%s "
+                    "outer_attempt=%d/%d fallback=%s",
+                    stage_key,
+                    cfg.model,
+                    getattr(result, "model", cfg.model),
+                    attempt + 1,
+                    _MAX_OUTER_SCHEMA_ATTEMPTS,
+                    fallback_used,
+                )
                 self.call_log.append(
                     {
                         "stage": stage_key,
@@ -225,6 +263,15 @@ class AgentStage:
                     return data
                 except (SchemaValidationError, ValueError) as exc:
                     last_error, last_reason = self._as_schema_error(exc)
+                    logger.warning(
+                        "agent post-validation failed stage=%s model=%s outer_attempt=%d/%d "
+                        "reason=%s",
+                        stage_key,
+                        cfg.model,
+                        attempt + 1,
+                        _MAX_OUTER_SCHEMA_ATTEMPTS,
+                        last_reason[:240],
+                    )
 
             if attempt + 1 < _MAX_OUTER_SCHEMA_ATTEMPTS:
                 messages = [
@@ -239,10 +286,18 @@ class AgentStage:
                     },
                 ]
 
-        raise SchemaValidationError(
+        final_error = SchemaValidationError(
             f"Agent '{stage_key}' failed structured/contract validation after "
             f"{_MAX_OUTER_SCHEMA_ATTEMPTS} attempts: {last_error}"
-        ) from last_error
+        )
+        logger.error(
+            "agent output validation exhausted stage=%s model=%s attempts=%d reason=%s",
+            stage_key,
+            cfg.model,
+            _MAX_OUTER_SCHEMA_ATTEMPTS,
+            last_reason[:240],
+        )
+        raise final_error from last_error
 
     def run_structured(
         self,

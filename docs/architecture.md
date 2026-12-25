@@ -570,6 +570,8 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
   - `runs/<run_id>/state.json`：完整 `RunState`（阶段状态、`input_hash`、`replan_count`、`revision_count`、`BudgetLedger`、`git_status`、`private_git_status`）。
   - `runs/<run_id>/artifacts/<stage>.json`：各阶段通过 Schema 校验的输出（供独立恢复/重放）。
   - `runs/<run_id>/events.jsonl`：追加写详细事件日志（**即使存私有仓，也统一走 PrivacyGuard 脱敏 API Key/Token，且敏感用户内容只存于结构化 JSON 文件而不冗余刷进日志文本**）。
+  - `runs/<run_id>/engine.log`：本次运行的追加写运行日志（权限 `0600`），同时镜像到 CLI/Actions stderr；只记录阶段、模型、传输方式、尝试/重试、首字延迟、耗时、分片数、token 用量等运维元数据，以及脱敏后的错误类型，不记录提示词或模型逐字正文。
+  - `runs/<run_id>/llm_raw/<UTC时间>_<序号>_<阶段>_<模型>_<sse|json>.jsonl`：**每次实际 HTTP 尝试**一个独立文件（权限 `0600`），写入该次模型回传：流式时逐 chunk 即时追加原始 SSE JSON（含 `reasoning_content` / `refusal` / usage / finish_reason 等），普通响应保存完整 JSON；失败时保留到中断点为止的 partial 与错误元数据。它们包含模型输出的完整原文，只存私有状态仓的对应 run，绝不上传公开仓或写入 Actions 标准日志；诊断文件 I/O 失败只 warning，不拖垮模型请求。
 
 ### 12.2 独立执行、恢复与跨仓对账
 
@@ -666,6 +668,8 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
    - GitHub Actions Step Summary（`$GITHUB_STEP_SUMMARY`）也只写公开文章标题/ID、公开统计指标、token 用量与状态，不写画像变化细节或答题正确率明细。
    - 单元测试 `tests/test_privacy_logging.py` 使用“蜜罐隐私数据”（如把模拟用户私有备注 `MY_SECRET_NOTE_DO_NOT_LEAK`、伪造 token `ghp_FAKESECRETTOKEN1234567890` 放入私有仓文件、API 报错响应体、git stderr URL），触发正常流程、异常抛出、子进程失败、HTTP 400 四条路径，捕获全部 stdout/stderr/logging 输出，**断言任何一处均不包含蜜罐明文**。
 
+**流式详细日志的边界（2026-12-25）**：`engine.log` 与 stderr 的模型调用日志仍只包含固定运维字段（stage/model/transport/attempt、首字和总耗时、chunks、usage、finish_reason、请求 ID）与截断后的异常类型/内部错误文案；经运行级 `PrivacyGuard`（含运行目录与配置密钥）使用 `RedactingFormatter` 脱敏。逐字响应正文只进入私有 `llm_raw/`，不进入 `engine.log`、stderr、Actions 上传日志或 `fallback_log.reason`；raw 文件不保存 prompt/Authorization。需要排查模型输出时，只从受控的本机/私有仓 run 目录读取这些 JSONL，不应把正文复制到公开 issue、Actions 日志或提交。
+
 ### 13.4 公开产物门禁的隐私检查
 
 `publishing/gates.py` 增加 `privacy_leak_check`：
@@ -757,6 +761,8 @@ llm:
   temperature: 0.4                      # 可设 null 兼容推理模型
   max_output_tokens: 32768             # 推理模型（如 deepseek-v4.1-flash）思考 token 计入上限，8192 会截断长文输出
   timeout_seconds: 300                 # 单次 HTTP 请求读超时；长上下文修订输出需要更长等待；可用 LLM_TIMEOUT_SECONDS 覆盖
+  stream: true                          # 默认使用 OpenAI 兼容 SSE 流式；可用 LLM_STREAM=false 显式关闭
+  first_token_timeout_seconds: 30       # 首个可见输出（content/reasoning/refusal/tool_calls）的等待上限；超时立即中止并退避重试
   max_retries: 2                       # 仅 provider 层：瞬时 HTTP/网络错误指数退避重试；可用 LLM_MAX_RETRIES 覆盖
   supports_json_schema: true
   fallback_to_default: true            # 基础 llm（DeepSeek）作为全阶段最终兜底
@@ -1004,6 +1010,13 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - `OpenAICompatibleLLMProvider.complete_structured` 在每次 HTTP 200 响应后、JSON 解析前调用 `budget.pre_check_llm`（尝试前）与 `budget.record_llm_usage`（响应后）；`ScriptedMockLLM` 绑定 `budget` 时同样只在成功响应后记 `record_llm_usage`（Schema 失败前不记成功用量，但已预检额度）。
 - `AgentStage` **绝不自行重复调用 `record_llm_usage`**；注入的 `client_factory` 返回对象若有 `budget` 属性会被绑定到运行级 `self.budget`。因此同一 Run 内多次尝试与外层 Schema 重试的用量不会重复或漏记。
 - 重试优先级：**`BudgetExceededError` 永不重试**；外层 Schema/契约/post_validator 失败最多 2 次尝试（初稿 1 + 修正 1，第二次可能直接被阶段/总量硬顶拦截为 `BudgetExceededError`，测试已覆盖）；瞬时 HTTP/网络错误只在 `OpenAICompatibleLLMProvider._post_chat` 内以 `run_with_retries(max_retries=settings.max_retries, base=1s, max=20s)` 重试，耗尽后 `RetryableError` 直接触发一次 base-LLM 回退；`ModelRefusalError`（HTTP 200 的 `message.refusal`、`finish_reason=content_filter`、或短非 JSON 中英文自然语言拒绝）与 `FatalError`（401/403/404 等）、`ConfigError` 立即抛出/回退，不耗尽重试。合法的 JSON 字段中出现“抱歉/无法协助”等字眼绝不被误判为拒绝。拒绝文本只在内存中用于判别，不写入异常、日志或 `fallback_log.reason`。
+
+### 22.3.1 流式、首字超时与协议降级（2026-12-25）
+
+- **默认流式**：`llm.stream=true` 时 `_post_chat` 以 `stream=true` + `stream_options.include_usage=true` 发请求，把 SSE `data:` 事件中的 `content` 分片拼回一次完整 Chat Completions 响应；`reasoning_content` 单独聚合保留（不混入最终 JSON），`refusal`、`finish_reason`、`usage` 与请求/响应 ID 照常进入下游解析和预算记账。仅角色声明、空 delta 或 SSE 注释心跳不算首个可见 token。
+- **首字超时**：`first_token_timeout_seconds`（默认 30 秒，`LLM_FIRST_TOKEN_TIMEOUT_SECONDS` 覆盖）自本次尝试发起计时，不因 role-only 事件或心跳重置。读超时取 `min(timeout_seconds, first_token_timeout_seconds)`，另有单调时钟 wall-clock deadline 防止持续心跳绕过；无可见首 token 到点立即关闭流、把 partial 保存在本次 raw 文件并抛 `RetryableError`，按 `LLM_MAX_RETRIES` 做 1s 起、上限 20s 的指数退避后试下一次，耗尽才走既有 Agent 层基础模型回退。有首 token 后若中途超时/传输断开、无 `finish_reason` 且无 `[DONE]`、或结束仍无任何完成输出，也按可重试失败保存 partial 并丢弃该次拼接内容，下一次只用新尝试的完整输出，绝不拼接两次残缺文本。
+- **网关兼容降级**：有些网关拒绝 `stream_options`，此时只在本次有界调用内去掉该选项并继续流式（可能无 usage，后续按估算记账）；只有 HTTP 400/422 明确拒绝 `stream`/流式参数时才把本次（以及同一 `_post_chat` 内的后续重试）改为普通 JSON 请求。`response_format`/schema 不兼容仍优先走既有 `json_schema → json_object → prompt` 格式降级，不误判成流式不支持。HTTP 200 却忽略 `stream=true` 返回普通 JSON completion 时直接兼容解析。401/403/404 等继续立即 FatalError/基础回退；HTTP 200 的流式 refusal/content_filter/拒绝文本仍立即 `ModelRefusalError`，不重试。
+- **观测与隐私**：每个 HTTP attempt（含被拒/中途断开/协议降级）都有私有 raw JSONL 与 `engine.log` 运维元数据；正常流式日志记录首字延迟、完成耗时、chunks、字符数和 usage 是否记录。测试覆盖 SSE 拼装/reasoning/usage、raw 逐字落盘且不含 prompt、`stream_options` 降级、流式不支持降级、role-only 首字超时重试、中途断开丢 partial、无结束标记截断重试和拒绝不重试；可运行 `pytest tests/test_providers.py -q`。
 
 ### 22.4 Context Assembly 与画像隔离（`core/context.py`）
 

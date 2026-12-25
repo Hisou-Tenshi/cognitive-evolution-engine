@@ -129,6 +129,11 @@ class LLMSettings(SettingsModel):
     temperature: float | None = Field(default=0.4, ge=0.0, le=2.0)
     max_output_tokens: int = Field(default=8192, gt=0, le=128000)
     timeout_seconds: float = Field(default=300.0, gt=0)
+    # Prefer OpenAI-compatible SSE streaming.  A gateway that explicitly rejects the
+    # stream parameter/stream_options still gets a normal JSON-completion fallback.
+    stream: bool = True
+    # Abort and retry when no visible output token arrives within this many seconds.
+    first_token_timeout_seconds: float = Field(default=30.0, gt=0, le=600)
     max_retries: int = Field(default=2, ge=0, le=5)
     schema_parse_retries: int = Field(default=1, ge=0, le=3)
     supports_json_schema: bool = True
