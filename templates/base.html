@@ -21,13 +21,13 @@
 
   <header class="masthead">
     <div class="wrap masthead-inner">
-      <a class="brand" href="{{ site.root }}/" aria-label="全人類の緋想天 · 认知演化引擎 Horizons · 返回首页">
-        <span class="brand-origin">
+      <div class="brand">
+        <a class="brand-origin" href="https://hisoutenshi.uk/" aria-label="全人類の緋想天 · 前往主站首页">
           <span class="brand-torii" aria-hidden="true"></span>
           <span class="brand-origin-name" lang="ja">全人類の緋想天</span>
-        </span>
+        </a>
         <span class="brand-divider" aria-hidden="true"></span>
-        <span class="brand-current">
+        <a class="brand-current" href="{{ site.root }}/" aria-label="认知演化引擎 Horizons · 返回首页">
           <svg class="brand-mark" viewBox="0 0 36 36" width="36" height="36" aria-hidden="true" focusable="false">
             <path d="M3 24h30" fill="none" stroke="currentColor" stroke-width="2.6"/>
             <path class="brand-sun" d="M9 24a9 9 0 0 1 18 0Z" fill="currentColor"/>
@@ -38,8 +38,8 @@
             <span class="brand-zh">认知演化引擎</span>
             <span class="brand-en" lang="en">Horizons · Cognitive Evolution Engine</span>
           </span>
-        </span>
-      </a>
+        </a>
+      </div>
       <p class="masthead-note">
         <span class="masthead-edition">每日一刊</span>
         {% if site.generated_at %}<span class="masthead-date"><time datetime="{{ site.generated_at }}">{{ site.generated_at[:10]|replace('-', '.') }}</time></span>{% endif %}

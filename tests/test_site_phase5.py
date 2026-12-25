@@ -264,6 +264,11 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert re.search(r'href="/horizons/static/css/style\.css\?v=[0-9a-f]{8}"', index_html)
     assert re.search(r'src="/horizons/static/js/site\.js\?v=[0-9a-f]{8}"', index_html)
     assert "/horizons/articles/20261222-second-article/" in index_html
+    # Masthead brand is split at the divider: the main-site mark goes to the root domain,
+    # while the Horizons mark returns to the Horizons home page.
+    assert 'class="brand-origin" href="https://hisoutenshi.uk/"' in index_html
+    assert 'class="brand-current" href="/horizons/"' in index_html
+    assert '<a class="brand"' not in index_html
 
 
 def test_empty_public_data_builds_gracefully(
