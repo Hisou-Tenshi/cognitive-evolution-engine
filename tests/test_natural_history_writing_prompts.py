@@ -100,6 +100,11 @@ def test_spec_conflict_lets_writer_replace_misleading_teaching_items(
     assert "把相关性、排除单一替代因素、个别实验误当成因果或普遍证明" in writer
     assert "不要为了凑数量保留" in INSTRUCTION_RECALIBRATE_PLAN
     assert "current_draft 不是证据" in INSTRUCTION_RECALIBRATE_PLAN
+    # Recalibration repeatedly returned substantive but overlong objectives; make the
+    # per-item character budget explicit instead of relying on schema field names alone.
+    assert "每条含标点不超过 120 字符" in INSTRUCTION_RECALIBRATE_PLAN
+    assert "目标 60~110 字符" in INSTRUCTION_RECALIBRATE_PLAN
+    assert "输出前逐条数长度" in INSTRUCTION_RECALIBRATE_PLAN
     assert "证据、因果准确性和常识优先于 `teaching_spec`" in reviewer
     assert "不是必须逐条保留或证明的清单" in reviewer
     assert "由 Writer 在 `revised_teaching_spec` 中删除、弱化或修正该条" in reviewer

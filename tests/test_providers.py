@@ -6,7 +6,7 @@ import traceback
 
 import httpx
 import pytest
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from cognitive_engine.core.budget import BudgetGuard, BudgetLimits
 from cognitive_engine.core.config import EmbeddingSettings, LLMSettings
@@ -22,6 +22,7 @@ from cognitive_engine.providers.mock import HashingMockEmbedding, ScriptedMockLL
 from cognitive_engine.providers.openai_compatible import (
     OpenAICompatibleEmbeddingProvider,
     OpenAICompatibleLLMProvider,
+    _summarize_validation_error,
 )
 
 
@@ -30,6 +31,59 @@ class SampleSchema(BaseModel):
 
     title: str
     score: float
+
+
+def test_validation_summary_keeps_constraint_without_echoing_rejected_value() -> None:
+    class LengthChecked(BaseModel):
+        objective: str
+
+        @model_validator(mode="after")
+        def objective_limit(self) -> LengthChecked:
+            if len(self.objective) > 120:
+                raise ValueError(f"objective item length must be 5..120: {self.objective!r}")
+            return self
+
+    private_sentinel = "PRIVATE_MODEL_TEXT_" * 12
+    with pytest.raises(ValidationError) as caught:
+        LengthChecked.model_validate({"objective": private_sentinel})
+
+    summary = _summarize_validation_error(caught.value)
+    assert summary == "<model>:value_error:objective item length must be 5..120"
+    assert private_sentinel not in summary
+
+
+def test_validation_repair_hint_names_the_violated_length_limit() -> None:
+    class LengthChecked(BaseModel):
+        objective: str
+
+        @model_validator(mode="after")
+        def objective_limit(self) -> LengthChecked:
+            if len(self.objective) > 120:
+                raise ValueError(f"objective item length must be 5..120: {self.objective!r}")
+            return self
+
+    requests: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        oversized = "过长的学习目标" * 20
+        return httpx.Response(200, json=_chat_payload(json.dumps({"objective": oversized})))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(schema_parse_retries=1), http_client=client
+    )
+    with pytest.raises(SchemaValidationError, match="objective item length must be 5..120"):
+        provider.complete_structured(
+            [{"role": "user", "content": "Return one concise objective."}],
+            LengthChecked,
+            stage="learning_plan",
+        )
+
+    assert len(requests) == 2
+    repair_hint = requests[1]["messages"][-1]["content"]
+    assert "<model>:value_error:objective item length must be 5..120" in repair_hint
+    assert "过长的学习目标过长的学习目标" not in repair_hint
 
 
 def _chat_payload(content: str, include_usage: bool = True) -> dict:

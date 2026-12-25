@@ -100,6 +100,10 @@ INSTRUCTION_RECALIBRATE_PLAN = (
     "learning_plan 必须完整包含以下五个字段，一个都不能省：core_thesis、core_questions、"
     "learning_objectives、research_focus、causal_chain_sketch；其中 research_focus 必须有 3~8 条、"
     "每条 4~120 字且互不重复，即使研究已经完成、它只保留为计划记录，也绝不能省略、置空或写成 null。"
+    "尤其注意 learning_objectives 必须是 3~5 条可以独立检验的短句，每条含标点不超过 120 字符"
+    "（目标 60~110 字符）；只写一个学习结果，不要把审稿意见整段或多项解释挤进同一条。"
+    "core_questions 每条 5~150 字符，causal_chain_sketch 不超过 500 字符；"
+    "输出前逐条数长度，超长的改短，重复的合并或替换。"
     "遵守 LearningPlan、TeachingSpec 的全部长度、数量、唯一性与枚举约束；不要改变候选主题标签、"
     "question_plan 的题型/维度，也不要输出 Markdown 或解释文字。"
 )

@@ -227,8 +227,15 @@ def _escape_inner_json_quotes(text: str) -> str:
 def _summarize_validation_error(exc: ValidationError) -> str:
     items: list[str] = []
     for err in exc.errors()[:5]:
-        loc = ".".join(str(p) for p in err.get("loc", ()))
-        items.append(f"{loc}:{err.get('type', 'invalid')}")
+        loc = ".".join(str(p) for p in err.get("loc", ())) or "<model>"
+        # Keep the constraint in the repair hint, not just an opaque error type. Models
+        # cannot reliably fix a length/count violation when all they receive is
+        # ``learning_plan:value_error``. Omit the offending value (and the input dump):
+        # it can be large, and the same metadata is also used in redacted run logs.
+        message = str(err.get("msg", "")).removeprefix("Value error, ")
+        message = message.split(": '", 1)[0].replace("\n", " ").strip()[:180]
+        detail = f":{message}" if message else ""
+        items.append(f"{loc}:{err.get('type', 'invalid')}{detail}")
     return ", ".join(items) or "schema_mismatch"
 
 
