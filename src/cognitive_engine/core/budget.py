@@ -46,8 +46,8 @@ def default_per_stage_limits() -> dict[str, int]:
         "value_assess": 6,  # initial (+ replan batch), format/contract repair + fallback
         "dedup_judge": 6,  # initial (+ replan batch), format/contract repair + fallback
         "zpd": 3,  # at most zpd_top_k (3) candidates assessed once each
-        # initial (+ replan) + one compact evidence recalibration with repair/fallback headroom
-        "learning_plan": 10,
+        # initial (+ replan) + targeted evidence recalibrations, including fresh review conflicts
+        "learning_plan": 16,
         "research_plan": 4,  # initial + <=1 on replan, with repair/fallback headroom
         # Evidence synthesis is the largest structured contract; real runs may need
         # provider-internal format repair, an outer contract repair, and a replan.

@@ -13,6 +13,7 @@ Scope & isolation guarantees:
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -135,6 +136,41 @@ def _redact(text: str, secrets: Sequence[str]) -> str:
         if s and len(s) >= 4:
             out = out.replace(s, "***REDACTED***")
     return out[:600]
+
+
+_PLAN_CONFLICT_PATTERN = re.compile(
+    r"(?:"
+    r"teaching[_\s-]?spec|intuition[_\s-]?anchors?|learning[_\s-]?(?:objectives?|plan)|"
+    r"core[_\s-]?thesis|plan[_\s-]?amendment|recalibrat\w*|"
+    r"derivation_depth|formalism_level|case_complexity|preempt\w*|prerequisites_to_bridge|"
+    r"教学规格|教学提示|教学目标|学习目标|学习计划|核心论点|核心命题|教学锚点|直觉锚点|"
+    r"认知锚点|锚点|重校准|先修桥"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def review_requires_plan_recalibration(report: ReviewReport) -> bool:
+    """Return whether a content review warrants a fresh compact plan/spec amendment.
+
+    Any critical/major content issue can expose a thesis, learning objective or teaching
+    constraint that the current plan still encodes; real reviews described a misleading
+    "hourglass" anchor without naming ``teaching_spec``. A fresh compact PlanAmendment is
+    cheaper than another full-draft loop over the stale constraints. Minor issues only trigger
+    when they explicitly name a plan/spec field or teaching constraint. Pure code hard-gate
+    reports are excluded: they describe fixable draft defects, not an evidence interpretation.
+    """
+    if report.verdict != "revise" or report.code_override_reason == "code_hard_gate_failed":
+        return False
+    for issue in report.issues:
+        if issue.category == "code_hard_gate":
+            continue
+        if issue.severity in {"critical", "major"}:
+            return True
+        text = f"{issue.category}\n{issue.description}\n{issue.suggestion}"
+        if _PLAN_CONFLICT_PATTERN.search(text):
+            return True
+    return False
 
 
 class _RunContext:
@@ -1001,16 +1037,19 @@ class DailyPipeline:
         current_draft: DraftArticle,
         review_report: ReviewReport,
         paths: list[str],
+        force: bool = False,
     ) -> tuple[LearningPlan, TeachingSpec]:
-        """Force one compact plan/spec replacement before evidence-driven revisions.
+        """Replace the plan/spec when evidence or a fresh review conflicts with it.
 
         The initial plan must be written before research. Optional plan fields on the huge
         DraftArticle are not reliable enough (a real writer returned both as null while
-        retaining the stale thesis). Once per run, when a revision is required and the plan
-        has not already been amended, ask for a small PlanAmendment instead. Persist it so
-        Reviewer, hard gates and all later revisions use the evidence-calibrated version.
+        retaining the stale thesis). Use a small PlanAmendment before the first revision.
+        Even after calibration, a later review can uncover a new conflict in the teaching
+        spec; ``force`` then asks for another compact amendment instead of looping Writer and
+        Reviewer over the stale constraints. Persist every amendment so all later stages use
+        the current plan/spec.
         """
-        if doc.get("plan_evidence_calibrated"):
+        if doc.get("plan_evidence_calibrated") and not force:
             return learning_plan, teaching_spec
         amendment = ctx.writer.recalibrate_plan(
             candidate,
@@ -1095,6 +1134,7 @@ class DailyPipeline:
                 current_draft=draft,
                 review_report=pending_report,
                 paths=paths,
+                force=review_requires_plan_recalibration(pending_report),
             )
             self._patch_fields(ctx.run_id, revision_count=st.revision_count + 1)
             draft = ctx.writer.revise(
@@ -1153,6 +1193,7 @@ class DailyPipeline:
                     current_draft=draft,
                     review_report=report,
                     paths=paths,
+                    force=review_requires_plan_recalibration(report),
                 )
                 self._patch_fields(ctx.run_id, revision_count=st.revision_count + 1)
                 draft = ctx.writer.revise(

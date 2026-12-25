@@ -33,7 +33,7 @@ from tests.workflow_helpers import (
 from cognitive_engine.core.budget import default_per_stage_limits
 from cognitive_engine.core.config import Settings, load_disciplines, load_settings
 from cognitive_engine.core.errors import BudgetExceededError, StateTransitionError
-from cognitive_engine.core.pipeline import DailyPipeline
+from cognitive_engine.core.pipeline import DailyPipeline, review_requires_plan_recalibration
 from cognitive_engine.feedback.store import FeedbackStore
 from cognitive_engine.knowledge.articles import ArticleStore
 from cognitive_engine.knowledge.store import KnowledgeStore
@@ -51,7 +51,7 @@ from cognitive_engine.schemas.feedback import (
     DomainProfile,
     SignalEvent,
 )
-from cognitive_engine.schemas.workflow import CandidateBatch, PlanAmendment
+from cognitive_engine.schemas.workflow import CandidateBatch, PlanAmendment, ReviewIssue
 from cognitive_engine.selection.taxonomy import Taxonomy
 from cognitive_engine.utils.jsonio import atomic_write_json
 from cognitive_engine.utils.time import utc_now_iso
@@ -586,6 +586,125 @@ def test_forced_plan_recalibration_before_revision_persists_and_reaches_reviewer
     assert len(router._shared_mock.calls_for_stage("learning_plan")) == 2
     # Initial draft + one revision; calibration is charged to learning_plan instead.
     assert router.stage_calls["writer"] == 2
+
+
+def test_later_review_conflict_forces_recalibration_after_initial_calibration(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
+):
+    """A calibrated plan can still conflict with a later review; force a fresh amendment."""
+    router = MockRouter()
+    orig_handle = router._handle
+    old_thesis = make_learning_plan().core_thesis
+    calibrated_theses = [f"{old_thesis}（第{idx}版证据校准）" for idx in (1, 2)]
+    seen: dict[str, list[Any]] = {
+        "plan_inputs": [],
+        "writer_theses": [],
+        "reviewer_anchors": [],
+    }
+
+    def _later_conflict_handle(call_index, stage, messages, response_model):
+        payload = user_json(messages)
+        if stage == "learning_plan" and response_model is PlanAmendment:
+            seen["plan_inputs"].append(payload["core_thesis"])
+            idx = len(seen["plan_inputs"])
+            plan = make_learning_plan().model_copy(
+                update={"core_thesis": calibrated_theses[idx - 1]}
+            )
+            spec = make_teaching_spec().model_copy(
+                update={"intuition_anchors": [f"仅用于读响应门槛的比喻（第{idx}版）"]}
+            )
+            return PlanAmendment(learning_plan=plan, teaching_spec=spec)
+        if stage == "writer":
+            seen["writer_theses"].append(payload["core_thesis"])
+        if stage == "reviewer":
+            seen["reviewer_anchors"].append(list(payload["teaching_spec"]["intuition_anchors"]))
+            qids = [q["question_id"] for q in payload["question_plan"]]
+            if len(seen["reviewer_anchors"]) <= 2:
+                report = make_review_report("revise", qids)
+                issue = ReviewIssue(
+                    severity="major",
+                    category="临界夜长与计时机制",
+                    description="沙漏段容易让读者误以为实验已证实植物靠累加连续黑暗计时。",
+                    suggestion="用沙漏只说明如何读响应门槛，并说明内部计时机制仍未获验证。",
+                )
+                return report.model_copy(update={"issues": [issue]})
+            return make_review_report("pass", qids)
+        return orig_handle(call_index, stage, messages, response_model)
+
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+    router._shared_mock._handler = _later_conflict_handle
+    out = pipe.run(target_date=DATE, dry_run=True)
+
+    assert out.status == RunStatus.COMPLETED, out.error_summary
+    assert out.revision_count == 2
+    assert seen["plan_inputs"] == [old_thesis, calibrated_theses[0]]
+    assert seen["writer_theses"] == [old_thesis, calibrated_theses[0], calibrated_theses[1]]
+    assert seen["reviewer_anchors"] == [
+        ["用地图比例尺理解尺度缩放"],
+        ["仅用于读响应门槛的比喻（第1版）"],
+        ["仅用于读响应门槛的比喻（第2版）"],
+    ]
+    # Initial plan + two compact amendments (the second happens despite calibrated=True).
+    assert len(router._shared_mock.calls_for_stage("learning_plan")) == 3
+    plan_doc = pipe.run_store.load_artifact(out.run_id, "selection_plan.json")
+    assert plan_doc["learning_plan"]["core_thesis"] == calibrated_theses[1]
+    assert plan_doc["teaching_spec"]["intuition_anchors"] == ["仅用于读响应门槛的比喻（第2版）"]
+    assert plan_doc["plan_evidence_calibrated"] is True
+    final_draft = pipe.run_store.load_artifact(out.run_id, "draft_final.json")
+    assert final_draft["revised_teaching_spec"] is None
+
+
+def test_plan_conflict_detector_targets_content_review_plan_issues() -> None:
+    qids = ["q1", "q2", "q3", "q4", "q5", "q6"]
+    base = make_review_report("revise", qids)
+    spec_issue = ReviewIssue(
+        severity="minor",
+        category="教学提示超出证据",
+        description="教学提示把待检验的比喻写成已证实机制。",
+        suggestion="在 revised_teaching_spec 中删除该直觉锚点。",
+    )
+    body_issue = ReviewIssue(
+        severity="minor",
+        category="措辞",
+        description="这句话读起来太长。",
+        suggestion="拆成两句。",
+    )
+    major_without_keyword = ReviewIssue(
+        severity="major",
+        category="临界夜长与计时机制",
+        description="沙漏段容易让读者误以为实验已证实植物靠累加连续黑暗计时。",
+        suggestion="用沙漏只说明如何读响应门槛。",
+    )
+    assert review_requires_plan_recalibration(
+        base.model_copy(update={"issues": [major_without_keyword]})
+    )
+    assert review_requires_plan_recalibration(base.model_copy(update={"issues": [spec_issue]}))
+    assert review_requires_plan_recalibration(
+        base.model_copy(
+            update={
+                "issues": [
+                    ReviewIssue(
+                        severity="major",
+                        category="core_thesis",
+                        description="The core thesis claims more than the sources support.",
+                        suggestion="Revise the learning plan with the evidence boundary.",
+                    )
+                ]
+            }
+        )
+    )
+    assert not review_requires_plan_recalibration(base.model_copy(update={"issues": [body_issue]}))
+    assert not review_requires_plan_recalibration(
+        base.model_copy(
+            update={
+                "issues": [spec_issue],
+                "code_override_reason": "code_hard_gate_failed",
+            }
+        )
+    )
+    assert not review_requires_plan_recalibration(
+        make_review_report("pass", qids).model_copy(update={"issues": [spec_issue]})
+    )
 
 
 def test_plan_amendment_normalizes_overlong_teaching_lists() -> None:

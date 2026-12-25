@@ -35,7 +35,7 @@
 
 1. **LLM 只负责语言智能**：统计、权重公式、标签合法性、Schema 校验、Embedding 调用与检索、**客观题判分与置信度计算**、预算与重试、文件与 Git、HTML 渲染、状态机与原子提交全部由固定 Python 代码完成。LLM 从不直接读写文件，也不直接修改持久化 JSON。
 2. **有限循环 Agent**：日更主流程为**固定 DAG + 严格有界循环**：
-   - Writer ↔ Reviewer 修订环：默认最多 **8 轮修订**（初稿 1 次 + 修订 ≤ 8 次，Reviewer 审核 ≤ 9 次）；Writer 可在修订时以可选字段提交 LearningPlan / TeachingSpec 修正案，或在需要修订而计划尚未校准（`plan_evidence_calibrated` 未置位）时调用一次独立的紧凑 `PlanAmendment` 重校准，经代码持久化后供后续审核与硬门禁使用。
+   - Writer ↔ Reviewer 修订环：默认最多 **24 轮修订**（初稿 1 次 + 修订 ≤ 24 次，Reviewer 审核 ≤ 25 次）；Writer 可在修订时以可选字段提交 LearningPlan / TeachingSpec 修正案。需要修订且计划尚未校准（`plan_evidence_calibrated` 未置位）时，修订前用独立的紧凑 `PlanAmendment` 做证据重校准并持久化；即使已校准，若最新内容审查出现 critical/major，或 minor 明确指向计划/教学规格冲突（且不是纯代码硬门禁），仍强制重新做一次紧凑重校准，再让 Writer 修订、Reviewer 使用新版本。
    - Planner 重新规划：默认最多 **1 次**（运行最多依次尝试 2 个主题）。
    - Researcher：固定 **3 步流水线**（生成检索计划 → 代码限量检索/抓取/核验 → LLM 综合证据库），**不用自由 ReAct 循环**。
    - 所有 LLM 调用均有单次超时、有限重试、输出 Token 上限与阶段调用次数上限。
@@ -583,7 +583,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ### 12.3 预算限制与有限重试（BudgetGuard）
 
-运行时指标：`max_total_llm_calls = 140`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 121，详见 §22）、`max_total_tokens = 4000000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；这些上限包含瞬时 HTTP 重试、结构化格式修复、外层契约修复与一次基础模型回退的余量，不是典型调用量。Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 16 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+运行时指标：`max_total_llm_calls = 140`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 127，详见 §22 与 §31）、`max_total_tokens = 4000000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；这些上限包含瞬时 HTTP 重试、结构化格式修复、外层契约修复、重校准与一次基础模型回退的余量，不是典型调用量。Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 24 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
 
 ### 12.4 Dry Run 模式（与私有仓零副作用兼容）
 
@@ -972,15 +972,15 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 | `PlannerAgent`（`planner.py`） | `planner.md` / `value_assess` | `assess_candidates`（每批 ≤15） | `value_assess` | 6 | post_validator 强校验候选 ID 集合无遗漏/多余/重复；Schema 将模型常见的平铺评分自动规范为嵌套 `scores`，落盘形态不变 |
 | `PlannerAgent` | `planner.md` / `dedup_judge` | `judge_duplicates` | `dedup_judge` | 6 | 核对候选 ID 集合；`overlapping_article_ids` 过滤到召回白名单 |
 | `ZPDAssessorAgent`（`zpd_assessor.py`） | `zpd_assessor.md` / `zpd` | `assess` | `zpd` | 3 | `build_teaching_spec` 应用 low 置信度上限与 `plain_language_emphasis`；`in_zpd=False` 不淘汰选题 |
-| `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 6 | 输出 Schema 校验；不改选题标签/权重 |
+| `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 16 | 输出 Schema 校验；不改选题标签/权重；Writer 的紧凑证据重校准也计入本阶段（初始/重规划 + 首次与后续审查触发的修正、结构修复与回退余量） |
 | `ResearcherAgent`（`researcher.py`） | `researcher.md` / `research_plan` | `plan_research` | `research_plan` | 4 | 查询清洗补齐；域名/seed_urls 经 `is_safe_public_url` SSRF 清洗 |
 | （Researcher 纯代码步骤） | 无 LLM | `collect_materials` | —（0 LLM） | 0 | 检索+核验+预算切片；不足时不产出 LLM 材料包 |
 | `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 8 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正；`SourcedPoint.text` 同义键映射与超额列表尾部裁剪不绕过必填/来源核验 |
-| `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` / `recalibrate_plan` | `writer`（重校准计 `learning_plan`） | 14 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
-| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 14 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；格式/契约修复不增加审核轮次 |
+| `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` / `recalibrate_plan` | `writer`（重校准计 `learning_plan`） | 32 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁）；含 24 轮修订与契约修复/回退余量 |
+| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 36 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；格式/契约修复不增加审核轮次；含结构修复与回退余量 |
 | `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 4 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
 
-默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个阶段硬顶之和为 **121**，全局默认 `max_total_llm_calls=140`（余 19 次共享余量），另设 `max_total_tokens=4000000` 与 `max_cost_usd` 全局硬顶。与早期版本相比，2026-12-25 多次上调预算以容纳不稳定中转站：全局调用 72→140、Token 900000→4000000，写作修订上限 6→16、Writer/Reviewer 阶段硬顶 12→32/36（`writer` 10→32、`reviewer` 12→36），用于覆盖计划重校准、长上下文修订、瞬时 HTTP 重试、结构修复及基础模型回退。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个阶段硬顶之和为 **127**（explorer_hints 4 / explorer_candidates 8 / value_assess 6 / dedup_judge 6 / zpd 3 / learning_plan 16 / research_plan 4 / research_synthesize 8 / writer 32 / reviewer 36 / knowledge_updater 4），全局默认 `max_total_llm_calls=140`（余 13 次共享余量），另设 `max_total_tokens=4000000` 与 `max_cost_usd` 全局硬顶。与早期版本相比，2026-12-25 多次上调预算以容纳不稳定中转站：全局调用 72→140、Token 900000→4000000、修订上限 6→24、Writer/Reviewer 阶段硬顶 12→32/36，用于覆盖计划重校准、长上下文修订、瞬时 HTTP 重试、结构修复及基础模型回退。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
 
 ### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
 
@@ -1024,7 +1024,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 - **10 个阶段**：`explore → candidates → score → dedup → zpd → select_plan → research → write_review → knowledge_update → publish`（`DAILY_STAGE_NAMES`）。普通字段更新（`replan_count`、`revision_count`、`selected_*`、`budget`）用 `_patch_fields` 直写 `state.json`，避免非法的同状态转换（`RUNNING→RUNNING`）。
 - **判重/来源重规划**：判重全排除且 `replan_count < max_replan` 时重生成 1 次（`allow_supplement=False`）并补做 `value_assess`+打分+判重；仍全排除则 FAILED。
-- **Write-Review 闭环**：先跑 `check_draft_hard_gates`——失败则纯代码合成 `verdict="revise"` 报告（**不调 Reviewer LLM**）；硬门禁过才调 Reviewer。修订轮数 `< review.max_revision_rounds`（默认 24）时，先确保计划已按证据校准（若 `selection_plan.json` 未置 `plan_evidence_calibrated`，用独立紧凑 `PlanAmendment` 一次更新 LearningPlan+TeachingSpec 并持久化），再 `writer.revise`，超轮抛 `_PipelineAbort` 并按 `review.on_exhausted` 置 `FAILED`（`abort`）或 `AWAITING_APPROVAL`（`awaiting_approval`）。`DraftArticle` 的可选 `revised_learning_plan` / `revised_teaching_spec` 允许 Writer 随修订一次性替换研究前生成的计划与教学规格；代码验证后覆盖 `selection_plan.json`，Reviewer、硬门禁与后续成文都读取新版本。用 `--from-stage write_review` 续跑时，若已有 `draft_current.json` + `review_report.json` 且修订未耗尽，直接从保存的草稿与最新审查继续 `writer.revise`，不重跑初稿。Revision 指令要求外科手术式修订：只改审查问题及连带不一致处，保留未受影响原文与已通过的 TeachingSpec 例子/锚点/要点；把证据不足的断言改成证据允许的具体表述并同步修正标题/核心论点/摘要/学习目标/题组/解析，禁止整体压缩成空泛版本或只在文末加免责声明。
+- **Write-Review 闭环**：先跑 `check_draft_hard_gates`——失败则纯代码合成 `verdict="revise"` 报告（**不调 Reviewer LLM**）；硬门禁过才调 Reviewer。修订轮数 `< review.max_revision_rounds`（默认 24）时，先判断是否需要紧凑重校准：`selection_plan.json` 未置 `plan_evidence_calibrated`，或最新内容审查中存在 critical/major（排除纯 `code_hard_gate`），或 minor 明确指向计划/教学规格冲突，则用独立 `PlanAmendment` 更新 LearningPlan+TeachingSpec 并持久化；否则沿用已校准版本。再 `writer.revise`，超轮抛 `_PipelineAbort` 并按 `review.on_exhausted` 置 `FAILED`（`abort`）或 `AWAITING_APPROVAL`（`awaiting_approval`）。`DraftArticle` 的可选 `revised_learning_plan` / `revised_teaching_spec` 允许 Writer 随修订一次性替换研究前生成的计划与教学规格；代码验证后覆盖 `selection_plan.json`，Reviewer、硬门禁与后续成文都读取新版本。用 `--from-stage write_review` 续跑时，若已有 `draft_current.json` + `review_report.json` 且修订未耗尽，直接从保存的草稿与最新审查继续 `writer.revise`，不重跑初稿。Revision 指令要求外科手术式修订：只改审查问题及连带不一致处，保留未受影响原文与已通过的 TeachingSpec 例子/锚点/要点；把证据不足的断言改成证据允许的具体表述并同步修正标题/核心论点/摘要/学习目标/题组/解析，禁止整体压缩成空泛版本或只在文末加免责声明。
 - **Phase 4/5 发布边界**：`knowledge_update` 只在**内存**中应用 KnowledgeDelta，把 `staged_article.json`、`staged_concepts.json`、`staged_theories.json`、`staged_keywords.json`、`delta_archive.json` 写入私有 `runtime/runs/<run_id>/artifacts/`。Phase 5 起：Dry Run 在 `publish` 阶段渲染私有预览 `runtime/runs/<run_id>/dry_run_preview/site/`、写 `publish_deferred.json` 并保持 `publish=SKIPPED`（公开零写入、`outcome.published=False`）；非 Dry Run 在 `publish` 阶段执行门禁 + 公开 5 目录原子发布，`publish=COMPLETED` 且 `outcome.published=True`（详见 §23）。
 - **零公开写入与 Dry Run**：向量索引在系统临时目录 `ce_p4_staging_*` 建 staging `EmbeddingIndex`（仅当公开 `data/embeddings` manifest 的 model+dim 与当前 embedder 完全一致时复制缓存，退出时关闭连接并删除目录）；公开 `data/`、知识库与正式 `domain_profiles.json` **零写入**（测试做逐文件哈希字节级验证）。非 dry 新运行若目标日期已存在于公开 `published_dates()`，直接以 `SKIPPED`（`skipped_reason="already_published_for_date"`）结束且 0 LLM 调用。
 - **断点恢复**：`pipe.resume(run_id, from_stage=...)` 继承 `state.json` 中的累计 `BudgetLedger`（重启不能刷预算）；恢复点之前的已完成阶段保持 `attempts` 不重新执行；`RUNNING`/`AWAITING_APPROVAL` 先合法转 `FAILED` 再 `PENDING`；终态 `COMPLETED`/`SKIPPED` 拒绝 `from_stage` 重置（抛 `StateTransitionError`）。失败摘要经 `_redact` 脱敏密钥。
@@ -1175,3 +1175,15 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - **操作暂停**：真实生产续跑已经多次消耗大量 Token 且仍失败；离线修复与回归通过后先停止派发（不自动触发全量、不手工删改私有状态），等待用户确认后再以受控单步/小预算方式验证提示词修改，未验证前不声称第 25 天文章已发布。
 
 **受控续跑头寸**：原上限 16 与失败 run 已累计的 `revision_count=16` 相等，若直接 `--from-stage write_review` 会在零模型调用下立即再次 `review_revision_rounds_exhausted`。因此把 `review.max_revision_rounds` 的 schema 上限 `le` 与默认配置同步提至 **24**，让同一失败 run 从第 17 轮接续，保留此前的产物、修订数、调用/Token 台账与全部 Reviewer 门禁；不允许通过清空计数或手工改产物伪造进度。
+
+## 31. 审查触发的再次紧凑重校准（2026-12-25 第八轮补丁）
+
+受控的本地 `write_review` 续跑（隔离状态副本，未推送、已中途中止）与线上私有快照对照后确认：单靠 `INSTRUCTION_REVISE` 要求 Writer 在 `DraftArticle.revised_teaching_spec` 中提交修正案并不可靠，模型在第 17 轮仍把 `revised_teaching_spec` / `revised_learning_plan` 返回为 `null`，`selection_plan.json` 仍是旧沙漏锚点、旧停长/光周期框架与旧碳同化例子；Reviewer 随即按旧规格继续给出 3 个 major + 2 个 minor。与此同时，`plan_evidence_calibrated=True` 又阻止了后续 `_maybe_recalibrate_plan`，形成“已校准一次就永久冻结”的循环。
+
+还要注意触发条件：真实失败快照的 16 轮审查四个 major 分别名为「临界夜长与计时机制」「秋季衰老的适用条件与引文」「照明时序与碳同化」「飞行导航假说与证据边界」，正文并未写 `teaching_spec` / 锚点等关键词，只靠文字匹配必然漏检。因此改为结构化、确定性的严重度规则：
+
+- `core/pipeline.py::review_requires_plan_recalibration(report)`：仅 verdict 为 revise 且非 `code_override_reason="code_hard_gate_failed"`；跳过纯 `code_hard_gate` issue；**任一 critical/major 内容问题**均触发，minor 只有明确指向计划/教学规格（关键词或字段名）才触发。`_maybe_recalibrate_plan(..., force=...)` 在 `plan_evidence_calibrated` 已为 True 时，`force=True` 仍调用紧凑 `PlanAmendment`，覆盖并持久化当前 `learning_plan` + `teaching_spec`，再让 Writer 修订；之后的 Reviewer、硬门禁与后续修订全部读取新版本。不是跳过 Reviewer、不是放宽门禁，也不改动产物 JSON。
+- 预算侧：每次再次校准都计入 `learning_plan`（写手模型）；该阶段硬顶 10→**16**，11 阶段硬顶总和 121→**127**，全局 140 次 / 4,000,000 Token 不变。`writer` 32、`reviewer` 36 与 `review.max_revision_rounds=24` 保持不变。
+- 回归：`tests/test_pipeline_phase4.py::test_later_review_conflict_forces_recalibration_after_initial_calibration` 让初始校准成功后再来两轮含 major 的审查，断言第二轮仍会再一次 `PlanAmendment`（`learning_plan` 共 3 次：初始 1 次 + 两次校准），Writer 每轮见到刚校准的教学规格，Reviewer 依次见到 v1/v2 锚点，最终 `selection_plan.json` 保留最新修正案。`test_plan_conflict_detector_targets_content_review_plan_issues` 覆盖无关键词的 major、带规格关键词的 minor、普通 minor、纯硬门禁与 pass。`tests/test_budget.py` 同步新的 `learning_plan=16` / 总和 127。
+- 验证：全量离线 **186 passed**、`ruff check .` 全绿、改动文件 `ruff format --check` 通过；用线上原样 round-16 审查和本地中断前 round-17 审查验证 `review_requires_plan_recalibration` 均返回 True（此前旧关键词规则对 round-16 返回 False）。此为离线与真实快照结构验证；再次调用真实模型后的内容结果尚未据此宣称通过。
+- 操作纪律：用户明确要求先修完并测试，禁止准备好前反复跑全量烧尽 Token（用户指示原文见会话记录：先解决问题并测试好，再在有明确预算/中止方案下跑）。中断的本地副本为临时验证资产，不能作为发布源；未获新的明确信号前不再自动派发任何付费全量续跑，不修改线上私有状态或 Pages。
