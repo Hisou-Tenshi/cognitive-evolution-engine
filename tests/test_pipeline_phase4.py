@@ -452,13 +452,13 @@ def test_review_exhaustion_abort_and_awaiting_approval(
     out = pipe.run(target_date=DATE, dry_run=True)
     assert out.status == RunStatus.FAILED
     assert out.failed_stage == "write_review"
-    assert out.revision_count == 4
+    assert out.revision_count == 6
     st = pipe.run_store.load_run(out.run_id)
     assert st.stages["write_review"].status == StageStatus.FAILED
     assert st.stages["knowledge_update"].status == StageStatus.PENDING
     assert st.stages["publish"].status == StageStatus.PENDING
     assert r_abort.stage_calls.get("knowledge_updater", 0) == 0
-    assert r_abort.stage_calls["writer"] == 5 and r_abort.stage_calls["reviewer"] == 5
+    assert r_abort.stage_calls["writer"] == 7 and r_abort.stage_calls["reviewer"] == 7
     assert not (pipe.run_store.run_dir(out.run_id) / "artifacts" / "staged_article.json").exists()
 
     # 2) awaiting_approval policy via settings override
@@ -485,6 +485,93 @@ def test_review_exhaustion_abort_and_awaiting_approval(
     assert st2.stages["knowledge_update"].status == StageStatus.PENDING
     assert st2.stages["publish"].status == StageStatus.PENDING
     assert st2.selected_article_id is None  # only set on staged knowledge_update completion
+
+
+def test_writer_plan_amendment_reaches_reviewer_and_persists(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
+):
+    """A revised thesis from Writer must replace the pre-research plan used by Reviewer."""
+    router = MockRouter()
+    orig_handle = router._handle
+    revised_thesis = "证据只支持把该现象解释为可调参数的累积，不证明普遍定向输运。"
+    seen: dict[str, list[str]] = {"writer": [], "reviewer": []}
+
+    def _amendment_handle(call_index, stage, messages, response_model):
+        payload = user_json(messages)
+        if stage == "writer":
+            seen["writer"].append(payload["core_thesis"])
+            draft = orig_handle(call_index, stage, messages, response_model)
+            if router.stage_calls["writer"] == 1:
+                new_plan = make_learning_plan().model_copy(update={"core_thesis": revised_thesis})
+                return draft.model_copy(update={"revised_learning_plan": new_plan})
+            return draft
+        if stage == "reviewer":
+            seen["reviewer"].append(payload["core_thesis"])
+            qids = [q["question_id"] for q in payload["question_plan"]]
+            if len(seen["reviewer"]) == 1:
+                return make_review_report("revise", qids, failed_check="no_factual_errors")
+            return make_review_report("pass", qids)
+        return orig_handle(call_index, stage, messages, response_model)
+
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+    router._shared_mock._handler = _amendment_handle
+    out = pipe.run(target_date=DATE, dry_run=True)
+
+    assert out.status == RunStatus.COMPLETED, out.error_summary
+    assert out.revision_count == 1
+    assert seen["reviewer"] == [revised_thesis, revised_thesis]
+    assert seen["writer"][-1] == revised_thesis
+    plan_doc = pipe.run_store.load_artifact(out.run_id, "selection_plan.json")
+    assert plan_doc["learning_plan"]["core_thesis"] == revised_thesis
+    final_draft = pipe.run_store.load_artifact(out.run_id, "draft_final.json")
+    # A later revision need not repeat the amendment; the persisted selection plan keeps it.
+    assert final_draft["revised_learning_plan"] is None
+    assert (
+        pipe.run_store.load_artifact(out.run_id, "selection_plan.json")["learning_plan"][
+            "core_thesis"
+        ]
+        == revised_thesis
+    )
+
+
+def test_resume_write_review_uses_saved_draft_and_review_report(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
+):
+    """Resuming a failed revision loop must continue from the saved draft, not start over."""
+    tight = settings.model_copy(
+        update={"review": settings.review.model_copy(update={"max_revision_rounds": 1})}
+    )
+    r_fail = MockRouter()
+    r_fail.review_mode = "always_revise"
+    pipe_fail = make_pipeline(tight, public_repo_dir, private_state_dir, r_fail)
+    out = pipe_fail.run(target_date=DATE, dry_run=True)
+    assert out.status == RunStatus.FAILED
+    assert out.failed_stage == "write_review"
+    assert out.revision_count == 1
+    assert r_fail.stage_calls["writer"] == 2 and r_fail.stage_calls["reviewer"] == 2
+    calls_before = pipe_fail.run_store.load_run(out.run_id).budget.total_llm_calls
+
+    r_resume = MockRouter()
+    orig_handle = r_resume._handle
+    resumed_payloads: list[dict[str, Any]] = []
+
+    def _resume_handle(call_index, stage, messages, response_model):
+        if stage == "writer":
+            resumed_payloads.append(user_json(messages))
+        return orig_handle(call_index, stage, messages, response_model)
+
+    pipe_resume = make_pipeline(settings, public_repo_dir, private_state_dir, r_resume)
+    r_resume._shared_mock._handler = _resume_handle
+    resumed = pipe_resume.resume(out.run_id, from_stage="write_review")
+
+    assert resumed.status == RunStatus.COMPLETED, resumed.error_summary
+    assert r_resume.stage_calls["writer"] == 1  # directly revise; no fresh initial draft
+    assert r_resume.stage_calls["reviewer"] == 1
+    assert resumed.revision_count == 2
+    assert len(resumed_payloads) == 1
+    assert "revision" in resumed_payloads[0]
+    assert resumed_payloads[0]["revision"]["review_report"]["verdict"] == "revise"
+    assert pipe_resume.run_store.load_run(out.run_id).budget.total_llm_calls > calls_before
 
 
 def test_dedup_full_exclusion_replan_success_and_failure(

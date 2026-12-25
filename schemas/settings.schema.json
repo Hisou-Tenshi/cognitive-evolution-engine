@@ -709,8 +709,8 @@
           "type": "integer"
         },
         "max_revision_rounds": {
-          "default": 4,
-          "maximum": 6,
+          "default": 6,
+          "maximum": 8,
           "minimum": 0,
           "title": "Max Revision Rounds",
           "type": "integer"

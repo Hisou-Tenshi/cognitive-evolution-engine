@@ -51,11 +51,11 @@ def default_per_stage_limits() -> dict[str, int]:
         # Evidence synthesis is the largest structured contract; real runs may need
         # provider-internal format repair, an outer contract repair, and a replan.
         "research_synthesize": 8,
-        "writer": 8,  # initial draft + <=2 revisions, each with repair/fallback headroom
+        "writer": 10,  # initial draft + <=6 revisions, with repair/fallback headroom
         # <=3 reviews for <=3 drafts + repairs. The reviewer is the
         # final quality gate: a malformed third report must not discard a completed article
         # after two expensive revision rounds. The global call/token/cost caps still apply.
-        "reviewer": 10,
+        "reviewer": 12,
         "knowledge_updater": 4,
     }
 

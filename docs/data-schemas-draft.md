@@ -371,7 +371,7 @@
 5. `LearningPlan`（`learning_plan.schema.json`）：学习目标（3~5 个）、核心问题、`core_thesis`、`research_focus`。
 6. `ResearchPlan`（`research_plan.schema.json`）：检索查询（前段基础、后段证据）、基础/证据焦点、优先权威域名、`seed_urls`。
 7. `ResearchDossier`（`research_dossier.schema.json`）：机制/因果链/事实/数据点/争议/边界/误区/类比（`SourcedPoint` 等携带 `source_ids`）及基础/证据 `source_ids` 分组。
-8. `DraftArticle`（`draft_article.schema.json`）：标题（1~120 字）、摘要（80~400 字）、`body_markdown`（内联 `[^src_...]` 引用）、`core_concept_names`（1~12 个）、`questions: list[DraftQuestion]`（4~8 题）。
+8. `DraftArticle`（`draft_article.schema.json`）：标题（1~120 字）、摘要（80~400 字）、`body_markdown`（内联 `[^src_...]` 引用）、`core_concept_names`（1~12 个）、`questions: list[DraftQuestion]`（4~8 题）；另有两个可选修正案字段 `revised_learning_plan: LearningPlan | null` 与 `revised_teaching_spec: TeachingSpec | null`（默认省略）。当研究证据要求改写核心论点、学习目标、核心问题或教学规格时，Writer 输出完整的替换对象；代码在进入 Reviewer 前把它们写回 `selection_plan.json` 的 `learning_plan` / `teaching_spec`，并按新版本审核与成文；普通稿件无需填写。
 9. `ReviewReport`（`review_report.schema.json`）：见 §5.3（12 项 `checks` + `issues` + `literature_review_tendency` + `questions_alignment` + `code_override_reason`）。
 
 另：`schemas/settings.schema.json` 已随 Phase 4 `ResearchSettings` 新增 `max_run_search_queries`（默认 24）、`max_run_pages_fetched`（默认 45）和 `LLMStageOverride.max_output_tokens` 同步更新。

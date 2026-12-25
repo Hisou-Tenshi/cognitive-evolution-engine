@@ -39,6 +39,12 @@ INSTRUCTION_WRITE = (
     "题目考机制的理解与迁移，包括解释为什么、用到新情境、识破误解；不考实验数值、样本量、统计指标或谁在哪年发现。"
     "难度与表达严格按 TeachingSpec 六维、intuition_anchors、misconceptions_to_preempt、"
     "prerequisites_to_bridge 和 plain_language_emphasis 执行。严禁写成文献综述或低配论文。"
+    "如果 dossier 或 allowed_sources 显示原 learning_plan 的 core_thesis / learning_objectives /"
+    " core_questions 预设了证据未闭合的因果链，或教学规格本身与证据边界冲突，不要照抄："
+    "请在 revised_learning_plan 输出完整的修正案，并在 revised_teaching_spec（如需要）输出"
+    "完整的教学规格修正案，让标题、摘要、正文、核心概念、学习目标与全部题解一致；"
+    "题号/题型/维度仍须遵守 question_plan，objective_index 可按修正后的学习目标调整。"
+    "没有需要就省略。"
 )
 INSTRUCTION_REVISE = (
     "请保留原稿优点，针对 revision.review_report 的全部问题与未通过检查项完整重写修订，"
@@ -47,6 +53,12 @@ INSTRUCTION_REVISE = (
     "核心论点、摘要、学习目标、选择题选项、答案解析与总结，不得只在文末加一句免责声明而保留前后矛盾。"
     "不要新增没有 allowed_sources 摘录直接支撑的机制或预测。仍然必须满足全部字数、引用白名单、"
     "question_plan 一致性、选项与 misconception 规则以及 TeachingSpec 要求。"
+    "特别地，如果 review_report 指出原 learning_plan 的 core_thesis、learning_objectives、"
+    "core_questions 或教学规格本身把假说写成定论或超出证据，必须在本次修订输出完整的"
+    " revised_learning_plan / revised_teaching_spec 修正案（不是另写一份不相关的计划），"
+    "并同步调整标题、摘要、正文、核心概念、全部题目的选项/答案/解析与 objective_index；"
+    "审查会以修订后的计划与规格检查整篇草稿。重新写一个证据所能承担的论点是被允许且必要的，"
+    "不要为了保留旧标题或旧论点而只加限定词。没有这类修改时两个字段留空。"
 )
 
 

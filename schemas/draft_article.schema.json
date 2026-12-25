@@ -9,6 +9,43 @@
       "title": "AbilityDimension",
       "type": "string"
     },
+    "BridgePrereq": {
+      "additionalProperties": false,
+      "properties": {
+        "bridge_hint": {
+          "maxLength": 300,
+          "minLength": 2,
+          "title": "Bridge Hint",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "why_needed": {
+          "minLength": 2,
+          "title": "Why Needed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "why_needed",
+        "bridge_hint"
+      ],
+      "title": "BridgePrereq",
+      "type": "object"
+    },
+    "ConfidenceBand": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "ConfidenceBand",
+      "type": "string"
+    },
     "DraftOption": {
       "additionalProperties": false,
       "description": "LLM-proposed option before code option_id normalization and shuffling.",
@@ -118,6 +155,59 @@
       "title": "DraftQuestion",
       "type": "object"
     },
+    "LearningPlan": {
+      "additionalProperties": false,
+      "description": "Planner teaching/learning plan (never alters candidate tags or exploration_score).",
+      "properties": {
+        "causal_chain_sketch": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Causal Chain Sketch",
+          "type": "string"
+        },
+        "core_questions": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 2,
+          "title": "Core Questions",
+          "type": "array"
+        },
+        "core_thesis": {
+          "maxLength": 300,
+          "minLength": 20,
+          "title": "Core Thesis",
+          "type": "string"
+        },
+        "learning_objectives": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 3,
+          "title": "Learning Objectives",
+          "type": "array"
+        },
+        "research_focus": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 3,
+          "title": "Research Focus",
+          "type": "array"
+        }
+      },
+      "required": [
+        "core_thesis",
+        "core_questions",
+        "learning_objectives",
+        "research_focus"
+      ],
+      "title": "LearningPlan",
+      "type": "object"
+    },
     "QuestionType": {
       "enum": [
         "single_choice",
@@ -125,6 +215,97 @@
       ],
       "title": "QuestionType",
       "type": "string"
+    },
+    "TeachingSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "case_complexity": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Case Complexity",
+          "type": "integer"
+        },
+        "concept_intro_rate": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Concept Intro Rate",
+          "type": "integer"
+        },
+        "derivation_depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Derivation Depth",
+          "type": "integer"
+        },
+        "formalism_level": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Formalism Level",
+          "type": "integer"
+        },
+        "interdisciplinary_extension_depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Interdisciplinary Extension Depth",
+          "type": "integer"
+        },
+        "intuition_anchors": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Intuition Anchors",
+          "type": "array"
+        },
+        "max_new_concepts": {
+          "maximum": 10,
+          "minimum": 3,
+          "title": "Max New Concepts",
+          "type": "integer"
+        },
+        "misconceptions_to_preempt": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Misconceptions To Preempt",
+          "type": "array"
+        },
+        "plain_language_emphasis": {
+          "default": false,
+          "title": "Plain Language Emphasis",
+          "type": "boolean"
+        },
+        "prereq_explanation_depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Prereq Explanation Depth",
+          "type": "integer"
+        },
+        "prerequisites_to_bridge": {
+          "items": {
+            "$ref": "#/$defs/BridgePrereq"
+          },
+          "maxItems": 12,
+          "title": "Prerequisites To Bridge",
+          "type": "array"
+        },
+        "profile_confidence_band": {
+          "$ref": "#/$defs/ConfidenceBand"
+        }
+      },
+      "required": [
+        "concept_intro_rate",
+        "prereq_explanation_depth",
+        "derivation_depth",
+        "formalism_level",
+        "case_complexity",
+        "interdisciplinary_extension_depth",
+        "max_new_concepts",
+        "profile_confidence_band"
+      ],
+      "title": "TeachingSpec",
+      "type": "object"
     }
   },
   "$id": "https://cognitive-evolution-engine.local/schemas/draft_article.schema.json",
@@ -155,6 +336,30 @@
       "minItems": 4,
       "title": "Questions",
       "type": "array"
+    },
+    "revised_learning_plan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LearningPlan"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "仅当研究证据表明原学习计划的论点/目标/问题需要修正时，输出完整替换案；否则省略。不得借此改变题目数量、题型或维度。"
+    },
+    "revised_teaching_spec": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TeachingSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "仅当原教学规格把假说写成定论或与证据边界冲突时，输出完整替换案；否则省略。"
     },
     "summary": {
       "maxLength": 400,

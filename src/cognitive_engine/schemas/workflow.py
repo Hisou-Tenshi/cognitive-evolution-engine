@@ -13,6 +13,7 @@ from pydantic import Field, field_validator, model_validator
 from cognitive_engine.schemas.article import DraftQuestion
 from cognitive_engine.schemas.base import StrictModel
 from cognitive_engine.schemas.common import ExplorationMode
+from cognitive_engine.schemas.difficulty import TeachingSpec
 
 _DISCIPLINE_RE = r"^[a-z][a-z0-9_]{1,63}$"
 
@@ -204,6 +205,17 @@ class DraftArticle(StrictModel):
     body_markdown: str = Field(min_length=200, max_length=40000)
     core_concept_names: list[str] = Field(min_length=1, max_length=12)
     questions: list[DraftQuestion] = Field(min_length=4, max_length=8)
+    revised_learning_plan: LearningPlan | None = Field(
+        default=None,
+        description=(
+            "仅当研究证据表明原学习计划的论点/目标/问题需要修正时，输出完整替换案；"
+            "否则省略。不得借此改变题目数量、题型或维度。"
+        ),
+    )
+    revised_teaching_spec: TeachingSpec | None = Field(
+        default=None,
+        description=("仅当原教学规格把假说写成定论或与证据边界冲突时，输出完整替换案；否则省略。"),
+    )
 
 
 class ReviewChecks(StrictModel):

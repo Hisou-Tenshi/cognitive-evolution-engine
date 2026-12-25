@@ -22,9 +22,9 @@ def make_guard(**kwargs) -> BudgetGuard:
 
 def test_default_stage_ceilings_leave_reviewer_repair_slot_within_total() -> None:
     limits = default_per_stage_limits()
-    assert limits["writer"] == 8
+    assert limits["writer"] == 10
     # Review rounds/revisions plus provider format repair and base-model fallback headroom.
-    assert limits["reviewer"] == 10
+    assert limits["reviewer"] == 12
     assert limits["research_synthesize"] == 8
     assert limits["explorer_hints"] == 4
     # Room for provider repair, outer contract repair and base-model fallback before the
@@ -32,9 +32,9 @@ def test_default_stage_ceilings_leave_reviewer_repair_slot_within_total() -> Non
     assert limits["value_assess"] == 6
     assert limits["dedup_judge"] == 6
     assert limits["learning_plan"] == 6
-    assert limits["writer"] == 8
+    assert limits["writer"] == 10
     # Per-stage ceilings stay bounded by the global default call budget.
-    assert sum(limits.values()) == 67
+    assert sum(limits.values()) == 71
     defaults = BudgetLimits()
     assert defaults.max_total_llm_calls == 72
     assert defaults.max_total_tokens == 900000

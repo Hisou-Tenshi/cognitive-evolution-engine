@@ -958,6 +958,34 @@ class DailyPipeline:
             code_override_reason="code_hard_gate_failed",
         )
 
+    def _apply_revised_plan(
+        self,
+        ctx: _RunContext,
+        doc: dict[str, Any],
+        draft: DraftArticle,
+        paths: list[str],
+    ) -> tuple[LearningPlan, TeachingSpec]:
+        """Persist Writer-authored plan/spec amendments before the next review.
+
+        The initial plan is created before research evidence exists. If the dossier/review shows
+        that its thesis or teaching constraints assert more than the sources support, the Writer
+        can replace the plan and spec together with the draft; Reviewer and downstream article
+        construction must see the amended plan, not the stale pre-research one.
+        """
+        changed = False
+        if draft.revised_learning_plan is not None:
+            doc["learning_plan"] = draft.revised_learning_plan.model_dump(mode="json")
+            changed = True
+        if draft.revised_teaching_spec is not None:
+            doc["teaching_spec"] = draft.revised_teaching_spec.model_dump(mode="json")
+            changed = True
+        if changed:
+            self._save_json_artifact(ctx.run_id, "selection_plan.json", doc, paths)
+        return (
+            LearningPlan.model_validate(doc["learning_plan"]),
+            TeachingSpec.model_validate(doc["teaching_spec"]),
+        )
+
     def _h_write_review(self, ctx: _RunContext, paths: list[str]) -> None:
         doc = self._load_plan_doc(ctx.run_id)
         cand = TopicCandidate.model_validate(doc["candidate"])
@@ -974,16 +1002,58 @@ class DailyPipeline:
         allowed_ids = [s.source_id for s in rm.sources]
         forbidden = [str(self.private_state_dir)]
 
-        draft = ctx.writer.write(
-            cand,
-            article_id=article_id,
-            learning_plan=lp,
-            teaching_spec=ts,
-            question_plan=qp,
-            dossier=dossier,
-            allowed_sources=allowed_sources,
-            learner_context=ctx.learner_context,
-        )
+        st = self.run_store.load_run(ctx.run_id)
+        draft: DraftArticle | None = None
+        pending_report: ReviewReport | None = None
+        if st.revision_count > 0:
+            try:
+                draft = DraftArticle.model_validate(
+                    self.run_store.load_artifact(ctx.run_id, "draft_current.json")
+                )
+                pending_report = ReviewReport.model_validate(
+                    self.run_store.load_artifact(ctx.run_id, "review_report.json")
+                )
+            except FileNotFoundError:
+                draft = None
+                pending_report = None
+        if draft is None:
+            draft = ctx.writer.write(
+                cand,
+                article_id=article_id,
+                learning_plan=lp,
+                teaching_spec=ts,
+                question_plan=qp,
+                dossier=dossier,
+                allowed_sources=allowed_sources,
+                learner_context=ctx.learner_context,
+            )
+            lp, ts = self._apply_revised_plan(ctx, doc, draft, paths)
+        elif pending_report is not None and pending_report.verdict == "pass":
+            self._save_json_artifact(ctx.run_id, "draft_final.json", draft, paths)
+            return
+        elif pending_report is not None:
+            # Resume the failed revision loop from the saved draft + actionable review instead
+            # of discarding both and spending calls on another first draft.
+            if st.revision_count >= self.settings.review.max_revision_rounds:
+                raise _PipelineAbort(
+                    "review_revision_rounds_exhausted",
+                    awaiting_approval=(self.settings.review.on_exhausted == "awaiting_approval"),
+                )
+            self._patch_fields(ctx.run_id, revision_count=st.revision_count + 1)
+            draft = ctx.writer.revise(
+                cand,
+                article_id=article_id,
+                learning_plan=lp,
+                teaching_spec=ts,
+                question_plan=qp,
+                dossier=dossier,
+                allowed_sources=allowed_sources,
+                current_draft=draft,
+                review_report=pending_report,
+                learner_context=ctx.learner_context,
+            )
+            lp, ts = self._apply_revised_plan(ctx, doc, draft, paths)
+
         while True:
             self._save_json_artifact(ctx.run_id, "draft_current.json", draft, paths)
             hard_issues = check_draft_hard_gates(
@@ -1027,6 +1097,7 @@ class DailyPipeline:
                     review_report=report,
                     learner_context=ctx.learner_context,
                 )
+                lp, ts = self._apply_revised_plan(ctx, doc, draft, paths)
                 continue
 
             raise _PipelineAbort(
