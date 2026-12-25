@@ -481,7 +481,8 @@ def test_review_cap_accepts_third_revision_without_a_fourth_review(
     assert router.stage_calls["writer"] == 4
     assert router.stage_calls["reviewer"] == 3
     assert all(f"第{i}/3次审稿" in s for i, s in enumerate(seen_reviews, 1))
-    assert "这是本稿最后一次返修机会" in seen_reviews[-1]
+    assert all("不是必须改满" in s or "返修只是备用上限" in s for s in seen_reviews)
+    assert "上限内的最后一次返修前审稿" in seen_reviews[-1]
     st = pipe.run_store.load_run(out.run_id)
     assert st.stages["write_review"].status == StageStatus.COMPLETED
     assert st.stages["knowledge_update"].status == StageStatus.COMPLETED

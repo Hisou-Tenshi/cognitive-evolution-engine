@@ -18,6 +18,35 @@
       "title": "AccessLevel",
       "type": "string"
     },
+    "ArticleCredits": {
+      "additionalProperties": false,
+      "description": "Models actually credited for the first draft, reviews, and planning.",
+      "properties": {
+        "author": {
+          "default": "",
+          "title": "Author",
+          "type": "string"
+        },
+        "editors": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Editors",
+          "type": "array"
+        },
+        "planners": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Planners",
+          "type": "array"
+        }
+      },
+      "title": "ArticleCredits",
+      "type": "object"
+    },
     "BridgePrereq": {
       "additionalProperties": false,
       "properties": {
@@ -525,6 +554,9 @@
       "minItems": 1,
       "title": "Concept Ids",
       "type": "array"
+    },
+    "credits": {
+      "$ref": "#/$defs/ArticleCredits"
     },
     "discipline_ids": {
       "items": {
