@@ -56,8 +56,10 @@ def test_writer_prompt_positive_style_and_data_rules(repo_root: Path) -> None:
     assert "中文博物科普" in INSTRUCTION_WRITE
     assert "不考实验数值、样本量、统计指标" in INSTRUCTION_WRITE
     assert "严禁写成文献综述或低配论文" in INSTRUCTION_WRITE
-    assert "同步修改标题" in INSTRUCTION_REVISE
-    assert "不得只在文末加一句免责声明" in INSTRUCTION_REVISE
+    assert "外科手术式" in INSTRUCTION_REVISE
+    assert "保留下来的段落尽量维持原文" in INSTRUCTION_REVISE
+    assert "所有修改必须联动标题" in INSTRUCTION_REVISE
+    assert "不得只在文末加免责声明" in INSTRUCTION_REVISE
 
 
 def test_planner_instruction_describes_story_order_without_new_schema_fields(

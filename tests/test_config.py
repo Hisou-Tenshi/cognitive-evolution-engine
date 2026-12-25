@@ -19,7 +19,7 @@ def test_default_settings_load(settings) -> None:
     assert settings.assessment.max_count == 8
     assert settings.assessment.multiple_choice_probability == pytest.approx(0.35)
     assert settings.assessment.multi_select_partial_credit is False
-    assert settings.review.max_revision_rounds == 8
+    assert settings.review.max_revision_rounds == 12
     assert settings.planner.max_replan == 1
     assert settings.research.web_search_provider == "tavily"
     assert settings.research.tavily_search_depth == "basic"
@@ -153,7 +153,7 @@ def test_invalid_weights_and_bounds_rejected(config_dir: Path) -> None:
 
     with pytest.raises(ConfigError):
         load_settings(
-            config_dir=config_dir, environ={}, overrides={"review": {"max_revision_rounds": 9}}
+            config_dir=config_dir, environ={}, overrides={"review": {"max_revision_rounds": 13}}
         )
 
     with pytest.raises(ConfigError):

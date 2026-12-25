@@ -56,9 +56,11 @@ embedding:
 
 budgets:
   # Ceilings include bounded retry/fallback headroom for unstable relay models; typical
-  # successful run still uses ~13 calls. Per-stage ceilings sum to 81 (<= global call cap).
-  max_total_llm_calls: 84
-  max_total_tokens: 1200000
+  # successful run still uses ~13 calls. Per-stage ceilings sum to 89 (<= global call cap).
+  # Real revisions use more headroom than the clean-pass estimate; the hard token cap
+  # intentionally leaves room for up to 12 review/revision rounds with provider repairs.
+  max_total_llm_calls: 100
+  max_total_tokens: 2400000
   max_cost_usd: 2.0
 
 selection:
@@ -123,7 +125,7 @@ feedback:
   low_confidence_band_ceiling: 0.2
 
 review:
-  max_revision_rounds: 8                  # schema 硬顶 8；Writer/Reviewer 阶段硬顶仍覆盖修复与回退开销
+  max_revision_rounds: 12                 # schema 硬顶 12；Writer/Reviewer 阶段硬顶仍覆盖修复与回退开销
   on_exhausted: "abort"                  # abort | awaiting_approval
   min_article_chars: 2200
   max_article_chars: 12000
