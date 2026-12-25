@@ -16,13 +16,17 @@ Universal fallback (DeepSeek-as-final-fallback):
 - Unset stage overrides already resolve to the base ``llm`` config.
 - Misconfigured stage overrides (``ConfigError`` while resolving, e.g. missing ``api_key_env``)
   or stage-specific endpoints failing at runtime (``FatalError``, retries exhausted
-  ``RetryableError``, contract/schema validation exhausted) fall back once to the base ``llm``
-  config with its own bounded attempt loop.
+  ``RetryableError``, model refusal ``ModelRefusalError``, contract/schema validation exhausted)
+  fall back once to the base ``llm`` config with its own bounded attempt loop.
 - ``BudgetExceededError`` NEVER falls back: the run-level/per-stage hard budget cap always wins.
+- Transient HTTP/network retries live ONLY in the HTTP provider (``llm.max_retries`` with
+  exponential backoff). This wrapper adds no second retry layer; a refusal raises immediately
+  and consumes zero retry attempts before falling back.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -40,7 +44,6 @@ from cognitive_engine.core.errors import (
     RetryableError,
     SchemaValidationError,
 )
-from cognitive_engine.core.retry import run_with_retries
 from cognitive_engine.providers.openai_compatible import OpenAICompatibleLLMProvider
 from cognitive_engine.utils.ids import sha256_text
 
@@ -51,6 +54,7 @@ ClientFactory = Callable[[LLMSettings, str], Any]
 PostValidator = Callable[[BaseModel], Any]
 
 _MAX_OUTER_SCHEMA_ATTEMPTS = 2
+logger = logging.getLogger(__name__)
 
 
 class AgentStage:
@@ -148,6 +152,13 @@ class AgentStage:
                 "reason": reason,
             }
         )
+        logger.warning(
+            "LLM fallback stage=%s from_model=%s to_model=%s reason=%s",
+            stage_key,
+            from_cfg.model if from_cfg is not None else None,
+            to_cfg.model,
+            reason,
+        )
 
     @staticmethod
     def _as_schema_error(exc: BaseException) -> tuple[SchemaValidationError, str]:
@@ -189,14 +200,10 @@ class AgentStage:
                 )
 
             try:
-                result = run_with_retries(
-                    _call,
-                    max_retries=1,
-                    base_delay_seconds=0.5,
-                    max_delay_seconds=2.0,
-                    retry_on=(RetryableError,),
-                    sleep=self._sleep,
-                )
+                # The HTTP provider owns the bounded retry budget (settings.max_retries with
+                # exponential backoff) per model config. Wrapping it in another retry loop here
+                # would multiply gateway calls and restart the backoff for each outer retry.
+                result = _call()
             except (SchemaValidationError, ValueError) as exc:
                 last_error, last_reason = self._as_schema_error(exc)
             else:
@@ -251,7 +258,11 @@ class AgentStage:
         """Call LLM with schema + optional code contract check and bounded retries.
 
         - ``BudgetExceededError`` propagates immediately (never retried, never falls back).
-        - ``RetryableError`` gets at most 1 extra bounded retry with backoff via run_with_retries.
+        - Transient HTTP/network failures are retried inside the provider with exponential
+          backoff up to ``llm.max_retries``; after exhaustion ``RetryableError`` reaches this
+          layer and the call falls back once to the base config (no second retry loop here).
+        - A ``ModelRefusalError`` (HTTP 200 refusal text / refusal field / content filter) is
+          never format-repaired or retried on the same model; it falls back immediately.
         - ``SchemaValidationError`` (Pydantic format or code post-contract failure) gets at most
           1 outer correction retry (``_MAX_OUTER_SCHEMA_ATTEMPTS`` = 2 total outer attempts).
         - If a stage-specific override is misconfigured or fails at runtime, and the base ``llm``

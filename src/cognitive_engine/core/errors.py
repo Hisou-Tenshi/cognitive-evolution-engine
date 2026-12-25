@@ -17,6 +17,15 @@ class FatalError(EngineError):
     """Unrecoverable error (bad credentials, model not found, invalid invariant)."""
 
 
+class ModelRefusalError(FatalError):
+    """The model answered with a policy/safety refusal instead of the requested payload.
+
+    This is separated from schema/parse failures: retrying the same primary model with a
+    format correction cannot fix an intentional refusal, so callers should fall back to a
+    different configured model immediately (without consuming retry attempts).
+    """
+
+
 class BudgetExceededError(EngineError):
     """A token, cost, call-count, or resource budget limit would be exceeded."""
 

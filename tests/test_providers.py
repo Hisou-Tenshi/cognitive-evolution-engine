@@ -14,6 +14,7 @@ from cognitive_engine.core.errors import (
     BudgetExceededError,
     ConfigError,
     FatalError,
+    ModelRefusalError,
     RetryableError,
     SchemaValidationError,
 )
@@ -254,7 +255,7 @@ def test_llm_markdown_fence_and_schema_repair_retry() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(json.loads(request.content))
         if len(calls) == 1:
-            return httpx.Response(200, json=_chat_payload("抱歉，我不能输出 JSON"))
+            return httpx.Response(200, json=_chat_payload("this is not valid json"))
         assert any("failed validation" in m["content"] for m in calls[-1]["messages"])
         return httpx.Response(
             200, json=_chat_payload('```json\n{"title": "ok", "score": 0.7}\n```')
@@ -352,6 +353,95 @@ def test_llm_transient_503_retries_and_bounds() -> None:
     )
     with pytest.raises(RetryableError):
         p2.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+
+
+def test_llm_all_server_errors_retry_with_exponential_backoff() -> None:
+    counter = {"n": 0}
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counter["n"] += 1
+        if counter["n"] == 1:
+            return httpx.Response(502, text="bad gateway")
+        if counter["n"] == 2:
+            # Non-standard relay statuses are server-side failures too and must retry.
+            return httpx.Response(524, text="origin timeout")
+        return httpx.Response(200, json=_chat_payload('{"title": "ok", "score": 1}'))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=2), http_client=client, sleep=delays.append
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="s"
+    )
+    assert result.data.title == "ok"
+    assert counter["n"] == 3
+    assert len(delays) == 2
+    assert 0.9 <= delays[0] <= 1.1
+    assert 1.8 <= delays[1] <= 2.2
+    assert delays[1] > delays[0]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        _chat_payload("抱歉，我无法协助完成这个请求。"),
+        _chat_payload("I'm sorry, but I can't help with that request."),
+        _chat_payload("As an AI language model, I cannot assist with this content."),
+        _chat_payload("无法提供这类内容，请换一个话题。"),
+        _chat_payload("I'm afraid I cannot comply with this request."),
+        _chat_payload("```\n很抱歉，我不能提供这类内容。\n```"),
+        {
+            **_chat_payload(""),
+            "choices": [
+                {"message": {"role": "assistant", "content": None, "refusal": "Policy refusal."}}
+            ],
+        },
+        {
+            **_chat_payload(""),
+            "choices": [{"finish_reason": "content_filter", "message": {"role": "assistant"}}],
+        },
+    ],
+)
+def test_llm_refusal_fails_fast_without_format_repair_or_retry(payload: dict) -> None:
+    calls = []
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(200, json=payload)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    budget = _budget()
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=2, schema_parse_retries=3),
+        budget=budget,
+        http_client=client,
+        sleep=delays.append,
+    )
+    with pytest.raises(ModelRefusalError) as exc_info:
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert calls == [1]  # neither HTTP retries nor schema-repair calls
+    assert delays == []
+    # The HTTP 200 consumed tokens, so refusal must still be counted in the budget.
+    assert budget.ledger.total_llm_calls == 1
+    assert "无法协助" not in str(exc_info.value)
+    assert "can't help" not in str(exc_info.value)
+
+
+def test_llm_refusal_inside_valid_json_is_not_misclassified() -> None:
+    # Legitimate article text may quote refusal wording inside a schema-conforming field.
+    raw = json.dumps({"title": "抱歉，我无法协助这句话为什么出现", "score": 1}, ensure_ascii=False)
+    response = httpx.Response(200, json=_chat_payload(raw))
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: response))
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=client)
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+    )
+    assert result.data.title.startswith("抱歉")
 
 
 def test_llm_missing_usage_is_estimated() -> None:

@@ -283,6 +283,7 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
         "LLM_BASE_URL",
         "LLM_MODEL",
         "LLM_PROVIDER",
+        "LLM_MAX_RETRIES",
         "EMBEDDING_API_KEY",
         "EMBEDDING_BASE_URL",
         "EMBEDDING_MODEL",

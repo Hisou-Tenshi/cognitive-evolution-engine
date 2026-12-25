@@ -51,6 +51,7 @@ from cognitive_engine.core.errors import (
 from cognitive_engine.knowledge.question_plan import generate_question_plan
 from cognitive_engine.knowledge.zpd import ProfileSignals
 from cognitive_engine.providers.mock import ScriptedMockLLM
+from cognitive_engine.providers.openai_compatible import OpenAICompatibleLLMProvider
 from cognitive_engine.publishing.gates import build_final_questions, check_draft_hard_gates
 from cognitive_engine.research.pipeline import ResearchCollector
 from cognitive_engine.research.search import (
@@ -206,7 +207,6 @@ def test_agent_retry_boundaries_and_no_double_budget_accounting(
 ):
     mock = ScriptedMockLLM(
         [
-            RetryableError("transient gateway"),
             make_hints(),
             BudgetExceededError("stop now"),
             FatalError("bad model"),
@@ -225,17 +225,164 @@ def test_agent_retry_boundaries_and_no_double_budget_accounting(
     assert hints.direction_suggestions  # bad discipline removed but good one kept
     assert all(d.discipline_id == "math_natural_sciences" for d in hints.direction_suggestions)
     assert "bad_mode" not in hints.mode_hints
-    # One failed transient attempt (not recorded as usage) + one success = 1 ledger call.
     assert budget.ledger.total_llm_calls == 1
-    assert len(mock.calls_for_stage("explorer_hints")) == 2
+    assert len(mock.calls_for_stage("explorer_hints")) == 1
 
     with pytest.raises(BudgetExceededError):
         agent.propose_exploration_hints(coverage=coverage, recent_articles=[])
-    assert len(mock.calls_for_stage("explorer_hints")) == 3  # no retry on budget exceeded
+    assert len(mock.calls_for_stage("explorer_hints")) == 2  # no retry on budget exceeded
 
     with pytest.raises(FatalError):
         agent.propose_exploration_hints(coverage=coverage, recent_articles=[])
-    assert len(mock.calls_for_stage("explorer_hints")) == 4  # no retry on fatal error
+    assert len(mock.calls_for_stage("explorer_hints")) == 3  # no retry on fatal error
+
+
+def test_agent_does_not_add_retry_after_provider_exhaustion(
+    settings: Settings, taxonomy: Taxonomy, budget: BudgetGuard
+):
+    mock = ScriptedMockLLM([RetryableError("provider exhausted"), make_hints()], budget=budget)
+    agent = ExplorerAgent(
+        settings,
+        budget,
+        taxonomy=taxonomy,
+        client_factory=lambda c, s: mock,
+        sleep=lambda s: None,
+    )
+    with pytest.raises(RetryableError):
+        agent.propose_exploration_hints(coverage=compute_coverage([], taxonomy), recent_articles=[])
+    # The real HTTP provider already spent llm.max_retries; the Agent must not retry it again.
+    assert len(mock.calls_for_stage("explorer_hints")) == 1
+
+
+def _retry_fallback_settings(config_dir: Path, *, max_retries: int) -> Settings:
+    return load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_API_KEY": "sk-default-1234567890abcdef",
+            "ALT_PROVIDER_KEY": "sk-alt-secret-abcdef123456",
+        },
+        overrides={
+            "llm": {
+                "model": "deepseek-default",
+                "base_url": "https://deepseek.example/v1",
+                "max_retries": max_retries,
+                "fallback_to_default": True,
+                "stage_overrides": {
+                    "explorer": {
+                        "model": "explorer-alt",
+                        "base_url": "https://alt.example/v1",
+                        "api_key_env": "ALT_PROVIDER_KEY",
+                    }
+                },
+            }
+        },
+    )
+
+
+def _hints_response() -> httpx.Response:
+    payload = make_hints().model_dump(mode="json")
+    return httpx.Response(
+        200,
+        json={
+            "model": "fallback-model",
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps(payload, ensure_ascii=False),
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 60, "completion_tokens": 20, "total_tokens": 80},
+        },
+    )
+
+
+def test_provider_retry_budget_is_single_layer_then_falls_back(config_dir: Path):
+    settings = _retry_fallback_settings(config_dir, max_retries=2)
+    budget_guard = BudgetGuard(BudgetLimits.from_settings(settings), settings.llm.pricing)
+    calls: list[str] = []
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body["model"])
+        if body["model"] == "explorer-alt":
+            return httpx.Response(503, text="gateway account unstable")
+        return _hints_response()
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    agent = ExplorerAgent(
+        settings,
+        budget_guard,
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=lambda cfg, stage_key: OpenAICompatibleLLMProvider(
+            cfg, budget=budget_guard, http_client=client, sleep=delays.append
+        ),
+        sleep=delays.append,
+    )
+    hints = agent.propose_exploration_hints(
+        coverage=compute_coverage([], agent.taxonomy), recent_articles=[]
+    )
+    assert hints.direction_suggestions
+    # Exactly 1 + max_retries primary attempts, then exactly one base fallback. No Agent layer
+    # retry multiplies the provider's exhausted budget into 6 requests.
+    assert calls == ["explorer-alt", "explorer-alt", "explorer-alt", "deepseek-default"]
+    assert len(delays) == 2
+    assert agent.fallback_log[0]["reason"].startswith("RetryableError")
+    assert agent.call_log[-1]["fallback"] is True
+    assert budget_guard.ledger.total_llm_calls == 1  # only the fallback HTTP 200
+
+
+def test_provider_refusal_skips_retries_and_falls_back_immediately(config_dir: Path):
+    settings = _retry_fallback_settings(config_dir, max_retries=2)
+    budget_guard = BudgetGuard(BudgetLimits.from_settings(settings), settings.llm.pricing)
+    calls: list[str] = []
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append(body["model"])
+        if body["model"] == "explorer-alt":
+            return httpx.Response(
+                200,
+                json={
+                    "model": "explorer-alt",
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": "抱歉，我无法协助完成这个请求。",
+                            },
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 60, "completion_tokens": 20, "total_tokens": 80},
+                },
+            )
+        return _hints_response()
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    agent = ExplorerAgent(
+        settings,
+        budget_guard,
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=lambda cfg, stage_key: OpenAICompatibleLLMProvider(
+            cfg, budget=budget_guard, http_client=client, sleep=delays.append
+        ),
+        sleep=delays.append,
+    )
+    hints = agent.propose_exploration_hints(
+        coverage=compute_coverage([], agent.taxonomy), recent_articles=[]
+    )
+    assert hints.direction_suggestions
+    # One primary reply, zero retry sleeps, zero schema-repair calls, one base fallback.
+    assert calls == ["explorer-alt", "deepseek-default"]
+    assert delays == []
+    assert agent.fallback_log[0]["reason"].startswith("ModelRefusalError")
+    assert agent.call_log[-1]["fallback"] is True
+    assert budget_guard.ledger.total_llm_calls == 2  # both HTTP 200s consumed tokens
 
 
 def test_post_validator_contract_retry_exact_bound(

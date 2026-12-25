@@ -5,6 +5,8 @@ Design guarantees:
 - temperature=None omits the parameter entirely (for reasoning models that reject it).
 - Structured output fallback chain: json_schema -> json_object -> prompt-only JSON (bounded).
 - Pydantic validation on every response; bounded format-repair retries (counted in budget).
+- HTTP/network failures retry with exponential backoff; a natural-language model refusal
+  raises ``ModelRefusalError`` immediately so the Agent layer can fall back without retrying.
 - Never includes HTTP error response bodies in exceptions (they may echo prompts or secrets).
 - Integrates directly with BudgetGuard (pre-check before each attempt; record on each HTTP 200).
 """
@@ -26,6 +28,7 @@ from cognitive_engine.core.config import EmbeddingSettings, LLMSettings
 from cognitive_engine.core.errors import (
     ConfigError,
     FatalError,
+    ModelRefusalError,
     RetryableError,
     SchemaValidationError,
 )
@@ -36,9 +39,64 @@ from cognitive_engine.utils.text import estimate_tokens
 T = TypeVar("T", bound=BaseModel)
 _UNSET: Any = object()
 _FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*(.*?)\s*```$", re.DOTALL)
-_TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
 _SCHEMA_FALLBACK_STATUSES = frozenset({400, 422})
 _SCHEMA_ERROR_HINTS = ("response_format", "response format", "json_schema", "json_object")
+_TRANSIENT_CLIENT_STATUSES = frozenset({408, 409, 425, 429})
+_REFUSAL_PATTERNS = (
+    # Chinese refusals: apology / “cannot comply” phrasing at the start of a non-JSON reply.
+    re.compile(
+        r"^(?:很|非常|十分)?(?:抱歉|对不起|不好意思|遗憾)"
+        r"(?:[，,。.!！\s]|$).{0,80}(?:无法|不能|不便|没法|不会|拒绝)"
+    ),
+    re.compile(
+        r"^(?:我|本(?:ai|模型|助手)|作为.{0,24}(?:ai|人工智能|语言模型|智能助手))"
+        r".{0,24}(?:无法|不能|不便|没法|拒绝|不会)"
+        r".{0,30}(?:协助|帮助|提供|完成|满足|遵循|遵守|输出|生成|回答|处理|参与|"
+        r"撰写|编写|创作|执行|讨论|回应|继续)"
+    ),
+    re.compile(
+        r"^(?:无法|不能|不便|没法)(?:协助|帮助|提供|完成|满足|遵循|遵守|输出|生成|回答|"
+        r"处理|参与|撰写|编写|创作|执行|讨论|回应|继续)"
+    ),
+    # English refusals: apology prefix, direct “I cannot/am unable to”, or AI-policy framing.
+    re.compile(
+        r"^(?:i'?m sorry|i am sorry|i'?m afraid|i am afraid|i apologize|sorry)[,.! ]+"
+        r"(?:but )?(?:i )?(?:can'?t|can ?not|am unable to|won'?t|will not|cannot)\b"
+    ),
+    re.compile(
+        r"^(?:i|we) (?:can'?t|cannot|can ?not|am unable to|won'?t|will not|"
+        r"must(?: respectfully)? decline|am not able to)\b.{0,80}\b"
+        r"(?:assist|help|provide|comply|complete|fulfill|create|write|generate|answer|"
+        r"process|discuss|continue|produce|do)"
+    ),
+    re.compile(
+        r"^(?:as an ai|as a language model|as an assistant|as a helpful assistant)\b"
+        r".{0,80}\b(?:can'?t|cannot|unable|won'?t|decline)"
+    ),
+    re.compile(
+        r"^(?:i'?m unable to|i am unable to|i'?m not able to|i am not able to|"
+        r"i must(?: respectfully)? decline)\b"
+    ),
+)
+
+
+def _is_transient_http_status(status_code: int) -> bool:
+    """Retry rate limits/timeouts and every server-side (5xx) relay failure."""
+    return status_code in _TRANSIENT_CLIENT_STATUSES or 500 <= status_code <= 599
+
+
+def _looks_like_refusal(content: str) -> bool:
+    """Return True when a short non-JSON completion is a policy/safety refusal.
+
+    Structured JSON is never classified here: a legitimate article/quiz/feedback payload may
+    quote refusal wording in a field. A whole non-JSON answer that starts like a refusal is
+    different from a malformed JSON payload and must not consume schema-repair retries.
+    """
+    text = _strip_markdown_fence(content).lstrip("\ufeff").strip()
+    if not text or len(text) > 1200 or text.startswith(("{", "[")):
+        return False
+    normalized = re.sub(r"\s+", " ", text).strip().lower()
+    return any(pattern.search(normalized) for pattern in _REFUSAL_PATTERNS)
 
 
 class _ProviderHTTPError(Exception):
@@ -154,7 +212,7 @@ class OpenAICompatibleLLMProvider:
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 raise RetryableError("LLM network or timeout error") from exc
             request_id = response.headers.get("x-request-id")
-            if response.status_code in _TRANSIENT_STATUSES:
+            if _is_transient_http_status(response.status_code):
                 retry_after_raw = response.headers.get("retry-after")
                 retry_after: float | None = None
                 if retry_after_raw:
@@ -287,11 +345,15 @@ class OpenAICompatibleLLMProvider:
             choices = data.get("choices")
             content = ""
             finish_reason = ""
+            refusal_field = ""
             if isinstance(choices, list) and choices and isinstance(choices[0], dict):
                 finish_reason = str(choices[0].get("finish_reason") or "")
                 message = choices[0].get("message")
                 if isinstance(message, dict):
                     content = _extract_content(message)
+                    raw_refusal = message.get("refusal")
+                    if isinstance(raw_refusal, str):
+                        refusal_field = raw_refusal.strip()
 
             raw_usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
             prompt_tokens = int(raw_usage.get("prompt_tokens") or prompt_est)
@@ -312,6 +374,18 @@ class OpenAICompatibleLLMProvider:
                     completion_tokens=last_usage.completion_tokens,
                     total_tokens=last_usage.total_tokens,
                 )
+
+            # Refusals are an intentional model answer, not a formatting failure. Never echo
+            # the refusal text (it can repeat private prompt content) and never retry it on the
+            # same primary model: raise a FatalError subclass so the Agent falls back at once.
+            if refusal_field:
+                raise ModelRefusalError("LLM model refused the request (message.refusal)")
+            if finish_reason == "content_filter":
+                raise ModelRefusalError(
+                    "LLM model refused the request (finish_reason=content_filter)"
+                )
+            if _looks_like_refusal(content):
+                raise ModelRefusalError("LLM model refused the request (natural-language refusal)")
 
             parse_error_summary = "empty_or_non_json"
             try:
@@ -423,7 +497,7 @@ class OpenAICompatibleEmbeddingProvider(EmbeddingProvider):
                 response = self._client.post(url, json=payload, headers=self._headers())
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 raise RetryableError("Embedding network or timeout error") from exc
-            if response.status_code in _TRANSIENT_STATUSES:
+            if _is_transient_http_status(response.status_code):
                 raise RetryableError(f"Embedding transient HTTP {response.status_code}")
             if response.status_code != 200:
                 raise FatalError(f"Embedding request failed with HTTP {response.status_code}")

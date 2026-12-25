@@ -77,6 +77,7 @@ def test_env_overrides_applied(config_dir: Path) -> None:
         "LLM_BASE_URL": "https://gateway.example.test/v1",
         "LLM_TEMPERATURE": "null",
         "LLM_SUPPORTS_JSON_SCHEMA": "false",
+        "LLM_MAX_RETRIES": "4",
         "CE_MAX_COST_USD": "0.5",
         "EMBEDDING_DIM": "768",
         "CE_TIMEZONE": "UTC",
@@ -87,6 +88,7 @@ def test_env_overrides_applied(config_dir: Path) -> None:
     assert s.llm.base_url == "https://gateway.example.test/v1"
     assert s.llm.temperature is None
     assert s.llm.supports_json_schema is False
+    assert s.llm.max_retries == 4
     assert s.budgets.max_cost_usd == pytest.approx(0.5)
     assert s.embedding.dim == 768
     assert s.runtime.timezone == "UTC"

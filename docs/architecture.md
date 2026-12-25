@@ -583,7 +583,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ### 12.3 预算限制与有限重试（BudgetGuard）
 
-沿用 v1.0 指标：`max_total_llm_calls = 30`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 27，详见 §22）、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP 重试 ≤ 2 次（仅超时与 429/5xx，指数退避封顶 20s，`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。401/403/404、预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+沿用 v1.0 指标：`max_total_llm_calls = 30`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 27，详见 §22）、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
 
 ### 12.4 Dry Run 模式（与私有仓零副作用兼容）
 
@@ -757,7 +757,7 @@ llm:
   temperature: 0.4                      # 可设 null 兼容推理模型
   max_output_tokens: 32768             # 推理模型（如 deepseek-v4.1-flash）思考 token 计入上限，8192 会截断长文输出
   timeout_seconds: 120
-  max_retries: 2
+  max_retries: 2                       # 仅 provider 层：瞬时 HTTP/网络错误指数退避重试；可用 LLM_MAX_RETRIES 覆盖
   supports_json_schema: true
   fallback_to_default: true            # 基础 llm（DeepSeek）作为全阶段最终兜底
   # 按阶段独立模型/供应商路由（Phase 3 配置层已实现，Phase 4 接入各 Agent）：
@@ -993,7 +993,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 **全阶段最终兜底（DeepSeek-as-final-fallback，Phase 5 增强）**：`llm.fallback_to_default`（默认 `true`，环境变量 `LLM_FALLBACK_TO_DEFAULT` 可覆盖）。基础 `llm` 配置（`.env` 中 DeepSeek）作为所有阶段的最终兜底：
 1. 未配置 `stage_overrides` 的阶段本就解析到基础 `llm`；
 2. 阶段覆盖配置无法解析（`ConfigError`，如 `api_key_env` 未设置或跨 host 未声明 key）时，直接改用基础 `llm` 执行；
-3. 阶段专属模型运行失败（`FatalError`（401/403/404 等）、`RetryableError` 重试耗尽、Schema/契约校验耗尽 `SchemaValidationError`、客户端 `ConfigError`）时，自动回退到基础 `llm` 并执行其独立的有界尝试循环（最多 2 次外层契约尝试 + 1 次可重试重试）；回退记录写入 `AgentStage.fallback_log`（`from_model/to_model/reason`）与 `call_log[].fallback`；
+3. 阶段专属模型运行失败（`FatalError`（401/403/404 等）、`ModelRefusalError`、`RetryableError` 在 provider 层耗尽、Schema/契约校验耗尽 `SchemaValidationError`、客户端 `ConfigError`）时，自动回退到基础 `llm` 并执行其独立的有界尝试循环（最多 2 次外层契约尝试，不含额外重试层）；HTTP 200 拒绝文本是 `ModelRefusalError`，**不重试、不做 JSON 修复、立即回退**；回退记录写入 `AgentStage.fallback_log`（`from_model/to_model/reason`）与 `call_log[].fallback`，并输出不含密钥的 `LLM fallback ...` warning 日志。HTTP 重试只在 provider 内执行，Agent 层不再套 `run_with_retries`，因此一次阶段尝试的请求数严格为 `1 + min(max_retries, 5)（瞬时错误）` 或 `1（拒绝）`；
 4. **`BudgetExceededError` 永不回退**（预算硬顶优先），回退尝试仍受同一阶段/全局硬顶约束；
 5. 仅当阶段有效端点 `(provider, base_url, model)` 与基础 `llm` 不同时才会触发回退，避免同端点重复调用。
 
@@ -1003,7 +1003,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 - `OpenAICompatibleLLMProvider.complete_structured` 在每次 HTTP 200 响应后、JSON 解析前调用 `budget.pre_check_llm`（尝试前）与 `budget.record_llm_usage`（响应后）；`ScriptedMockLLM` 绑定 `budget` 时同样只在成功响应后记 `record_llm_usage`（Schema 失败前不记成功用量，但已预检额度）。
 - `AgentStage` **绝不自行重复调用 `record_llm_usage`**；注入的 `client_factory` 返回对象若有 `budget` 属性会被绑定到运行级 `self.budget`。因此同一 Run 内多次尝试与外层 Schema 重试的用量不会重复或漏记。
-- 重试优先级：**`BudgetExceededError` 永不重试**；外层 Schema/契约/post_validator 失败最多 2 次尝试（初稿 1 + 修正 1，第二次可能直接被阶段/总量硬顶拦截为 `BudgetExceededError`，测试已覆盖）；仅 `RetryableError`（超时/429/5xx）走 `run_with_retries(max_retries=1)`；`FatalError`（401/403/404 等）与 `ConfigError` 立即抛出。
+- 重试优先级：**`BudgetExceededError` 永不重试**；外层 Schema/契约/post_validator 失败最多 2 次尝试（初稿 1 + 修正 1，第二次可能直接被阶段/总量硬顶拦截为 `BudgetExceededError`，测试已覆盖）；瞬时 HTTP/网络错误只在 `OpenAICompatibleLLMProvider._post_chat` 内以 `run_with_retries(max_retries=settings.max_retries, base=1s, max=20s)` 重试，耗尽后 `RetryableError` 直接触发一次 base-LLM 回退；`ModelRefusalError`（HTTP 200 的 `message.refusal`、`finish_reason=content_filter`、或短非 JSON 中英文自然语言拒绝）与 `FatalError`（401/403/404 等）、`ConfigError` 立即抛出/回退，不耗尽重试。合法的 JSON 字段中出现“抱歉/无法协助”等字眼绝不被误判为拒绝。拒绝文本只在内存中用于判别，不写入异常、日志或 `fallback_log.reason`。
 
 ### 22.4 Context Assembly 与画像隔离（`core/context.py`）
 
