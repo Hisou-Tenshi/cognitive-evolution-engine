@@ -459,13 +459,13 @@ def test_review_exhaustion_abort_and_awaiting_approval(
     out = pipe.run(target_date=DATE, dry_run=True)
     assert out.status == RunStatus.FAILED
     assert out.failed_stage == "write_review"
-    assert out.revision_count == 16
+    assert out.revision_count == 24
     st = pipe.run_store.load_run(out.run_id)
     assert st.stages["write_review"].status == StageStatus.FAILED
     assert st.stages["knowledge_update"].status == StageStatus.PENDING
     assert st.stages["publish"].status == StageStatus.PENDING
     assert r_abort.stage_calls.get("knowledge_updater", 0) == 0
-    assert r_abort.stage_calls["writer"] == 17 and r_abort.stage_calls["reviewer"] == 17
+    assert r_abort.stage_calls["writer"] == 25 and r_abort.stage_calls["reviewer"] == 25
     assert not (pipe.run_store.run_dir(out.run_id) / "artifacts" / "staged_article.json").exists()
 
     # 2) awaiting_approval policy via settings override

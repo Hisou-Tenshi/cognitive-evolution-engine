@@ -125,7 +125,7 @@ feedback:
   low_confidence_band_ceiling: 0.2
 
 review:
-  max_revision_rounds: 16                 # schema 硬顶 16；Writer/Reviewer 阶段硬顶仍覆盖修复与回退开销
+  max_revision_rounds: 24                 # schema 硬顶 24；已耗尽 16 轮的失败 run 可续跑并保留历史与预算台账
   on_exhausted: "abort"                  # abort | awaiting_approval
   min_article_chars: 2200
   max_article_chars: 12000

@@ -199,7 +199,7 @@ Load Configuration → 加载私有画像与运行状态 + 公开知识状态 �
 [9] Question Plan + Article Writing & Review（有界修订闭环）
   │   代码生成 question_plan（默认目标 6 题，范围 4~8 题；保证 concept/mechanism/transfer 全覆盖；按概率随机分配单/多选）
   │   Write(初稿) → 代码硬门禁（含客观题结构门禁）→ Review(初稿)
-  │   循环 ≤ max_revision_rounds(=16) 轮修订，直到 pass 或额度耗尽 → 未通过按 on_exhausted（默认 abort → failed）
+  │   循环 ≤ max_revision_rounds(=24) 轮修订，直到 pass 或额度耗尽 → 未通过按 on_exhausted（默认 abort → failed）
   │   定稿后代码对每题 options 顺序做确定性乱序（保持 option_id 与 correct_option_ids 绑定）
   ▼
 [10] Knowledge Update（LLM 提议 KnowledgeDelta，代码在内存暂存 Apply 结果）
@@ -823,7 +823,7 @@ feedback:                               # 画像 Beta 更新参数（固定代�
   low_confidence_band_ceiling: 0.2      # confidence_overall < 此值判为 low 带并限制六维上限
 
 review:
-  max_revision_rounds: 16
+  max_revision_rounds: 24
   on_exhausted: "abort"
   min_article_chars: 2200
   max_article_chars: 12000
@@ -1024,7 +1024,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 - **10 个阶段**：`explore → candidates → score → dedup → zpd → select_plan → research → write_review → knowledge_update → publish`（`DAILY_STAGE_NAMES`）。普通字段更新（`replan_count`、`revision_count`、`selected_*`、`budget`）用 `_patch_fields` 直写 `state.json`，避免非法的同状态转换（`RUNNING→RUNNING`）。
 - **判重/来源重规划**：判重全排除且 `replan_count < max_replan` 时重生成 1 次（`allow_supplement=False`）并补做 `value_assess`+打分+判重；仍全排除则 FAILED。
-- **Write-Review 闭环**：先跑 `check_draft_hard_gates`——失败则纯代码合成 `verdict="revise"` 报告（**不调 Reviewer LLM**）；硬门禁过才调 Reviewer。修订轮数 `< review.max_revision_rounds`（默认 16）时，先确保计划已按证据校准（若 `selection_plan.json` 未置 `plan_evidence_calibrated`，用独立紧凑 `PlanAmendment` 一次更新 LearningPlan+TeachingSpec 并持久化），再 `writer.revise`，超轮抛 `_PipelineAbort` 并按 `review.on_exhausted` 置 `FAILED`（`abort`）或 `AWAITING_APPROVAL`（`awaiting_approval`）。`DraftArticle` 的可选 `revised_learning_plan` / `revised_teaching_spec` 允许 Writer 随修订一次性替换研究前生成的计划与教学规格；代码验证后覆盖 `selection_plan.json`，Reviewer、硬门禁与后续成文都读取新版本。用 `--from-stage write_review` 续跑时，若已有 `draft_current.json` + `review_report.json` 且修订未耗尽，直接从保存的草稿与最新审查继续 `writer.revise`，不重跑初稿。Revision 指令要求外科手术式修订：只改审查问题及连带不一致处，保留未受影响原文与已通过的 TeachingSpec 例子/锚点/要点；把证据不足的断言改成证据允许的具体表述并同步修正标题/核心论点/摘要/学习目标/题组/解析，禁止整体压缩成空泛版本或只在文末加免责声明。
+- **Write-Review 闭环**：先跑 `check_draft_hard_gates`——失败则纯代码合成 `verdict="revise"` 报告（**不调 Reviewer LLM**）；硬门禁过才调 Reviewer。修订轮数 `< review.max_revision_rounds`（默认 24）时，先确保计划已按证据校准（若 `selection_plan.json` 未置 `plan_evidence_calibrated`，用独立紧凑 `PlanAmendment` 一次更新 LearningPlan+TeachingSpec 并持久化），再 `writer.revise`，超轮抛 `_PipelineAbort` 并按 `review.on_exhausted` 置 `FAILED`（`abort`）或 `AWAITING_APPROVAL`（`awaiting_approval`）。`DraftArticle` 的可选 `revised_learning_plan` / `revised_teaching_spec` 允许 Writer 随修订一次性替换研究前生成的计划与教学规格；代码验证后覆盖 `selection_plan.json`，Reviewer、硬门禁与后续成文都读取新版本。用 `--from-stage write_review` 续跑时，若已有 `draft_current.json` + `review_report.json` 且修订未耗尽，直接从保存的草稿与最新审查继续 `writer.revise`，不重跑初稿。Revision 指令要求外科手术式修订：只改审查问题及连带不一致处，保留未受影响原文与已通过的 TeachingSpec 例子/锚点/要点；把证据不足的断言改成证据允许的具体表述并同步修正标题/核心论点/摘要/学习目标/题组/解析，禁止整体压缩成空泛版本或只在文末加免责声明。
 - **Phase 4/5 发布边界**：`knowledge_update` 只在**内存**中应用 KnowledgeDelta，把 `staged_article.json`、`staged_concepts.json`、`staged_theories.json`、`staged_keywords.json`、`delta_archive.json` 写入私有 `runtime/runs/<run_id>/artifacts/`。Phase 5 起：Dry Run 在 `publish` 阶段渲染私有预览 `runtime/runs/<run_id>/dry_run_preview/site/`、写 `publish_deferred.json` 并保持 `publish=SKIPPED`（公开零写入、`outcome.published=False`）；非 Dry Run 在 `publish` 阶段执行门禁 + 公开 5 目录原子发布，`publish=COMPLETED` 且 `outcome.published=True`（详见 §23）。
 - **零公开写入与 Dry Run**：向量索引在系统临时目录 `ce_p4_staging_*` 建 staging `EmbeddingIndex`（仅当公开 `data/embeddings` manifest 的 model+dim 与当前 embedder 完全一致时复制缓存，退出时关闭连接并删除目录）；公开 `data/`、知识库与正式 `domain_profiles.json` **零写入**（测试做逐文件哈希字节级验证）。非 dry 新运行若目标日期已存在于公开 `published_dates()`，直接以 `SKIPPED`（`skipped_reason="already_published_for_date"`）结束且 0 LLM 调用。
 - **断点恢复**：`pipe.resume(run_id, from_stage=...)` 继承 `state.json` 中的累计 `BudgetLedger`（重启不能刷预算）；恢复点之前的已完成阶段保持 `attempts` 不重新执行；`RUNNING`/`AWAITING_APPROVAL` 先合法转 `FAILED` 再 `PENDING`；终态 `COMPLETED`/`SKIPPED` 拒绝 `from_stage` 重置（抛 `StateTransitionError`）。失败摘要经 `_redact` 脱敏密钥。
@@ -1173,3 +1173,5 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - `config/prompts/reviewer.md`：增加“当 `teaching_spec` 与证据边界冲突时”。证据优先；spec 不是事实清单；若某个 anchor/误区/桥接本身不实，应把它作为 issue 并要求 Writer 用 `revised_teaching_spec` 删除/弱化/修正，不能一边判不实一边因缺少该 anchor 扣 `matches_teaching_spec` / `questions_aligned_with_objectives`；清楚标注的待检验假说、几何思想实验或候选解释不要求被证明，只检查是否被误写成定论、当作后续前提或未交代边界。
 - **回归测试**：`tests/test_natural_history_writing_prompts.py` 断言上述关键契约；`tests/test_pipeline_phase4.py::test_writer_can_replace_conflicting_teaching_spec_and_reviewer_sees_revision` 使用 MockRouter 验证 Writer 提交的 `revised_teaching_spec` 持久化到 `selection_plan.json`，且下一次 Reviewer 实际看到修订后的锚点。该测试证明代码写回与审稿读取链路是通的；模型是否遵从新提示仍需真实调用验证，不能用离线测试替代。
 - **操作暂停**：真实生产续跑已经多次消耗大量 Token 且仍失败；离线修复与回归通过后先停止派发（不自动触发全量、不手工删改私有状态），等待用户确认后再以受控单步/小预算方式验证提示词修改，未验证前不声称第 25 天文章已发布。
+
+**受控续跑头寸**：原上限 16 与失败 run 已累计的 `revision_count=16` 相等，若直接 `--from-stage write_review` 会在零模型调用下立即再次 `review_revision_rounds_exhausted`。因此把 `review.max_revision_rounds` 的 schema 上限 `le` 与默认配置同步提至 **24**，让同一失败 run 从第 17 轮接续，保留此前的产物、修订数、调用/Token 台账与全部 Reviewer 门禁；不允许通过清空计数或手工改产物伪造进度。
