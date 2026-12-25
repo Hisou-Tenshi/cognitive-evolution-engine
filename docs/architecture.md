@@ -583,7 +583,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ### 12.3 预算限制与有限重试（BudgetGuard）
 
-运行时指标：`max_total_llm_calls = 100`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 89，详见 §22）、`max_total_tokens = 2400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；这些上限包含瞬时 HTTP 重试、结构化格式修复、外层契约修复与一次基础模型回退的余量，不是典型调用量。Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 12 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+运行时指标：`max_total_llm_calls = 140`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 121，详见 §22）、`max_total_tokens = 4000000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；这些上限包含瞬时 HTTP 重试、结构化格式修复、外层契约修复与一次基础模型回退的余量，不是典型调用量。Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 12 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
 
 ### 12.4 Dry Run 模式（与私有仓零副作用兼容）
 
@@ -780,7 +780,7 @@ embedding:
   timeout_seconds: 60
   max_retries: 2
 
-budgets: {max_total_llm_calls: 100, max_total_tokens: 2400000, max_cost_usd: 2.0}
+budgets: {max_total_llm_calls: 140, max_total_tokens: 4000000, max_cost_usd: 2.0}
 
 selection:
   weights: {w_long: 0.16, w_recent: 0.20, w_know: 0.20, w_inter: 0.10, w_nov: 0.20, w_mode: 0.14}
@@ -980,7 +980,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 | `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 14 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；格式/契约修复不增加审核轮次 |
 | `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 4 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
 
-默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个阶段硬顶之和为 **89**，全局默认 `max_total_llm_calls=100`（余 11 次共享余量），另设 `max_total_tokens=2400000` 与 `max_cost_usd` 全局硬顶。与早期版本相比，2026-12-25 多次上调预算以容纳不稳定中转站：全局调用 72→100、Token 900000→2400000，写作修订上限 6→12、Writer/Reviewer 阶段硬顶 12→18（`writer` 10→18、`reviewer` 12→18），用于覆盖计划重校准、长上下文修订、瞬时 HTTP 重试、结构修复及基础模型回退。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个阶段硬顶之和为 **121**，全局默认 `max_total_llm_calls=140`（余 19 次共享余量），另设 `max_total_tokens=4000000` 与 `max_cost_usd` 全局硬顶。与早期版本相比，2026-12-25 多次上调预算以容纳不稳定中转站：全局调用 72→140、Token 900000→4000000，写作修订上限 6→12、Writer/Reviewer 阶段硬顶 12→32/36（`writer` 10→32、`reviewer` 12→36），用于覆盖计划重校准、长上下文修订、瞬时 HTTP 重试、结构修复及基础模型回退。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
 
 ### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
 
@@ -1142,3 +1142,13 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - 续跑 `--resume --from-stage write_review` 保存并恢复上一轮草稿、最新审查、校准状态与预算台账，不重跑已成功的检索/初稿阶段。
 
 **验收**：全量离线 **182 passed**、`ruff check .` 全绿，33 个 Schema 重新导出；真实生产续跑状态另以 GitHub Actions 与私有状态仓最终产物为准。
+
+
+## 28. Reviewer 修复重试的阶段余量（2026-12-25 第五轮补丁）
+
+续跑 `51731599238` 在 `83454bd` 上执行 8 分 32 秒，写到 `revision 10` 时失败原因不是内容不收敛退出，而是 `BudgetExceededError: Stage 'reviewer' LLM call ceiling (18) reached`。此时全局 51 次调用、1,108,424 Token，均未到全局上限；Reviewer 的 18 次调用中只有部分变为有效审查，其余用于 Provider 在 HTTP 200 下返回结构不完整时的窄修复和基础模型回退。说明把 Review 成功轮次当调用次数估预算会低估：阶段上限必须覆盖每次审查最坏情况下的多次尝试。
+
+- 全局预算：`max_total_llm_calls` 100 → **140**，`max_total_tokens` 2400000 → **4000000**。
+- 阶段硬顶：`writer` 18 → **32**，`reviewer` 18 → **36**；其余阶段不变，11 个硬顶总和 89 → **121**，全局留 19 次共享余量。
+- `review.max_revision_rounds` 保持 **12**（schema 上限 12）；健康路径没有提高轮数，只是让预定的 12 轮有足够调用余量跑完；预算仍是硬顶，`BudgetExceededError` 不回退、不重置记账。
+- 离线同步：`config/settings.yaml`、`BudgetLimits` 默认值、`tests/test_budget.py`、`settings.schema.json`、README 与本章节；全量 182 passed、`ruff check .` 全绿（33 Schema 重新导出）。

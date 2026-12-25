@@ -12,8 +12,8 @@ from cognitive_engine.schemas.runtime import BudgetLedger, StrictModel
 
 
 class BudgetLimits(StrictModel):
-    max_total_llm_calls: int = Field(default=100, gt=0)
-    max_total_tokens: int = Field(default=2400000, gt=0)
+    max_total_llm_calls: int = Field(default=140, gt=0)
+    max_total_tokens: int = Field(default=4000000, gt=0)
     max_cost_usd: float = Field(default=2.0, gt=0)
     per_stage_max_calls: dict[str, int] = Field(default_factory=dict)
     max_search_queries: int | None = Field(default=None, ge=0)
@@ -52,9 +52,9 @@ def default_per_stage_limits() -> dict[str, int]:
         # Evidence synthesis is the largest structured contract; real runs may need
         # provider-internal format repair, an outer contract repair, and a replan.
         "research_synthesize": 8,
-        "writer": 18,  # initial draft + <=12 revisions, with repair/fallback headroom
+        "writer": 32,  # initial draft + <=12 revisions, with repair/fallback headroom
         # One review per draft + bounded format/fallback repairs; global caps still apply.
-        "reviewer": 18,
+        "reviewer": 36,
         "knowledge_updater": 4,
     }
 
