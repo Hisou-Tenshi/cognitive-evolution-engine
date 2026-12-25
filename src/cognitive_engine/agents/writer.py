@@ -17,6 +17,7 @@ from cognitive_engine.schemas.learner import LearnerContext
 from cognitive_engine.schemas.workflow import (
     DraftArticle,
     LearningPlan,
+    PlanAmendment,
     ResearchDossier,
     ReviewReport,
 )
@@ -59,6 +60,20 @@ INSTRUCTION_REVISE = (
     "并同步调整标题、摘要、正文、核心概念、全部题目的选项/答案/解析与 objective_index；"
     "审查会以修订后的计划与规格检查整篇草稿。重新写一个证据所能承担的论点是被允许且必要的，"
     "不要为了保留旧标题或旧论点而只加限定词。没有这类修改时两个字段留空。"
+)
+INSTRUCTION_RECALIBRATE_PLAN = (
+    "你只负责按研究证据和审稿意见校准讲解计划与教学规格，不写正文、不出题。请输出完整的 "
+    "PlanAmendment（只含 learning_plan 与 teaching_spec 两个对象），它们将替换研究前生成的旧版本。"
+    "先读 dossier、allowed_sources、current_draft 和 revision.review_report：把旧 core_thesis、"
+    "learning_objectives、core_questions 中超出证据的因果断言或预测改成证据能够承担的表述；"
+    "分清已被证据支持的事实、合理而尚未证实的假说、以及当前材料不能判断的未知，不把未证实假说"
+    "写成答案，也不把‘本材料未验证’扩大为普遍不存在。保留仍然成立的机制、边界与好问题，不洗成空话。"
+    "同步校准 TeachingSpec 的 prerequisites_to_bridge、intuition_anchors、"
+    "misconceptions_to_preempt 和六维深度，使其不再要求或暗示文章证明未成立的结论；"
+    "不要用不恰当的类比补证据空缺。"
+    "新计划须与 current_draft 已经校准的证据边界相容，并能指导下一版修订消除审稿列出的全部问题。"
+    "遵守 LearningPlan、TeachingSpec 的全部长度、数量、唯一性与枚举约束；不要改变候选主题标签、"
+    "question_plan 的题型/维度，也不要输出 Markdown 或解释文字。"
 )
 
 
@@ -132,3 +147,38 @@ class WriterAgent(AgentStage):
             learner_context=learner_context,
         )
         return self.run_structured("writer", "writer", INSTRUCTION_REVISE, DraftArticle, payload)
+
+    def recalibrate_plan(
+        self,
+        candidate: TopicCandidate,
+        *,
+        article_id: str,
+        learning_plan: LearningPlan,
+        teaching_spec: TeachingSpec,
+        question_plan: Sequence[QuestionPlanItem],
+        dossier: ResearchDossier,
+        allowed_sources: Sequence[dict[str, Any]],
+        current_draft: DraftArticle,
+        review_report: ReviewReport,
+        learner_context: LearnerContext | None = None,
+    ) -> PlanAmendment:
+        """Ask for a compact, complete replacement plan after the evidence is known.
+
+        Budget is charged to the existing ``learning_plan`` stage (role/writer model), not to
+        ``writer``, so one calibration call is visible separately from article revisions.
+        """
+        payload = self.context.writer_context(
+            candidate,
+            article_id=article_id,
+            learning_plan=learning_plan,
+            teaching_spec=teaching_spec,
+            question_plan=question_plan,
+            dossier=dossier,
+            allowed_sources=allowed_sources,
+            current_draft=current_draft,
+            review_report=review_report,
+            learner_context=learner_context,
+        )
+        return self.run_structured(
+            "learning_plan", "writer", INSTRUCTION_RECALIBRATE_PLAN, PlanAmendment, payload
+        )

@@ -12,8 +12,8 @@ from cognitive_engine.schemas.runtime import BudgetLedger, StrictModel
 
 
 class BudgetLimits(StrictModel):
-    max_total_llm_calls: int = Field(default=72, gt=0)
-    max_total_tokens: int = Field(default=900000, gt=0)
+    max_total_llm_calls: int = Field(default=84, gt=0)
+    max_total_tokens: int = Field(default=1200000, gt=0)
     max_cost_usd: float = Field(default=2.0, gt=0)
     per_stage_max_calls: dict[str, int] = Field(default_factory=dict)
     max_search_queries: int | None = Field(default=None, ge=0)
@@ -46,16 +46,15 @@ def default_per_stage_limits() -> dict[str, int]:
         "value_assess": 6,  # initial (+ replan batch), format/contract repair + fallback
         "dedup_judge": 6,  # initial (+ replan batch), format/contract repair + fallback
         "zpd": 3,  # at most zpd_top_k (3) candidates assessed once each
-        "learning_plan": 6,  # initial + <=1 on replan, with repair/fallback headroom
+        # initial (+ replan) + at most one compact evidence recalibration before revisions
+        "learning_plan": 6,
         "research_plan": 4,  # initial + <=1 on replan, with repair/fallback headroom
         # Evidence synthesis is the largest structured contract; real runs may need
         # provider-internal format repair, an outer contract repair, and a replan.
         "research_synthesize": 8,
-        "writer": 10,  # initial draft + <=6 revisions, with repair/fallback headroom
-        # <=3 reviews for <=3 drafts + repairs. The reviewer is the
-        # final quality gate: a malformed third report must not discard a completed article
-        # after two expensive revision rounds. The global call/token/cost caps still apply.
-        "reviewer": 12,
+        "writer": 14,  # initial draft + <=8 revisions, with repair/fallback headroom
+        # One review per draft + bounded format/fallback repairs; global caps still apply.
+        "reviewer": 14,
         "knowledge_updater": 4,
     }
 

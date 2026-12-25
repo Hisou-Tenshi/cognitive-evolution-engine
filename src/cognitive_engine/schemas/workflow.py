@@ -71,6 +71,20 @@ class LearningPlan(StrictModel):
         return self
 
 
+class PlanAmendment(StrictModel):
+    """Complete replacement learning plan + teaching spec after evidence review.
+
+    The pre-research plan is intentionally generated before sources are available. Once a
+    Reviewer identifies that its thesis, objectives or teaching constraints claim more than
+    the evidence supports, a dedicated Writer-role call must return both replacement objects.
+    Keeping this contract small avoids relying on an optional nested field in the much larger
+    DraftArticle response, which models frequently emit as ``null`` under revision pressure.
+    """
+
+    learning_plan: LearningPlan
+    teaching_spec: TeachingSpec
+
+
 class ResearchPlan(StrictModel):
     """Researcher step 1 LLM search plan (code enforces query/domain/URL budgets)."""
 

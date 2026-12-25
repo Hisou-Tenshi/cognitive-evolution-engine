@@ -23,6 +23,7 @@ from tests.workflow_helpers import (
     make_offline_http_client,
     make_research_plan,
     make_review_report,
+    make_teaching_spec,
     make_value_batch,
     normal_search_fn,
     raw_item,
@@ -50,7 +51,7 @@ from cognitive_engine.schemas.feedback import (
     DomainProfile,
     SignalEvent,
 )
-from cognitive_engine.schemas.workflow import CandidateBatch
+from cognitive_engine.schemas.workflow import CandidateBatch, PlanAmendment
 from cognitive_engine.selection.taxonomy import Taxonomy
 from cognitive_engine.utils.jsonio import atomic_write_json
 from cognitive_engine.utils.time import utc_now_iso
@@ -170,6 +171,12 @@ class MockRouter:
 
             return make_zpd_report().model_copy(update={"in_zpd": self.zpd_in_zpd})
         if stage == "learning_plan":
+            if response_model is PlanAmendment:
+                # Forced evidence calibration before a revision replaces both plan and spec.
+                return PlanAmendment(
+                    learning_plan=make_learning_plan(),
+                    teaching_spec=make_teaching_spec(),
+                )
             return make_learning_plan()
         if stage == "research_plan":
             if self.research_fail_with_fatal and n == 1:
@@ -452,13 +459,13 @@ def test_review_exhaustion_abort_and_awaiting_approval(
     out = pipe.run(target_date=DATE, dry_run=True)
     assert out.status == RunStatus.FAILED
     assert out.failed_stage == "write_review"
-    assert out.revision_count == 6
+    assert out.revision_count == 8
     st = pipe.run_store.load_run(out.run_id)
     assert st.stages["write_review"].status == StageStatus.FAILED
     assert st.stages["knowledge_update"].status == StageStatus.PENDING
     assert st.stages["publish"].status == StageStatus.PENDING
     assert r_abort.stage_calls.get("knowledge_updater", 0) == 0
-    assert r_abort.stage_calls["writer"] == 7 and r_abort.stage_calls["reviewer"] == 7
+    assert r_abort.stage_calls["writer"] == 9 and r_abort.stage_calls["reviewer"] == 9
     assert not (pipe.run_store.run_dir(out.run_id) / "artifacts" / "staged_article.json").exists()
 
     # 2) awaiting_approval policy via settings override
@@ -532,6 +539,53 @@ def test_writer_plan_amendment_reaches_reviewer_and_persists(
         ]
         == revised_thesis
     )
+
+
+def test_forced_plan_recalibration_before_revision_persists_and_reaches_reviewer(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
+):
+    """An optional DraftArticle amendment returning null must not leave Reviewer on stale plan."""
+    router = MockRouter()
+    orig_handle = router._handle
+    revised_thesis = (
+        "现有材料只支持把路灯对落叶与昆虫的影响视为待检验假说，不能证明蓝光导致物候变化。"
+    )
+    old_thesis = make_learning_plan().core_thesis
+    seen: dict[str, list[str]] = {"writer": [], "reviewer": [], "plan_revision": []}
+
+    def _forced_recalibration_handle(call_index, stage, messages, response_model):
+        payload = user_json(messages)
+        if stage == "writer":
+            seen["writer"].append(payload["core_thesis"])
+        elif stage == "reviewer":
+            seen["reviewer"].append(payload["core_thesis"])
+        elif stage == "learning_plan" and response_model is PlanAmendment:
+            seen["plan_revision"].append(payload["core_thesis"])
+            plan = make_learning_plan().model_copy(update={"core_thesis": revised_thesis})
+            return PlanAmendment(learning_plan=plan, teaching_spec=make_teaching_spec())
+        if stage == "reviewer" and len(seen["reviewer"]) == 1:
+            qids = [q["question_id"] for q in payload["question_plan"]]
+            return make_review_report("revise", qids, failed_check="no_factual_errors")
+        return orig_handle(call_index, stage, messages, response_model)
+
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+    router._shared_mock._handler = _forced_recalibration_handle
+    out = pipe.run(target_date=DATE, dry_run=True)
+
+    assert out.status == RunStatus.COMPLETED, out.error_summary
+    assert out.revision_count == 1
+    assert seen["plan_revision"] == [old_thesis]
+    assert seen["writer"] == [old_thesis, revised_thesis]
+    assert seen["reviewer"] == [old_thesis, revised_thesis]
+    plan_doc = pipe.run_store.load_artifact(out.run_id, "selection_plan.json")
+    assert plan_doc["learning_plan"]["core_thesis"] == revised_thesis
+    assert plan_doc["plan_evidence_calibrated"] is True
+    assert plan_doc["teaching_spec"] == make_teaching_spec().model_dump(mode="json")
+    # This handler replaces the mock's main handler, so count the raw recorded calls rather
+    # than MockRouter.stage_calls (which it bypasses only for the scripted override).
+    assert len(router._shared_mock.calls_for_stage("learning_plan")) == 2
+    # Initial draft + one revision; calibration is charged to learning_plan instead.
+    assert router.stage_calls["writer"] == 2
 
 
 def test_resume_write_review_uses_saved_draft_and_review_report(

@@ -3,7 +3,7 @@
 > 配套文档：`docs/architecture.md`（v1.2）
 > 本文档定义全部 11 个任务书指定实体、过程实体、**双仓持久化位置**与 ID 规范。
 > v1.1 变更要点：反馈由主观三题改为客观单/多选题（题量 4~8 可配，默认 6）+ 四态把握度 `confidence_state`；画像数值更新完全由代码判分与权重矩阵完成；画像、反馈记录与运行状态存于独立**私有仓库**，公开仓库仅存放客观文章与知识状态。
-> **v1.3 变更要点（Phase 7 第二补丁）**：① 反馈增加可选的两轴自评 `DifficultyRatings`（`knowledge_difficulty` / `language_difficulty`，均 1..5 且出现时两项必须齐全）；`FeedbackRecord` 增 `difficulty_ratings`（可为 null）与 `learner_profile_updated`（默认 false）。不完整自评在输入 Schema 即被拒绝，旧的不带自评的提交仍兼容。② 新增私有 `LearnerContext`（`schemas/learner_context.schema.json`）与私有 `profile/learner_context.json`；当前代码导出 **32 个**权威 Draft 2020-12 Schema（历史阶段数量见下文各阶段的实测记录）。③ 学科分类 v2：14 门类（13 个正式 + 1 个开放缓冲区 `buffer_emerging`）、13 个正式门类共 112 个固定二级标签，未知标签只允许挂到缓冲区，详见 §4.1/4.2。
+> **v1.3 变更要点（Phase 7 第二补丁）**：① 反馈增加可选的两轴自评 `DifficultyRatings`（`knowledge_difficulty` / `language_difficulty`，均 1..5 且出现时两项必须齐全）；`FeedbackRecord` 增 `difficulty_ratings`（可为 null）与 `learner_profile_updated`（默认 false）。不完整自评在输入 Schema 即被拒绝，旧的不带自评的提交仍兼容。② 新增私有 `LearnerContext`（`schemas/learner_context.schema.json`）与私有 `profile/learner_context.json`；当前代码导出 **33 个**权威 Draft 2020-12 Schema（历史阶段数量见下文各阶段的实测记录）。③ 学科分类 v2：14 门类（13 个正式 + 1 个开放缓冲区 `buffer_emerging`）、13 个正式门类共 112 个固定二级标签，未知标签只允许挂到缓冲区，详见 §4.1/4.2。
 > **v1.2 变更要点（Phase 3 落地）**：① 向量存储改为 **FAISS + SQLite**（`embeddings.sqlite` 存 L2 归一化 float32 BLOB + 4 个 `<namespace>.faiss` 文件，`EmbeddingManifest` 含 `backend="faiss_sqlite"` 与 `format_version=2`、`revision`）；② 取消 `MistakeExplanation` 运行时 LLM Schema/Agent，改为出题阶段预生成 `Option.note` / `Option.misconception` / `Question.explanation`，反馈后纯代码组装 `QuestionReviewBundle`（不导出为 LLM 输出 Schema）；③ 全部实体已在 `src/cognitive_engine/schemas/` 以 Pydantic v2 `StrictModel` 实现并通过代码导出 **22 个**权威 Draft 2020-12 JSON Schema 至 `schemas/*.schema.json`（`StrictModel` 统一 `extra="forbid", str_strip_whitespace=True`，并带跨字段 `model_validator` 约束）。
 
 ---
@@ -360,7 +360,7 @@
 - `error_summary`（代码生成脱敏摘要，不含用户作答或密钥）
 
 
-### 5.6 Phase 4 新增 9 个已导出工作流 Schema（合计 31 个 `schemas/*.schema.json`）
+### 5.6 Phase 4 新增 10 个已导出工作流 Schema（合计 32 个 `schemas/*.schema.json`）
 
 全部定义于 `schemas/workflow.py`（`DraftArticle` 亦在此模块而非 `article.py`；`DraftQuestion`/`DraftOption` 在 `schemas/article.py`），并已在 `schemas/export.py` 注册导出：
 
@@ -371,8 +371,9 @@
 5. `LearningPlan`（`learning_plan.schema.json`）：学习目标（3~5 个）、核心问题、`core_thesis`、`research_focus`。
 6. `ResearchPlan`（`research_plan.schema.json`）：检索查询（前段基础、后段证据）、基础/证据焦点、优先权威域名、`seed_urls`。
 7. `ResearchDossier`（`research_dossier.schema.json`）：机制/因果链/事实/数据点/争议/边界/误区/类比（`SourcedPoint` 等携带 `source_ids`）及基础/证据 `source_ids` 分组。
-8. `DraftArticle`（`draft_article.schema.json`）：标题（1~120 字）、摘要（80~400 字）、`body_markdown`（内联 `[^src_...]` 引用）、`core_concept_names`（1~12 个）、`questions: list[DraftQuestion]`（4~8 题）；另有两个可选修正案字段 `revised_learning_plan: LearningPlan | null` 与 `revised_teaching_spec: TeachingSpec | null`（默认省略）。当研究证据要求改写核心论点、学习目标、核心问题或教学规格时，Writer 输出完整的替换对象；代码在进入 Reviewer 前把它们写回 `selection_plan.json` 的 `learning_plan` / `teaching_spec`，并按新版本审核与成文；普通稿件无需填写。
-9. `ReviewReport`（`review_report.schema.json`）：见 §5.3（12 项 `checks` + `issues` + `literature_review_tendency` + `questions_alignment` + `code_override_reason`）。
+8. `PlanAmendment`（`plan_amendment.schema.json`）：研究后若审稿要求修订而初始计划尚未按证据校准，Writer 通过独立的小型结构化输出一次性替换 `learning_plan: LearningPlan` 与 `teaching_spec: TeachingSpec`（不夹带全文/题组，降低长 JSON 输出风险）；代码仅在 `selection_plan.json` 的 `plan_evidence_calibrated` 未置位时调用一次，写入后后续 Reviewer、硬门禁与修订使用新计划。
+9. `DraftArticle`（`draft_article.schema.json`）：标题（1~120 字）、摘要（80~400 字）、`body_markdown`（内联 `[^src_...]` 引用）、`core_concept_names`（1~12 个）、`questions: list[DraftQuestion]`（4~8 题）；另有两个可选修正案字段 `revised_learning_plan: LearningPlan | null` 与 `revised_teaching_spec: TeachingSpec | null`（默认省略）。当研究证据要求改写核心论点、学习目标、核心问题或教学规格时，Writer 输出完整的替换对象；代码在进入 Reviewer 前把它们写回 `selection_plan.json` 的 `learning_plan` / `teaching_spec`，并按新版本审核与成文；普通稿件无需填写。
+10. `ReviewReport`（`review_report.schema.json`）：见 §5.3（12 项 `checks` + `issues` + `literature_review_tendency` + `questions_alignment` + `code_override_reason`）。
 
 另：`schemas/settings.schema.json` 已随 Phase 4 `ResearchSettings` 新增 `max_run_search_queries`（默认 24）、`max_run_pages_fetched`（默认 45）和 `LLMStageOverride.max_output_tokens` 同步更新。
 
@@ -380,7 +381,7 @@
 
 ## 6. JSON Schema 初稿（Draft 2020-12 核心示例）
 
-> **v1.2 提示**：本节保留 Phase 1 设计期的手写 JSON Schema 节选用于说明字段结构；**权威、机器可执行且与代码严格同步的 Schema 文件位于仓库根 `schemas/*.schema.json`（当前 32 个）**，由 `cognitive-engine export-schemas --output-dir schemas` 直接从 Pydantic v2 模型生成，测试同时用 Pydantic 与 `jsonschema` `Draft202012Validator` 双向验证真实实例。
+> **v1.2 提示**：本节保留 Phase 1 设计期的手写 JSON Schema 节选用于说明字段结构；**权威、机器可执行且与代码严格同步的 Schema 文件位于仓库根 `schemas/*.schema.json`（当前 33 个）**，由 `cognitive-engine export-schemas --output-dir schemas` 直接从 Pydantic v2 模型生成，测试同时用 Pydantic 与 `jsonschema` `Draft202012Validator` 双向验证真实实例。
 
 ### 6.1 Article JSON Schema（含客观题 Option / Question 定义）
 

@@ -980,11 +980,55 @@ class DailyPipeline:
             doc["teaching_spec"] = draft.revised_teaching_spec.model_dump(mode="json")
             changed = True
         if changed:
+            doc["plan_evidence_calibrated"] = True
             self._save_json_artifact(ctx.run_id, "selection_plan.json", doc, paths)
         return (
             LearningPlan.model_validate(doc["learning_plan"]),
             TeachingSpec.model_validate(doc["teaching_spec"]),
         )
+
+    def _maybe_recalibrate_plan(
+        self,
+        ctx: _RunContext,
+        doc: dict[str, Any],
+        *,
+        candidate: TopicCandidate,
+        learning_plan: LearningPlan,
+        teaching_spec: TeachingSpec,
+        question_plan: Sequence[QuestionPlanItem],
+        dossier: ResearchDossier,
+        allowed_sources: Sequence[dict[str, Any]],
+        current_draft: DraftArticle,
+        review_report: ReviewReport,
+        paths: list[str],
+    ) -> tuple[LearningPlan, TeachingSpec]:
+        """Force one compact plan/spec replacement before evidence-driven revisions.
+
+        The initial plan must be written before research. Optional plan fields on the huge
+        DraftArticle are not reliable enough (a real writer returned both as null while
+        retaining the stale thesis). Once per run, when a revision is required and the plan
+        has not already been amended, ask for a small PlanAmendment instead. Persist it so
+        Reviewer, hard gates and all later revisions use the evidence-calibrated version.
+        """
+        if doc.get("plan_evidence_calibrated"):
+            return learning_plan, teaching_spec
+        amendment = ctx.writer.recalibrate_plan(
+            candidate,
+            article_id=doc["article_id"],
+            learning_plan=learning_plan,
+            teaching_spec=teaching_spec,
+            question_plan=question_plan,
+            dossier=dossier,
+            allowed_sources=allowed_sources,
+            current_draft=current_draft,
+            review_report=review_report,
+            learner_context=ctx.learner_context,
+        )
+        doc["learning_plan"] = amendment.learning_plan.model_dump(mode="json")
+        doc["teaching_spec"] = amendment.teaching_spec.model_dump(mode="json")
+        doc["plan_evidence_calibrated"] = True
+        self._save_json_artifact(ctx.run_id, "selection_plan.json", doc, paths)
+        return amendment.learning_plan, amendment.teaching_spec
 
     def _h_write_review(self, ctx: _RunContext, paths: list[str]) -> None:
         doc = self._load_plan_doc(ctx.run_id)
@@ -1039,6 +1083,19 @@ class DailyPipeline:
                     "review_revision_rounds_exhausted",
                     awaiting_approval=(self.settings.review.on_exhausted == "awaiting_approval"),
                 )
+            lp, ts = self._maybe_recalibrate_plan(
+                ctx,
+                doc,
+                candidate=cand,
+                learning_plan=lp,
+                teaching_spec=ts,
+                question_plan=qp,
+                dossier=dossier,
+                allowed_sources=allowed_sources,
+                current_draft=draft,
+                review_report=pending_report,
+                paths=paths,
+            )
             self._patch_fields(ctx.run_id, revision_count=st.revision_count + 1)
             draft = ctx.writer.revise(
                 cand,
@@ -1084,6 +1141,19 @@ class DailyPipeline:
 
             st = self.run_store.load_run(ctx.run_id)
             if st.revision_count < self.settings.review.max_revision_rounds:
+                lp, ts = self._maybe_recalibrate_plan(
+                    ctx,
+                    doc,
+                    candidate=cand,
+                    learning_plan=lp,
+                    teaching_spec=ts,
+                    question_plan=qp,
+                    dossier=dossier,
+                    allowed_sources=allowed_sources,
+                    current_draft=draft,
+                    review_report=report,
+                    paths=paths,
+                )
                 self._patch_fields(ctx.run_id, revision_count=st.revision_count + 1)
                 draft = ctx.writer.revise(
                     cand,
