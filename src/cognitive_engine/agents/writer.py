@@ -97,6 +97,9 @@ INSTRUCTION_RECALIBRATE_PLAN = (
     "删除依赖具体未知机制的细粒度断言；prerequisites 的 bridge_hint 也不得把假说写成事实。"
     "宁可少而准确，不要把待检验机制写成教学要求。"
     "新计划须与 current_draft 已经校准的证据边界相容，并能指导下一版修订消除审稿列出的全部问题。"
+    "learning_plan 必须完整包含以下五个字段，一个都不能省：core_thesis、core_questions、"
+    "learning_objectives、research_focus、causal_chain_sketch；其中 research_focus 必须有 3~8 条、"
+    "每条 4~120 字且互不重复，即使研究已经完成、它只保留为计划记录，也绝不能省略、置空或写成 null。"
     "遵守 LearningPlan、TeachingSpec 的全部长度、数量、唯一性与枚举约束；不要改变候选主题标签、"
     "question_plan 的题型/维度，也不要输出 Markdown 或解释文字。"
 )

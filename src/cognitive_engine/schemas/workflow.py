@@ -85,6 +85,49 @@ class PlanAmendment(StrictModel):
     learning_plan: LearningPlan
     teaching_spec: TeachingSpec
 
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_missing_research_focus(cls, value: Any) -> Any:
+        """Rebuild omitted pre-research retrieval metadata during evidence recalibration.
+
+        ``research_focus`` guides the initial search before evidence exists. Models returning a
+        compact PlanAmendment after the review sometimes omit this field even though the full
+        LearningPlan still requires at least three entries. A real run failed twice on the
+        primary model and fell back solely because of ``learning_plan.research_focus:missing``.
+        Missing/None values are derived deterministically from the replacement's own questions
+        and objectives (with safe fixed fallbacks). Explicit malformed values remain strict.
+        """
+        if not isinstance(value, Mapping):
+            return value
+        plan = value.get("learning_plan")
+        if not isinstance(plan, Mapping) or plan.get("research_focus") is not None:
+            return value
+        normalized_plan = dict(plan)
+        focus: list[str] = []
+        for key in ("core_questions", "learning_objectives"):
+            seeds = plan.get(key)
+            if not isinstance(seeds, list):
+                continue
+            for seed in seeds:
+                if not isinstance(seed, str):
+                    continue
+                item = seed.strip()[:120]
+                if len(item) >= 4 and item not in focus:
+                    focus.append(item)
+                if len(focus) >= 3:
+                    break
+            if len(focus) >= 3:
+                break
+        for fallback in ("核心事实与证据边界", "关键机制及因果证据", "例外条件与常见误解"):
+            if len(focus) >= 3:
+                break
+            if fallback not in focus:
+                focus.append(fallback)
+        normalized_plan["research_focus"] = focus
+        normalized = dict(value)
+        normalized["learning_plan"] = normalized_plan
+        return normalized
+
     @field_validator("teaching_spec", mode="before")
     @classmethod
     def _trim_overlong_teaching_lists(cls, value: Any) -> Any:

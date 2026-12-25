@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tests.factories import make_article
 from tests.workflow_helpers import (
     default_candidate_batch,
@@ -30,6 +31,7 @@ from tests.workflow_helpers import (
     user_json,
 )
 
+from cognitive_engine.agents.writer import INSTRUCTION_RECALIBRATE_PLAN
 from cognitive_engine.core.budget import default_per_stage_limits
 from cognitive_engine.core.config import Settings, load_disciplines, load_settings
 from cognitive_engine.core.errors import BudgetExceededError, StateTransitionError
@@ -586,6 +588,36 @@ def test_forced_plan_recalibration_before_revision_persists_and_reaches_reviewer
     assert len(router._shared_mock.calls_for_stage("learning_plan")) == 2
     # Initial draft + one revision; calibration is charged to learning_plan instead.
     assert router.stage_calls["writer"] == 2
+
+
+def test_plan_amendment_rebuilds_omitted_research_focus_from_replacement_plan() -> None:
+    """Real recalibration omitted this retrieval-only field and burned primary+fallback calls."""
+    plan = make_learning_plan().model_dump(mode="json")
+    expected = list(plan["core_questions"])
+    plan.pop("research_focus")
+    plan.pop("causal_chain_sketch")
+    raw = {"learning_plan": plan, "teaching_spec": make_teaching_spec().model_dump(mode="json")}
+
+    amendment = PlanAmendment.model_validate_json(json.dumps(raw))
+
+    assert amendment.learning_plan.research_focus == expected
+    assert amendment.learning_plan.causal_chain_sketch == ""
+    null_focus = {**raw, "learning_plan": {**plan, "research_focus": None}}
+    assert (
+        PlanAmendment.model_validate_json(json.dumps(null_focus)).learning_plan.research_focus
+        == expected
+    )
+    # Only the omitted retrieval metadata is rebuilt; explicit malformed values and other
+    # required plan fields still follow the strict LearningPlan contract.
+    raw["learning_plan"] = {**plan, "research_focus": []}
+    with pytest.raises(ValidationError):
+        PlanAmendment.model_validate_json(json.dumps(raw))
+    raw["learning_plan"] = {**plan, "core_thesis": "太短"}
+    with pytest.raises(ValidationError):
+        PlanAmendment.model_validate_json(json.dumps(raw))
+
+    assert "research_focus" in INSTRUCTION_RECALIBRATE_PLAN
+    assert "绝不能省略" in INSTRUCTION_RECALIBRATE_PLAN
 
 
 def test_later_review_conflict_forces_recalibration_after_initial_calibration(
