@@ -31,6 +31,9 @@ INSTRUCTION_VALUE = (
     "请逐条评估给定候选的知识价值 knowledge_value、跨学科价值 interdisciplinary_value 与"
     "新颖性价值 novelty_value（均 0~1），reasons 简述理由。必须对每个输入 candidate_id "
     "各返回且仅返回一条 assessment，不得新增或遗漏 candidate_id。"
+    '返回结构必须是 {"assessments":[{"candidate_id":"...","scores":'
+    '{"knowledge_value":0.0,"interdisciplinary_value":0.0,"novelty_value":0.0,'
+    '"reasons":"..."}}]}；四个评分及理由字段全部放在 scores 内，不要平铺在 assessment 顶层。'
 )
 INSTRUCTION_DEDUP = (
     "请对照每个候选的召回文章/概念与主题描述做概念级查重判定："

@@ -100,6 +100,31 @@ class CandidateValueAssessment(StrictModel):
     candidate_id: str = Field(pattern=CAND_RE)
     scores: LLMCandidateScores
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_flat_scores(cls, data: object) -> object:
+        """Accept the flat score fields emitted by some models instead of ``scores``.
+
+        The canonical stored contract stays nested (``candidate_id`` + ``scores``), while
+        real providers sometimes follow the prompt's field list literally and place
+        ``knowledge_value`` / ``interdisciplinary_value`` / ``novelty_value`` / ``reasons``
+        at the assessment's top level. Normalizing that equivalent shape here prevents a
+        mere presentation difference from consuming a full repair/fallback cycle.
+        """
+        if not isinstance(data, dict) or "scores" in data:
+            return data
+        flat_keys = (
+            "knowledge_value",
+            "interdisciplinary_value",
+            "novelty_value",
+            "reasons",
+        )
+        if not any(key in data for key in flat_keys):
+            return data
+        normalized = {key: value for key, value in data.items() if key not in flat_keys}
+        normalized["scores"] = {key: data[key] for key in flat_keys if key in data}
+        return normalized
+
 
 class CandidateValueBatch(StrictModel):
     assessments: list[CandidateValueAssessment]

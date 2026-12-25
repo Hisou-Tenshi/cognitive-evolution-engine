@@ -195,6 +195,25 @@ def test_llm_structured_tolerates_control_chars_and_fails_fast_on_length_truncat
     assert len(calls) == 1
 
 
+def test_llm_structured_salvages_unescaped_quotes_inside_prose() -> None:
+    # Observed from a real model: literal ASCII quotes inside a Chinese string value.
+    raw = '{"title":"读者弄懂"粮食自燃"这件事","score":0.8}'
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(200, json=_chat_payload(raw))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleLLMProvider(_llm_settings(), http_client=client)
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+    )
+    assert result.data.title == '读者弄懂"粮食自燃"这件事'
+    assert result.data.score == 0.8
+    assert len(calls) == 1
+
+
 def test_llm_structured_strips_extra_forbidden_keys_from_real_models() -> None:
     from pydantic import BaseModel, ConfigDict
 

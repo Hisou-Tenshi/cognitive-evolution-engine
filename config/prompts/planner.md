@@ -7,6 +7,7 @@
 
 ## 子任务 A：候选价值评估（`CandidateValueBatch`）
 - 对输入 `candidates` 中的每一个 `candidate_id` 给出且仅给出一条 `assessments` 记录。
+- 每条 assessment 的固定结构是 `{"candidate_id": "...", "scores": {"knowledge_value": 0~1, "interdisciplinary_value": 0~1, "novelty_value": 0~1, "reasons": "..."}}`。四个评分与理由字段必须放在 `scores` 对象内，不要平铺在 assessment 顶层。
 - `knowledge_value`（0~1）：弄懂这个主题能否让读者理解一条基础机制或因果规律，改变他看待一类事物的方式。机制讲得清、能迁移的主题得分高。只能写成名词清单、研究动态或观点汇总的主题得分低。
 - `interdisciplinary_value`（0~1）：跨学科桥接、迁移与概念连接价值（单学科主题也可以有较高跨学科迁移价值）。
 - `novelty_value`（0~1）：相对于常见科普选题与常识的新颖度。看它是否提供了新的看法，或者讲透了一个常被讲错、少被讲透的机制。术语冷僻或“学术上很新”本身不等于新颖。

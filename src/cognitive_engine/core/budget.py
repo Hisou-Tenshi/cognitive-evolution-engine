@@ -12,8 +12,8 @@ from cognitive_engine.schemas.runtime import BudgetLedger, StrictModel
 
 
 class BudgetLimits(StrictModel):
-    max_total_llm_calls: int = Field(default=30, gt=0)
-    max_total_tokens: int = Field(default=400000, gt=0)
+    max_total_llm_calls: int = Field(default=72, gt=0)
+    max_total_tokens: int = Field(default=900000, gt=0)
     max_cost_usd: float = Field(default=2.0, gt=0)
     per_stage_max_calls: dict[str, int] = Field(default_factory=dict)
     max_search_queries: int | None = Field(default=None, ge=0)
@@ -35,27 +35,28 @@ def default_per_stage_limits() -> dict[str, int]:
     """Default LLM call ceilings per fine-grained call stage (docs/architecture.md §6).
 
     Call keys match the ``stage`` argument passed to ``complete_structured`` so BudgetGuard
-    pre-checks and usage records are never double-counted by the Agent wrapper.
-    Worst-case sum of ceilings is 30 (== default max_total_llm_calls=30); typical passing run
-    uses ~13 LLM calls (format repair retries included via pre-checks).
+    pre-checks and usage records are never double-counted by the Agent wrapper. The ceilings
+    reserve room beyond a single clean pass for bounded HTTP backoff, structured-output format
+    repair, outer contract repair and one final fallback to the base model, while the global
+    call/token/cost caps remain the final hard limit. Typical passing run uses ~13 LLM calls.
     """
     return {
-        "explorer_hints": 2,  # initial + one repair; cheap stage with low observed retry need
-        "explorer_candidates": 4,  # initial + <=2 tag-fix supplements + <=1 replan regeneration
-        "value_assess": 2,  # initial + <=1 replan batch assessment
-        "dedup_judge": 2,  # initial + <=1 after replan
+        "explorer_hints": 4,  # one logical call + format repair / fallback headroom
+        "explorer_candidates": 8,  # initial + supplements + replan, each with retry headroom
+        "value_assess": 6,  # initial (+ replan batch), format/contract repair + fallback
+        "dedup_judge": 6,  # initial (+ replan batch), format/contract repair + fallback
         "zpd": 3,  # at most zpd_top_k (3) candidates assessed once each
-        "learning_plan": 2,  # initial + <=1 on replan
-        "research_plan": 2,  # initial + <=1 on replan
+        "learning_plan": 6,  # initial + <=1 on replan, with repair/fallback headroom
+        "research_plan": 4,  # initial + <=1 on replan, with repair/fallback headroom
         # Evidence synthesis is the largest structured contract; real runs may need
         # provider-internal format repair, an outer contract repair, and a replan.
-        "research_synthesize": 4,
-        "writer": 3,  # initial draft + <=2 revisions
-        # <=3 reviews for <=3 drafts + one schema/contract repair. The reviewer is the
+        "research_synthesize": 8,
+        "writer": 8,  # initial draft + <=2 revisions, each with repair/fallback headroom
+        # <=3 reviews for <=3 drafts + repairs. The reviewer is the
         # final quality gate: a malformed third report must not discard a completed article
         # after two expensive revision rounds. The global call/token/cost caps still apply.
-        "reviewer": 4,
-        "knowledge_updater": 2,
+        "reviewer": 10,
+        "knowledge_updater": 4,
     }
 
 

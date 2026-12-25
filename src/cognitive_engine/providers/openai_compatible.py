@@ -134,6 +134,51 @@ def _strip_markdown_fence(text: str) -> str:
     return match.group(1).strip() if match else stripped
 
 
+def _escape_inner_json_quotes(text: str) -> str:
+    """Escape unescaped double quotes that appear inside JSON string values.
+
+    Some real models put literal ASCII double quotes inside Chinese prose (for example
+    ``"读者弄懂"粮食自燃"这件事"``). Strict JSON forbids that. A quote inside a string is
+    treated as the closing delimiter only when the next non-whitespace character is a
+    structural JSON character; otherwise it is content and gets escaped. This is a narrow
+    salvage path used only after strict parsing fails, never a replacement for it.
+    """
+    out: list[str] = []
+    in_string = False
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if not in_string:
+            out.append(char)
+            if char == '"':
+                in_string = True
+            i += 1
+            continue
+        if char == "\\":
+            out.append(char)
+            if i + 1 < len(text):
+                out.append(text[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        if char != '"':
+            out.append(char)
+            i += 1
+            continue
+        lookahead = i + 1
+        while lookahead < len(text) and text[lookahead] in " \t\r\n":
+            lookahead += 1
+        is_closing = lookahead >= len(text) or text[lookahead] in ",}]:"
+        if is_closing:
+            out.append(char)
+            in_string = False
+        else:
+            out.append('\\"')
+        i += 1
+    return "".join(out)
+
+
 def _summarize_validation_error(exc: ValidationError) -> str:
     items: list[str] = []
     for err in exc.errors()[:5]:
@@ -391,9 +436,12 @@ class OpenAICompatibleLLMProvider:
             try:
                 # strict=False tolerates raw control characters (e.g. unescaped newlines inside
                 # JSON strings) that real models occasionally emit.
-                parsed_json = json.loads(
-                    _strip_markdown_fence(content).lstrip("\ufeff"), strict=False
-                )
+                json_text = _strip_markdown_fence(content).lstrip("\ufeff")
+                try:
+                    parsed_json = json.loads(json_text, strict=False)
+                except json.JSONDecodeError:
+                    # Narrow salvage for literal ASCII double quotes inside prose values.
+                    parsed_json = json.loads(_escape_inner_json_quotes(json_text), strict=False)
                 try:
                     validated = response_model.model_validate(parsed_json)
                 except ValidationError as exc:

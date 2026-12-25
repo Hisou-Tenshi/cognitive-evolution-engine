@@ -55,8 +55,10 @@ embedding:
   inherit_llm_key: false                 # Only allowed if base_url host matches llm.base_url
 
 budgets:
-  max_total_llm_calls: 30
-  max_total_tokens: 400000
+  # Ceilings include bounded retry/fallback headroom for unstable relay models; typical
+  # successful run still uses ~13 calls. Per-stage ceilings sum to 67 (<= global call cap).
+  max_total_llm_calls: 72
+  max_total_tokens: 900000
   max_cost_usd: 2.0
 
 selection:

@@ -583,7 +583,7 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ### 12.3 预算限制与有限重试（BudgetGuard）
 
-沿用 v1.0 指标：`max_total_llm_calls = 30`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 27，详见 §22）、`max_total_tokens = 400000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
+运行时指标：`max_total_llm_calls = 72`、11 个细粒度调用键阶段 `max_calls` 硬顶（总和 67，详见 §22）、`max_total_tokens = 900000`（预检 `used + est_prompt + max_output_tokens <= max`）、`max_cost_usd = 2.0`（配置单价时生效）；这些上限包含瞬时 HTTP 重试、结构化格式修复、外层契约修复与一次基础模型回退的余量，不是典型调用量。Researcher 单轮检索 ≤8 / 单轮抓取 ≤15（运行级全程总预算分别为 `max_run_search_queries=24`、`max_run_pages_fetched=45`，重规划共享剩余额度）；修订 ≤ 2 轮；重规划 ≤ 1 次；HTTP/网络重试由 provider 独占执行：`llm.max_retries`（默认 2 次，环境变量 `LLM_MAX_RETRIES`，允许 0..5）控制超时/连接错误、408/409/425/429 与全部 5xx 的指数退避（1s 起、封顶 20s、±10% 抖动；`GIT_TERMINAL_PROMPT=0` 思想同样用于所有外部命令禁止交互挂起）；401/403/404 等其余 4xx 立即失败；HTTP 200 但 `message.refusal` 非空、`finish_reason=content_filter` 或短非 JSON 回复是自然语言拒绝时，立即抛 `ModelRefusalError`，既不重试也不做格式修复，直接进入 §22.2 的阶段回退；JSON Schema 解析失败格式修正重试 ≤ 1 次（计入调用与 Token 预算）。预算耗尽、审核超轮（默认 `abort`）均立即终止不重试（阶段专属模型失败时按 §22.2 自动回退到基础 `llm` 最终兜底，但 `BudgetExceededError` 绝不回退）。恢复运行继承已累计 Token 台账，不可通过重启刷预算。
 
 ### 12.4 Dry Run 模式（与私有仓零副作用兼容）
 
@@ -780,7 +780,7 @@ embedding:
   timeout_seconds: 60
   max_retries: 2
 
-budgets: {max_total_llm_calls: 30, max_total_tokens: 400000, max_cost_usd: 2.0}
+budgets: {max_total_llm_calls: 72, max_total_tokens: 900000, max_cost_usd: 2.0}
 
 selection:
   weights: {w_long: 0.16, w_recent: 0.20, w_know: 0.20, w_inter: 0.10, w_nov: 0.20, w_mode: 0.14}
@@ -967,20 +967,20 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 | Agent 类（模块） | Prompt 文件 / 小节 | 方法 | LLM 调用键（`stage=`） | 硬顶 | 代码收尾与门禁 |
 |---|---|---|---|---|---|
-| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 2 | 清洗非法学科/小类与非法 mode 键 |
-| `ExplorerAgent` | `explorer.md` / `explorer_candidates` | `generate_candidates` | `explorer_candidates` | 4 | 学科/模式校验、关键词 3~8 归一、frontier 非冷门降级 adjacent、slug/ID 兜底；不足 `min_valid_count` 最多补 2 次（`allow_supplement=False` 时不补） |
-| `PlannerAgent`（`planner.py`） | `planner.md` / `value_assess` | `assess_candidates`（每批 ≤15） | `value_assess` | 2 | post_validator 强校验候选 ID 集合无遗漏/多余/重复 |
-| `PlannerAgent` | `planner.md` / `dedup_judge` | `judge_duplicates` | `dedup_judge` | 2 | 核对候选 ID 集合；`overlapping_article_ids` 过滤到召回白名单 |
+| `ExplorerAgent`（`explorer.py`） | `explorer.md` / `explorer_hints` | `propose_exploration_hints` | `explorer_hints` | 4 | 清洗非法学科/小类与非法 mode 键 |
+| `ExplorerAgent` | `explorer.md` / `explorer_candidates` | `generate_candidates` | `explorer_candidates` | 8 | 学科/模式校验、关键词 3~8 归一、frontier 非冷门降级 adjacent、slug/ID 兜底；不足 `min_valid_count` 最多补 2 次（`allow_supplement=False` 时不补） |
+| `PlannerAgent`（`planner.py`） | `planner.md` / `value_assess` | `assess_candidates`（每批 ≤15） | `value_assess` | 6 | post_validator 强校验候选 ID 集合无遗漏/多余/重复；Schema 将模型常见的平铺评分自动规范为嵌套 `scores`，落盘形态不变 |
+| `PlannerAgent` | `planner.md` / `dedup_judge` | `judge_duplicates` | `dedup_judge` | 6 | 核对候选 ID 集合；`overlapping_article_ids` 过滤到召回白名单 |
 | `ZPDAssessorAgent`（`zpd_assessor.py`） | `zpd_assessor.md` / `zpd` | `assess` | `zpd` | 3 | `build_teaching_spec` 应用 low 置信度上限与 `plain_language_emphasis`；`in_zpd=False` 不淘汰选题 |
-| `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 2 | 输出 Schema 校验；不改选题标签/权重 |
-| `ResearcherAgent`（`researcher.py`） | `researcher.md` / `research_plan` | `plan_research` | `research_plan` | 2 | 查询清洗补齐；域名/seed_urls 经 `is_safe_public_url` SSRF 清洗 |
+| `PlannerAgent` | `planner.md` / `learning_plan` | `build_learning_plan` | `learning_plan` | 6 | 输出 Schema 校验；不改选题标签/权重 |
+| `ResearcherAgent`（`researcher.py`） | `researcher.md` / `research_plan` | `plan_research` | `research_plan` | 4 | 查询清洗补齐；域名/seed_urls 经 `is_safe_public_url` SSRF 清洗 |
 | （Researcher 纯代码步骤） | 无 LLM | `collect_materials` | —（0 LLM） | 0 | 检索+核验+预算切片；不足时不产出 LLM 材料包 |
-| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 4 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正；`SourcedPoint.text` 同义键映射与超额列表尾部裁剪不绕过必填/来源核验 |
-| `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` | `writer` | 3 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
-| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 4 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；第 4 次调用仅用于格式/契约修复，不增加审核轮次 |
-| `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 2 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
+| `ResearcherAgent` | `researcher.md` / `research_synthesize` | `synthesize` | `research_synthesize` | 8 | `materials.sufficient=False` 直接不调 LLM；来源 ID 白名单过滤、空来源点丢弃、mechanisms/causal_chains 为空触发 ≤1 次外层修正；`SourcedPoint.text` 同义键映射与超额列表尾部裁剪不绕过必填/来源核验 |
+| `WriterAgent`（`writer.py`） | `writer.md` / `writer` | `write` / `revise` | `writer` | 8 | `publishing/gates.py::check_draft_hard_gates`（长度、题数、question_plan 一致、`finalize_draft_question`、引用白名单、隐私子串门禁） |
+| `ReviewerAgent`（`reviewer.py`） | `reviewer.md` / `reviewer` | `review` | `reviewer` | 10 | `enforce_review_overrides`：12 项 checks 任一 False / critical issue / `strong` 文献综述 / 预期题缺失或 `aligned=False` → 强制 `verdict="revise"` 并写 `code_override_reason`；格式/契约修复不增加审核轮次 |
+| `KnowledgeUpdaterAgent`（`knowledge_updater.py`） | `knowledge_updater.md` / `knowledge_updater` | `summarize` | `knowledge_updater` | 4 | `sanitize_knowledge_delta` 剔除未知 ID/非受控学科/自环与先修成环边（含贪心模拟顺序）；`apply_clean_delta` 纯内存调 `apply_knowledge_delta` |
 
-默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个硬顶之和为 **30** = `max_total_llm_calls=30`，另设 `max_total_tokens=400000` 与 `max_cost_usd` 全局硬顶。`explorer_hints` 留 2 次，`research_synthesize` 与 `reviewer` 各留 4 次上限，为最大结构化契约的 Provider 内部 Schema 修复、Agent 外层契约重试及审查修订留出余量。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
+默认一次通过（3 个 ZPD 候选、无修订无重规划）恰为 **13 次 LLM 调用**（`zpd`×3，其余各 1）。11 个阶段硬顶之和为 **67**，全局默认 `max_total_llm_calls=72`（仍余 5 次共享余量），另设 `max_total_tokens=900000` 与 `max_cost_usd` 全局硬顶。与早期版本相比，2026-12-25 将全局调用上限 30→72、Token 上限 400000→900000，并按主模型不稳定性上调各阶段硬顶（如 `value_assess` 2→6、`writer` 3→8、`research_synthesize` 4→8、`reviewer` 4→10），以容纳瞬时 HTTP 重试、结构化格式修复、外层契约修复及一次基础模型回退。`zpd` 仍是“最多 3 个候选各评估一次”的硬顶；第 3 次调用后尚未评估的候选跳过，使用确定性教学规格兜底（`zpd_diagnostics.json` 记录原因）。
 
 ### 22.2 三级模型路由（调用键 → 角色回退 → 默认 `llm`）
 
@@ -1119,3 +1119,11 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 - **作答体验**：选项在每次页面加载时由浏览器 Fisher-Yates 随机重排，同步更新字母、正确项标注与解析排序（稳定 `option_id` 不变）；题种默认混合概率且题量 ≥4 时保证每篇同时有单选与多选（显式概率 0/1 例外）。答案与解析初始隐藏，只有点击“查看结果与解析（仅本页）”后由纯前端本地判卷并全部揭示；“完全不会/未作答”不计分，“拿不准”只供本页对照。任何身份都可用本地判卷，不请求 API、不写入仓库；改答案立即隐藏结果。CLI/社区提交另有身份或权限边界。
 - **品牌与独立设计**：Horizons 继续使用从零设计的纸墨/朱砂观测台年鉴样式（不复用个人主页或旧模板）。页眉用主站同款鸟居/「全人類の緋想天」与 Horizons 标识组合并以竖线分隔；页脚融入主站署名、格言与版权延续信息；新增单色 SVG favicon；首页图版 01 全站复用同一内联图版，无逐次重绘与落盘。
 - **验证**：后端新增 6 个学习上下文/刻度测试（规范化白名单、旧记录兼容、完整自评入库、EWMA、部分自评拒绝、过期私有路径拒绝）并在前端断言/题种保证/QA 验证中覆盖；当前全量 **157 passed**、`ruff check .` 全绿、浏览器本地 12 次刷新确认选项顺序变化、10 个 rating input、空白不揭示、正确/错选反馈、修改自动隐藏、payload only-complete、无 JS 异常（最终截图与静态资源 hash 以本轮部署为准）。
+
+## 26. 模型稳定性、结构化兼容与预算余量（2026-12-25）
+
+- **两类失败分开处理**：主模型/中转 HTTP 瞬时错误在 `OpenAICompatibleLLMProvider` 内指数退避（`LLM_MAX_RETRIES`，默认 2 次；基础延迟 1s、封顶 20s、±10% 抖动，`Retry-After` 作为下限并受封顶约束），覆盖 408/409/425/429 与 5xx 及网络/超时；重试耗尽或 401/403/404 等非瞬时错误进入 Agent 层一次基础 `llm` 回退。HTTP 200 但响应是拒答（`message.refusal`、`content_filter` 或短自然语言拒绝文本、`finish_reason=reasoning_only`）立即抛 `ModelRefusalError`；**拒绝文本绝不做格式修复、不重试、不落盘原文**，直接回退。Agent 层不再叠加 `run_with_retries`，瞬时错误请求数严格有界。
+- **真实平铺评分规范化**：`CandidateValueAssessment` 接受模型实际常返回的平铺 `knowledge_value/interdisciplinary_value/novelty_value/reasons`，规范化为 `scores` 嵌套对象，落盘形态不变；prompt 同步明确嵌套结构。
+- **未转义引号窄修复**：完成严格 `json.loads` 失败后，仅对字符串值内未转义 ASCII 双引号做受控转义再解析；不放松 Pydantic 校验和枚举约束。
+- **预算余量**：全局调用 72（原 30）、Token 900000（原 400000）；11 个阶段硬顶总和 67（explorer_hints 4 / explorer_candidates 8 / value_assess 6 / dedup_judge 6 / zpd 3 / learning_plan 6 / research_plan 4 / research_synthesize 8 / writer 8 / reviewer 10 / knowledge_updater 4）。预算仍是硬顶，`BudgetExceededError` 永不回退。
+- **验收**：全量离线 **178 passed**、`ruff check .` 全绿；隔离重放生产失败输入后，主模型首次即返回嵌套合法评分（1 次调用 / 8345 Token，不再需要回退），确认是结构契约而非选题内容导致失败。托管生产 run 51709181699 原报 `BudgetExceededError: Stage 'value_assess' LLM call ceiling (2) reached`，根因与修复如 §26 上述。

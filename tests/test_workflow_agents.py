@@ -419,6 +419,32 @@ def test_post_validator_contract_retry_exact_bound(
     assert len(bad_mock.calls_for_stage("value_assess")) == 2  # 1 initial + 1 correction
 
 
+def test_value_assessment_accepts_flat_fields_and_normalizes_to_nested_scores() -> None:
+    from cognitive_engine.schemas.exploration import CandidateValueBatch
+
+    batch = CandidateValueBatch.model_validate(
+        {
+            "assessments": [
+                {
+                    "candidate_id": "cand_8b11e39f0996",
+                    "knowledge_value": 0.82,
+                    "interdisciplinary_value": 0.70,
+                    "novelty_value": 0.78,
+                    "reasons": "机制清楚，可迁移，能讲清边界。",
+                }
+            ]
+        }
+    )
+    assessment = batch.assessments[0]
+    assert assessment.candidate_id == "cand_8b11e39f0996"
+    assert assessment.scores.knowledge_value == pytest.approx(0.82)
+    assert assessment.scores.interdisciplinary_value == pytest.approx(0.70)
+    assert assessment.scores.novelty_value == pytest.approx(0.78)
+    assert assessment.scores.reasons == "机制清楚，可迁移，能讲清边界。"
+    # Canonical persisted shape remains nested.
+    assert set(assessment.model_dump(mode="json")) == {"candidate_id", "scores"}
+
+
 # --------------------------------------------------------------- Routing tests
 def test_three_tier_stage_routing_and_factory_binding(config_dir: Path, budget: BudgetGuard):
     s = load_settings(
