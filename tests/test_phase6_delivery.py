@@ -74,7 +74,9 @@ def test_horizons_settings_and_feedback_env_override() -> None:
     base = load_settings(config_dir=ROOT / "config", environ={})
     assert base.site.base_path == "/horizons"
     assert base.site.base_url == "https://hisoutenshi.uk/horizons/"
-    assert base.site.feedback_api_base == ""
+    assert base.site.feedback_api_base == (
+        "https://cee-horizons-feedback.shiki-no-omusubi.workers.dev"
+    )
     assert base.private_state.repo == "Hisou-Tenshi/cognitive-evolution-engine-state"
     s = load_settings(
         config_dir=ROOT / "config",
@@ -89,7 +91,11 @@ def test_horizons_settings_and_feedback_env_override() -> None:
 
 def test_community_context_is_optional_and_never_embeds_secrets() -> None:
     taxonomy = Taxonomy(load_disciplines(config_dir=ROOT / "config"))
-    off = load_settings(config_dir=ROOT / "config", environ={})
+    off = load_settings(
+        config_dir=ROOT / "config",
+        overrides={"site": {"feedback_api_base": ""}},
+        environ={},
+    )
     ctx = SiteRenderer(off, taxonomy)._community_context()
     assert ctx == {
         "enabled": False,
@@ -97,6 +103,11 @@ def test_community_context_is_optional_and_never_embeds_secrets() -> None:
         "oauth_login_url": "",
         "site_origin": "https://hisoutenshi.uk",
     }
+    default_ctx = SiteRenderer(
+        load_settings(config_dir=ROOT / "config", environ={}), taxonomy
+    )._community_context()
+    assert default_ctx["enabled"] is True
+    assert default_ctx["oauth_login_url"].endswith("/api/auth/login")
     on = load_settings(
         config_dir=ROOT / "config",
         environ={"CE_FEEDBACK_API_BASE": "https://cee-feedback.example.workers.dev"},
@@ -263,6 +274,13 @@ def test_community_frontend_honours_worker_queued_flag() -> None:
     assert "queued: true" in worker
     assert "data.queued === true" in script
     assert "已安全入队" in script
+
+
+def test_article_template_places_export_after_online_submit() -> None:
+    template = (ROOT / "templates" / "article.html").read_text(encoding="utf-8")
+    assert template.index('id="community-feedback"') < template.index(
+        'id="feedback-export"'
+    )
 
 
 def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> None:

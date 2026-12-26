@@ -168,8 +168,9 @@ site:
   base_url: "https://hisoutenshi.uk/horizons/"
   base_path: "/horizons"
   # Cloudflare feedback relay origin, e.g. https://cee-feedback.<subdomain>.workers.dev.
-  # Empty keeps the static site fully readable and hides community login / submit controls.
-  feedback_api_base: ""
+  # Defaults to the deployed relay so local builds / manual re-renders never silently drop
+  # GitHub OAuth login and online submit; override via CE_FEEDBACK_API_BASE when needed.
+  feedback_api_base: "https://cee-horizons-feedback.shiki-no-omusubi.workers.dev"
 
 git:
   public_auto_commit: false
