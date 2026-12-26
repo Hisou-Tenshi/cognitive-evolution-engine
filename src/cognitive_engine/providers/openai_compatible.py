@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import random
 import re
 import threading
 import time
@@ -127,6 +128,10 @@ class _StreamOptionsUnsupported(Exception):
 
 class _StreamUnsupported(Exception):
     """Gateway explicitly rejected streaming; retry this attempt as a plain JSON request."""
+
+
+class _ConnectRetryableError(RetryableError):
+    """TCP/TLS connect failure before HTTP request delivery; costs zero tokens and budget calls."""
 
 
 def _response_text(response: httpx.Response) -> str:
@@ -390,6 +395,10 @@ class OpenAICompatibleLLMProvider:
         try:
             try:
                 response = self._client.post(url, json=payload, headers=self._headers())
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                raise _ConnectRetryableError(
+                    f"LLM connection failed ({type(exc).__name__})"
+                ) from exc
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 raise RetryableError("LLM network or timeout error") from exc
             if response.status_code != 200:
@@ -482,7 +491,12 @@ class OpenAICompatibleLLMProvider:
         out_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         aborted = threading.Event()
 
-        def _abort_error(exc: BaseException, detail: str, message: str) -> RetryableError:
+        def _abort_error(
+            exc: BaseException,
+            detail: str,
+            message: str,
+            cls: type[RetryableError] = RetryableError,
+        ) -> RetryableError:
             logger.warning(
                 "llm stream aborted stage=%s model=%s attempt=%d detail=%s error_type=%s "
                 "elapsed_seconds=%.3f chunks=%d partial_content_chars=%d "
@@ -504,7 +518,7 @@ class OpenAICompatibleLLMProvider:
                     content_chars=sum(len(p) for p in content_parts),
                     reasoning_chars=sum(len(p) for p in reasoning_parts),
                 )
-            return RetryableError(message)
+            return cls(message)
 
         def _consume_stream_payload(raw: str) -> bool:
             nonlocal usage, response_id, response_model, finish_reason
@@ -687,9 +701,17 @@ class OpenAICompatibleLLMProvider:
                 httpx.StreamError,
                 TimeoutError,
             ) as exc:
-                if isinstance(exc, (httpx.ConnectTimeout, httpx.PoolTimeout)):
-                    detail = "connect_timeout"
-                    message = f"LLM stream connection/pool timeout ({type(exc).__name__})"
+                if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+                    detail = (
+                        "connect_timeout"
+                        if isinstance(exc, httpx.ConnectTimeout)
+                        else "connect_error"
+                    )
+                    message = f"LLM connection failed ({type(exc).__name__})"
+                    raise _abort_error(exc, detail, message, _ConnectRetryableError) from exc
+                if isinstance(exc, httpx.PoolTimeout):
+                    detail = "pool_timeout"
+                    message = f"LLM stream pool timeout ({type(exc).__name__})"
                 elif not first_token_seen:
                     detail = "first_token_timeout"
                     message = f"LLM stream first-token timeout after {first_token_limit:g}s"
@@ -881,24 +903,47 @@ class OpenAICompatibleLLMProvider:
                 delay,
             )
 
-        try:
-            return run_with_retries(
-                _once,
-                max_retries=self.settings.max_retries,
-                base_delay_seconds=1.0,
-                max_delay_seconds=20.0,
-                retry_on=(RetryableError,),
-                on_retry=_on_retry,
-                sleep=self._sleep,
-            )
-        except RetryableError as exc:
-            logger.error(
-                "llm retries exhausted stage=%s model=%s detail=%s",
-                stage,
-                model,
-                str(exc)[:200],
-            )
-            raise RetryableError(str(exc)) from None
+        max_retries = self.settings.max_retries
+        # Connect/TLS failures happen before an HTTP request reaches the model: zero token
+        # spend and no budget usage recorded. Relays can drop TLS handshakes for 60-90s
+        # windows, so span ~2 minutes of backoff (5/10/20/20/20s) instead of giving up in
+        # ~25s (1/2s sleeps). max_retries=0 still disables all retries explicitly.
+        max_connect_retries = max_retries + 3 if max_retries > 0 else 0
+        retries_used = 0
+        connect_retries_used = 0
+        while True:
+            try:
+                return _once()
+            except _ConnectRetryableError as exc:
+                if connect_retries_used >= max_connect_retries:
+                    logger.error(
+                        "llm retries exhausted stage=%s model=%s detail=%s",
+                        stage,
+                        model,
+                        str(exc)[:200],
+                    )
+                    raise RetryableError(str(exc)) from None
+                connect_retries_used += 1
+                backoff = min(20.0, 5.0 * (2 ** (connect_retries_used - 1)))
+                jitter = backoff * 0.1 * (random.random() * 2 - 1)
+                delay = max(0.0, backoff + jitter)
+                _on_retry(connect_retries_used, exc, delay)
+                self._sleep(delay)
+            except RetryableError as exc:
+                if retries_used >= max_retries:
+                    logger.error(
+                        "llm retries exhausted stage=%s model=%s detail=%s",
+                        stage,
+                        model,
+                        str(exc)[:200],
+                    )
+                    raise RetryableError(str(exc)) from None
+                retries_used += 1
+                backoff = min(20.0, 1.0 * (2 ** (retries_used - 1)))
+                jitter = backoff * 0.1 * (random.random() * 2 - 1)
+                delay = max(0.0, backoff + jitter)
+                _on_retry(retries_used, exc, delay)
+                self._sleep(delay)
 
     def complete_structured(
         self,

@@ -1203,9 +1203,36 @@ def test_llm_stream_connect_timeout_distinguished_from_first_token(tmp_path) -> 
         sleep=lambda _: None,
         raw_output_dir=tmp_path / "raw",
     )
-    with pytest.raises(RetryableError, match="connection/pool timeout"):
+    with pytest.raises(RetryableError, match="LLM connection failed"):
         provider.complete_structured(
             [{"role": "user", "content": "x"}], SampleSchema, stage="zpd"
         )
     partials = [r for r in _jsonl_records(tmp_path / "raw") if r["event"] == "partial"]
     assert partials and partials[0]["detail"] == "connect_timeout"
+
+
+def test_llm_connect_error_uses_extended_backoff_to_outlast_outage_windows() -> None:
+    """TLS ConnectError needs >20s backoff span to survive 60-90s handshake outages."""
+    calls = 0
+    delays: list[float] = []
+
+    def flaky_tls(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls <= 4:
+            raise httpx.ConnectError("TLS handshake EOF")
+        return _sse_response(_stream_events('{"title":"after-outage","score":1}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=2),
+        http_client=httpx.Client(transport=httpx.MockTransport(flaky_tls)),
+        sleep=delays.append,
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="reviewer"
+    )
+    assert result.data.title == "after-outage"
+    assert calls == 5  # survives 4 failures where max_retries=2 would give up after 3
+    assert len(delays) == 4
+    assert all(d >= 4.0 for d in delays[:2]) and delays[2] >= 17.0
+    assert sum(delays) >= 45.0  # simulated backoff spans ~55s before 5th attempt
