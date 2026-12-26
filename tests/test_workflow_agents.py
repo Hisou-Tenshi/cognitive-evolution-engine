@@ -682,6 +682,92 @@ def test_primary_endpoint_retryable_exhaustion_triggers_short_cooldown(config_di
     assert any("cooling down" in entry["reason"] for entry in ag.fallback_log)
 
 
+def test_emergency_fallback_role_used_when_primary_and_default_llm_fail(config_dir: Path):
+    """Chain: primary -> default llm -> emergency role; budget cap never falls back."""
+    s = load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_API_KEY": "sk-default-1234567890abcdef",
+            "ALT_PROVIDER_KEY": "sk-alt-secret-abcdef123456",
+            "EMERG_PROVIDER_KEY": "sk-emerg-secret-abcdef123456",
+        },
+        overrides={
+            "llm": {
+                "model": "deepseek-default",
+                "base_url": "https://deepseek.example/v1",
+                "fallback_to_default": True,
+                "emergency_fallback_role": "planner",
+                "stage_overrides": {
+                    "explorer": {
+                        "model": "explorer-alt",
+                        "base_url": "https://alt.example/v1",
+                        "api_key_env": "ALT_PROVIDER_KEY",
+                    },
+                    "planner": {
+                        "model": "planner-emergency",
+                        "base_url": "https://emerg.example/v1",
+                        "api_key_env": "EMERG_PROVIDER_KEY",
+                    },
+                },
+            }
+        },
+    )
+    seen: list[str] = []
+
+    def _factory(cfg, stage_key: str):
+        seen.append(cfg.model)
+        if cfg.model == "explorer-alt":
+            return ScriptedMockLLM(
+                lambda n, st, m, model: RetryableError("primary connect error")
+            )
+        if cfg.model == "deepseek-default":
+            return ScriptedMockLLM(
+                lambda n, st, m, model: RetryableError("default llm connect error")
+            )
+        return ScriptedMockLLM(
+            lambda n, st, m, model: make_hints().model_dump(mode="json")
+        )
+
+    b = BudgetGuard(BudgetLimits.from_settings(s), s.llm.pricing)
+    ag = ExplorerAgent(
+        s,
+        b,
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=_factory,
+        sleep=lambda _: None,
+    )
+    hints = ag.propose_exploration_hints(
+        coverage=compute_coverage([], ag.taxonomy), recent_articles=[]
+    )
+    assert hints.direction_suggestions
+    assert seen == ["explorer-alt", "deepseek-default", "planner-emergency"]
+    assert ag.call_log[-1]["model"] == "planner-emergency"
+    assert ag.call_log[-1]["fallback"] is True
+
+    # BudgetExceededError on default llm must NEVER fall back to emergency endpoint.
+    seen_budget: list[str] = []
+
+    def _budget_factory(cfg, stage_key: str):
+        seen_budget.append(cfg.model)
+        if cfg.model == "planner-emergency":
+            return ScriptedMockLLM(lambda n, st, m, model: make_hints().model_dump(mode="json"))
+        return ScriptedMockLLM(lambda n, st, m, model: BudgetExceededError("cap reached"))
+
+    b2 = BudgetGuard(BudgetLimits.from_settings(s), s.llm.pricing)
+    ag2 = ExplorerAgent(
+        s,
+        b2,
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=_budget_factory,
+        sleep=lambda _: None,
+    )
+    with pytest.raises(BudgetExceededError):
+        ag2.propose_exploration_hints(
+            coverage=compute_coverage([], ag2.taxonomy), recent_articles=[]
+        )
+    assert "planner-emergency" not in seen_budget
+
+
 # ------------------------------------------------------------- Explorer rules
 def test_explorer_tag_cleanup_frontier_demotion_and_supplements(
     settings: Settings, taxonomy: Taxonomy, budget: BudgetGuard

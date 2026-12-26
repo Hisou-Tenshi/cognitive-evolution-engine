@@ -143,6 +143,10 @@ class LLMSettings(SettingsModel):
     # schema validation exhausted) automatically retry once against the base llm config.
     # BudgetExceededError never falls back (hard cap always wins).
     fallback_to_default: bool = True
+    # Optional role key from stage_overrides (e.g. "planner", "writer") used as a last-resort
+    # endpoint when a stage override AND the default llm both fail at runtime. Unset = no
+    # second fallback hop beyond default llm.
+    emergency_fallback_role: str | None = None
     stage_overrides: dict[str, LLMStageOverride] = Field(default_factory=dict)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
     api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)

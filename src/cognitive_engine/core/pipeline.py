@@ -17,6 +17,7 @@ import logging
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -199,7 +200,7 @@ class DailyPipeline:
         search_providers: Sequence[Any] | None = None,
         research_http_client: Any = None,
         prompts_dir: str | Path | None = None,
-        sleep: Callable[[float], None] = lambda s: None,
+        sleep: Callable[[float], None] = time.sleep,
         disciplines_file: Any = None,
     ) -> None:
         self.settings = settings

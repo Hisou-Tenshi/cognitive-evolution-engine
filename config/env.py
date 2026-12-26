@@ -82,6 +82,7 @@ ENV_OVERRIDES: dict[str, tuple[str, str]] = {
     "LLM_FIRST_TOKEN_TIMEOUT_SECONDS": ("llm.first_token_timeout_seconds", "float"),
     "LLM_SUPPORTS_JSON_SCHEMA": ("llm.supports_json_schema", "bool"),
     "LLM_FALLBACK_TO_DEFAULT": ("llm.fallback_to_default", "bool"),
+    "LLM_EMERGENCY_FALLBACK_ROLE": ("llm.emergency_fallback_role", "str"),
     "EMBEDDING_BASE_URL": ("embedding.base_url", "str"),
     "EMBEDDING_MODEL": ("embedding.model", "str"),
     "EMBEDDING_DIM": ("embedding.dim", "int"),

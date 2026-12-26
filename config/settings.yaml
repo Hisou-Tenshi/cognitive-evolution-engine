@@ -29,6 +29,9 @@ llm:
   # Base `llm` config (DeepSeek in .env) is the final fallback for ALL stages:
   # unset stage overrides resolve here; misconfigured/failing stage overrides fall back here.
   fallback_to_default: true
+  # Optional last-resort role from stage_overrides (e.g. planner / writer) used only when a stage's
+  # own endpoint AND the base llm both fail at runtime. Overridable via LLM_EMERGENCY_FALLBACK_ROLE.
+  emergency_fallback_role: null
   # Per-stage routing (Phase 4 implemented). Keys can be the 11 fine-grained call keys OR role keys:
   #   call keys: explorer_hints, explorer_candidates, value_assess, dedup_judge, zpd, learning_plan,
   #              research_plan, research_synthesize, writer, reviewer, knowledge_updater

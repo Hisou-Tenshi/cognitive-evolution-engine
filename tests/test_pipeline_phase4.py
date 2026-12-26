@@ -988,6 +988,21 @@ def test_zpd_stage_clock_falls_back_to_deterministic_specs(
     assert (artifacts / "staged_article.json").is_file()
 
 
+def test_pipeline_default_sleep_is_real_time_sleep(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path
+):
+    """Production default runs real sleeps; tests inject no-op sleeps explicitly."""
+    import time
+
+    pipe = DailyPipeline(
+        settings,
+        public_repo_root=public_repo_dir,
+        private_state_dir=private_state_dir,
+        embedder=HashingMockEmbedding(dim=512),
+    )
+    assert pipe.sleep is time.sleep
+
+
 def test_zpd_provider_failure_degrades_to_deterministic_specs(
     settings: Settings,
     public_repo_dir: Path,
@@ -1117,6 +1132,7 @@ def test_stage_and_role_model_routing_in_e2e(
         embedder=HashingMockEmbedding(dim=512),
         search_providers=[StaticSearchProvider(normal_search_fn)],
         research_http_client=make_offline_http_client(),
+        sleep=lambda _: None,
     )
     out = pipe.run(target_date=DATE, dry_run=True)
     assert out.status == RunStatus.COMPLETED

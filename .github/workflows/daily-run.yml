@@ -169,6 +169,7 @@ jobs:
           LLM_TIMEOUT_SECONDS: ${{ secrets.LLM_TIMEOUT_SECONDS }}
           LLM_STREAM: ${{ vars.LLM_STREAM || 'true' }}
           LLM_FIRST_TOKEN_TIMEOUT_SECONDS: ${{ vars.LLM_FIRST_TOKEN_TIMEOUT_SECONDS || '60' }}
+          LLM_EMERGENCY_FALLBACK_ROLE: ${{ vars.LLM_EMERGENCY_FALLBACK_ROLE || 'planner' }}
           EMBEDDING_BASE_URL: ${{ secrets.EMBEDDING_BASE_URL }}
           EMBEDDING_MODEL: ${{ secrets.EMBEDDING_MODEL }}
           EMBEDDING_DIM: ${{ secrets.EMBEDDING_DIM }}

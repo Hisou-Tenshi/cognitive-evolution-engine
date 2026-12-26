@@ -305,6 +305,15 @@ class AgentStage:
         )
         raise final_error from last_error
 
+    def _emergency_fallback_cfg(self) -> LLMSettings | None:
+        role = (self.settings.llm.emergency_fallback_role or "").strip()
+        if not role:
+            return None
+        try:
+            return self.settings.resolve_stage_llm(role)
+        except ConfigError:
+            return None
+
     def run_structured(
         self,
         stage_key: str,
@@ -321,14 +330,12 @@ class AgentStage:
         - ``BudgetExceededError`` propagates immediately (never retried, never falls back).
         - Transient HTTP/network failures are retried inside the provider with exponential
           backoff up to ``llm.max_retries``; after exhaustion ``RetryableError`` reaches this
-          layer and the call falls back once to the base config (no second retry loop here).
+          layer and the call falls back to the base config (and optionally a configured
+          ``emergency_fallback_role`` endpoint) without a second HTTP retry loop here.
         - A ``ModelRefusalError`` (HTTP 200 refusal text / refusal field / content filter) is
           never format-repaired or retried on the same model; it falls back immediately.
         - ``SchemaValidationError`` (Pydantic format or code post-contract failure) gets at most
           1 outer correction retry (``_MAX_OUTER_SCHEMA_ATTEMPTS`` = 2 total outer attempts).
-        - If a stage-specific override is misconfigured or fails at runtime, and the base ``llm``
-          config differs from the resolved stage endpoint, the call falls back once to the base
-          ``llm`` config (DeepSeek) with its own bounded attempt loop.
         """
         primary_cfg, cfg_fallback_reason = self._resolve_primary_cfg(stage_key)
         default_cfg = self._default_llm_cfg()
@@ -342,79 +349,82 @@ class AgentStage:
         if self.context_sink is not None:
             self.context_sink(stage_key, payload)
 
+        candidates: list[LLMSettings] = []
+        start_from_cfg: LLMSettings | None = None
+        start_reason: str | None = None
+
+        def _add_candidate(cfg: LLMSettings) -> None:
+            if any(self._same_endpoint(existing, cfg) for existing in candidates):
+                return
+            candidates.append(cfg)
+
         if cfg_fallback_reason is not None:
             # Stage override could not even be resolved (e.g. missing api_key_env):
             # run directly against the base llm fallback config.
-            self._record_fallback(stage_key, None, default_cfg, cfg_fallback_reason)
-            return self._run_cfg_attempts(
-                default_cfg,
-                stage_key,
-                base_messages,
-                response_model,
-                post_validator,
-                max_output_tokens,
-                fallback_used=True,
-                fallback_reason=cfg_fallback_reason,
+            _add_candidate(default_cfg)
+            start_from_cfg = None
+            start_reason = cfg_fallback_reason
+        else:
+            can_fallback = (
+                self.settings.llm.fallback_to_default
+                and not self._same_endpoint(primary_cfg, default_cfg)
             )
-
-        can_fallback = self.settings.llm.fallback_to_default and not self._same_endpoint(
-            primary_cfg, default_cfg
-        )
-        cooldown_key = (
-            primary_cfg.provider,
-            primary_cfg.base_url.rstrip("/"),
-            primary_cfg.model,
-        )
-        cooldown_until = self._endpoint_cooldowns.get(cooldown_key, 0.0)
-        now = time.monotonic()
-        if can_fallback and cooldown_until > now:
-            reason = (
-                "Primary endpoint cooling down after RetryableError "
-                f"({cooldown_until - now:.0f}s remaining)"
+            cooldown_key = (
+                primary_cfg.provider,
+                primary_cfg.base_url.rstrip("/"),
+                primary_cfg.model,
             )
-            self._record_fallback(stage_key, primary_cfg, default_cfg, reason)
-            return self._run_cfg_attempts(
-                default_cfg,
-                stage_key,
-                base_messages,
-                response_model,
-                post_validator,
-                max_output_tokens,
-                fallback_used=True,
-                fallback_reason=reason,
-            )
-        try:
-            return self._run_cfg_attempts(
-                primary_cfg,
-                stage_key,
-                base_messages,
-                response_model,
-                post_validator,
-                max_output_tokens,
-                fallback_used=False,
-                fallback_reason=None,
-            )
-        except BudgetExceededError:
-            raise
-        except (FatalError, RetryableError, ConfigError, SchemaValidationError) as exc:
-            if not can_fallback:
-                raise
-            if isinstance(exc, RetryableError):
-                self._endpoint_cooldowns[cooldown_key] = (
-                    now + _RETRYABLE_FALLBACK_COOLDOWN_SECONDS
+            cooldown_until = self._endpoint_cooldowns.get(cooldown_key, 0.0)
+            now = time.monotonic()
+            if can_fallback and cooldown_until > now:
+                _add_candidate(default_cfg)
+                start_from_cfg = primary_cfg
+                start_reason = (
+                    "Primary endpoint cooling down after RetryableError "
+                    f"({cooldown_until - now:.0f}s remaining)"
                 )
-            reason = f"{type(exc).__name__}: {str(exc)[:200]}"
-            self._record_fallback(stage_key, primary_cfg, default_cfg, reason)
-            return self._run_cfg_attempts(
-                default_cfg,
-                stage_key,
-                base_messages,
-                response_model,
-                post_validator,
-                max_output_tokens,
-                fallback_used=True,
-                fallback_reason=reason,
-            )
+            else:
+                _add_candidate(primary_cfg)
+                if can_fallback:
+                    _add_candidate(default_cfg)
+
+        emergency_cfg = self._emergency_fallback_cfg()
+        if emergency_cfg is not None:
+            _add_candidate(emergency_cfg)
+
+        if start_reason is not None and candidates:
+            self._record_fallback(stage_key, start_from_cfg, candidates[0], start_reason)
+
+        current_reason = start_reason
+        for idx, cfg in enumerate(candidates):
+            try:
+                return self._run_cfg_attempts(
+                    cfg,
+                    stage_key,
+                    base_messages,
+                    response_model,
+                    post_validator,
+                    max_output_tokens,
+                    fallback_used=(idx > 0 or current_reason is not None),
+                    fallback_reason=current_reason,
+                )
+            except BudgetExceededError:
+                raise
+            except (
+                FatalError,
+                RetryableError,
+                ConfigError,
+                SchemaValidationError,
+            ) as exc:
+                if idx + 1 >= len(candidates):
+                    raise
+                if isinstance(exc, RetryableError):
+                    key = (cfg.provider, cfg.base_url.rstrip("/"), cfg.model)
+                    self._endpoint_cooldowns[key] = (
+                        time.monotonic() + _RETRYABLE_FALLBACK_COOLDOWN_SECONDS
+                    )
+                current_reason = f"{type(exc).__name__}: {str(exc)[:200]}"
+                self._record_fallback(stage_key, cfg, candidates[idx + 1], current_reason)
 
     def close(self) -> None:
         for client in self._default_clients.values():

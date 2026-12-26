@@ -317,6 +317,18 @@
           "title": "Base Url",
           "type": "string"
         },
+        "emergency_fallback_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emergency Fallback Role"
+        },
         "fallback_to_default": {
           "default": true,
           "title": "Fallback To Default",
