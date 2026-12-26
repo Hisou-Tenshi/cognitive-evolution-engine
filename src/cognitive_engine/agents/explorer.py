@@ -125,12 +125,16 @@ class ExplorerAgent(AgentStage):
         if not (3 <= len(keywords) <= 8):
             return None
 
-        # Code guardrail: "frontier" reserved for cold disciplines; otherwise demote to adjacent.
+        # Code guardrail: "frontier" reserved for cold formal disciplines; buffer or
+        # non-cold disciplines are demoted to adjacent.
         primary = discipline_ids[0]
         if (
             mode == ExplorationMode.FRONTIER
-            and coverage.long_term_shares.get(primary, 0.0)
-            >= self.settings.selection.cold_discipline_threshold
+            and (
+                self.taxonomy.accepts_unlisted_tags(primary)
+                or coverage.long_term_shares.get(primary, 0.0)
+                >= self.settings.selection.cold_discipline_threshold
+            )
         ):
             mode = ExplorationMode.ADJACENT
 

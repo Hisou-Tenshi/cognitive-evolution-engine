@@ -49,8 +49,8 @@
         "target_share": {
           "anyOf": [
             {
-              "exclusiveMinimum": 0,
               "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             },
             {

@@ -221,13 +221,14 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
 
     disc_html = (site_dir / "disciplines/index.html").read_text("utf-8")
     assert "医学与健康" in disc_html or "medicine_health" in disc_html
-    assert "缓冲区与新兴" in disc_html and "待审池" in disc_html
+    assert "缓冲区与新兴" in disc_html and "兜底缓冲" in disc_html and "不占选题配重" in disc_html
     phys_html = (site_dir / "disciplines/math_natural_sciences/index.html").read_text("utf-8")
     assert "覆盖统计" in phys_html and "二级基础标签" in phys_html
     assert "下属小类" not in phys_html
     assert "待人工审核" not in phys_html
     buffer_html = (site_dir / "disciplines/buffer_emerging/index.html").read_text("utf-8")
-    assert "开放标签池" in buffer_html and "人工定期审核" in buffer_html
+    assert "兜底区" in buffer_html and "不分配目标配重" in buffer_html
+    assert "待人工审核" in buffer_html
     assert "第一篇测试文章" in phys_html
 
     know_html = (site_dir / "knowledge/index.html").read_text("utf-8")

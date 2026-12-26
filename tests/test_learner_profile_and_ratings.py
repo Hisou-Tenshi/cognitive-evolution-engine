@@ -344,7 +344,7 @@ def test_taxonomy_14_categories_and_113_tags_validate() -> None:
 
     tax = Taxonomy(load_disciplines())
     assert len(tax.file.disciplines) == 14
-    assert sum(len(d.subdisciplines) for d in tax.file.disciplines) == 112
+    assert sum(len(d.subdisciplines) for d in tax.file.disciplines) == 113
     buffer_disc = tax.file.disciplines[-1]
     assert buffer_disc.accepts_unlisted_tags is True
     assert tax.accepts_unlisted_tags(buffer_disc.discipline_id) is True

@@ -418,12 +418,12 @@ cognitive-evolution-engine/                  # 公开仓库（代码 + 公开客
 
 ---
 
-## 7. 学科分类与选题算法（v2：14 个一级门类 + 开放缓冲区）
+## 7. 学科分类与选题算法（v2：14 个一级门类 + 独立兜底缓冲区）
 
 选题公式、权重与物理隔离沿用 v1.0 已确认方案；分类词表于 2026-12-24 按用户要求升级为 v2，修正原 12 门类/77 小类的严重偏科，要点如下（完整公式与参数见原文档对应公式，实现时以本节与 `selection/scoring.py` 为准）：
 
-- **门类与二级标签**：`config/disciplines.yaml` 定义 14 个受控一级门类（默认 `target_share` 各 1/14，总和严格为 1）。前 13 个正式门类共有 112 个固定、粗粒度、可复用的二级基础标签（YAML 类型名仍为 `Subdiscipline`，父子归属强校验）；第 14 个 `buffer_emerging`「缓冲区与新兴」`subdisciplines: []` 且 `accepts_unlisted_tags: true`，是唯一开放标签池。`Keywords` 仍自由生成 + 规范化/别名表/近义确认合并。
-- **缓冲区规则（v2）**：模型不得向正式门类发明二级标签；只有 `discipline_ids` 含缓冲区时，才可提交不在任何固定词表中的新 `snake_case` 标签（`^[a-z][a-z0-9_]{1,79}$`），落盘后保持原标签 ID，页面/选题上下文标为待人工审核归类；固定标签的父类归属校验不变。已有合适门类与标签时必须优先使用，缓冲区只是新兴、交叉或暂难归类的兜底；新标签不做自动晋级，后续由维护者审核并归入词表。
+- **门类与二级标签**：`config/disciplines.yaml` 定义 14 个受控一级门类。前 13 个正式门类共有 113 个固定、粗粒度、可复用的二级基础标签（含工程门类的 `artificial_intelligence_llm`「人工智能与大语言模型」，父子归属强校验），`target_share` 均未显式指定而均分 100%（各 1/13）；第 14 个 `buffer_emerging`「缓冲区与新兴」`subdisciplines: []`、`accepts_unlisted_tags: true` 且显式 `target_share: 0.0`（不分配强制配重）。`discipline_undercoverage` 对 `target_share <= 0` 返回 0，避免零配重门类因“欠覆盖”获得加分；Explorer 上下文中缓冲区 `is_cold=false`，缓冲候选的 `frontier` 模式降级为 `adjacent`。`Keywords` 仍自由生成 + 规范化/别名表/近义确认合并。
+- **缓冲区规则（2026-12-26 收紧）**：缓冲区仅当主题与前 13 个一级门类及其全部二级标签都完全不沾边、无法归类时启用，且必须**单独使用**（`discipline_ids == ["buffer_emerging"]`，不得与正式门类混用或当作交叉学科）；模型不得向正式门类发明二级标签，也不得在缓冲区条目里混用其他门类的固定二级标签。缓冲区**不要求创建新标签**：`subdiscipline_ids` 可直接为空 `[]`；确需标记时才可选填 1 个新 `snake_case` 标签（`^[a-z][a-z0-9_]{1,79}$`），落盘后标为待人工审核归类。新标签不做自动晋级，后续由维护者审核并归入词表。
 - **选题上下文与 UI**：Explorer 的 `discipline_coverage` 每项新增 `accepts_unlisted_tags`（`context.py`），Prompt 明确固定词表与开放池边界；学科总览/详情、文章标签和覆盖条均由 `config/disciplines.yaml` 与已发布数据动态生成，不硬编码 12/77 或具体学科名。缓冲区详情页列出待审新标签及其等效篇数，正式门类页仍只展示固定标签。
 - **分数分摊**：多标签文章对 `discipline_ids`（1~4 个）分配权重 `w_{i,d}`（默认等权 `1/k`，总和 = 1），等效文章数 $C(d)=\sum_i w_{i,d}$ 满足 $\sum_d C(d)=N$ 守恒；同时统计长期与近期窗口（默认最近 30 篇，`recent_window` 可配）占比。
 - **四种探索模式**：`deepening`（深化）、`adjacent`（相邻拓展）、`interdisciplinary`（跨学科，代码强制 `len(discipline_ids) >= 2`）、`frontier`（陌生领域，`P_long(d) < cold_threshold(=0.03)`）。模式目标配额 `mode_targets`（默认各 0.25，和为 1）→ 模式赤字 $D_{\text{mode}}(m)=\text{clip}(0.5 + 2(T_m - P_{\text{mode}}(m)), 0, 1)$（冷启动用 $T_m$）。
@@ -1114,9 +1114,9 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 ---
 
-## 24. 学科分类 v2 补丁（14 个一级门类 + 开放缓冲区，2026-12-24）
+## 24. 学科分类 v2 补丁（14 个一级门类 + 兜底缓冲区，2026-12-24 建立，2026-12-26 收紧规则）
 
-- **背景**：原 12 门类 / 77 小类严重偏科；用户提供 13 个正式门类及各自的粗粒度、可复用二级基础标签，并要求第 14 个「缓冲区与新兴」作为未归类新标签的唯一存放地。14 个门类在 `config/disciplines.yaml` 默认等权（各 1/14）；13 个正式门类共 112 个固定标签，缓冲区 `subdisciplines: []`、`accepts_unlisted_tags: true`。
+- **背景**：原 12 门类 / 77 小类严重偏科；用户提供 13 个正式门类及各自的粗粒度、可复用二级基础标签，并要求第 14 个「缓冲区与新兴」作为未归类新标签的唯一存放地。2026-12-26 起缓冲区改为 `target_share: 0.0`、前 13 个正式门类均分配重（各 1/13）；固定标签现共 113 个，缓冲区 `subdisciplines: []`、`accepts_unlisted_tags: true`。
 - **受控边界**：`Discipline.subdisciplines` 对正式门类必须非空；Schema 仅允许 `accepts_unlisted_tags: true` 的门类留空。`Taxonomy.validate_tags` 对未知二级标签要求格式 `^[a-z][a-z0-9_]{1,79}$` 且所选 `discipline_ids` 含开放缓冲区；固定标签仍强校验父门类归属，缓冲区的已知固定标签也按正常父类校验。缓冲区新标签不自动进入固定词表，校验代码不自动改写历史文章或私有画像；旧分类数据只在明确的一次性迁移中改写。
 - **选题与上下文**：`core/context.py` 的 `discipline_coverage` 每项新增 `accepts_unlisted_tags`；`config/prompts/explorer.md` 说明优先使用已有合适标签，只有缓冲区的 `subdiscipline_ids` 可含新标签；离线 Mock 与新门类对齐。
 - **渲染与前端**：`publishing/renderer.py` 用 YAML 中的名称与描述、文章中的实际二级标签动态生成覆盖和详情；缓冲区列出待审新标签（ID、篇数、说明），正式门类仅列固定标签。`templates/_macros.html`、`disciplines_index.html`、`discipline.html`、`index.html` 与 `static/css/style.css` 支持新布局；不硬编码旧 12/77 名称与数量。新文章与 14 门类展示、缓冲区开放标签均有单测覆盖。

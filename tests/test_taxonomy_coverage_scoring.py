@@ -90,16 +90,28 @@ def test_taxonomy_tag_validation_and_weights(taxonomy: Taxonomy) -> None:
 def test_buffer_accepts_new_tags_but_formal_disciplines_stay_closed(taxonomy: Taxonomy) -> None:
     assert taxonomy.accepts_unlisted_tags("buffer_emerging")
     assert not taxonomy.accepts_unlisted_tags("math_natural_sciences")
+    assert taxonomy.target_shares()["buffer_emerging"] == 0.0
+    assert taxonomy.target_shares()["engineering_technology_information"] == pytest.approx(1.0 / 13)
+    # Buffer never requires creating a new tag; empty subdisciplines are valid.
+    taxonomy.validate_tags(["buffer_emerging"], [])
     taxonomy.validate_tags(["buffer_emerging"], ["ai_governance_emerging"])
-    taxonomy.validate_tags(["math_natural_sciences", "buffer_emerging"], ["ai_governance_emerging"])
     with pytest.raises(ValueError, match="Unknown controlled subdiscipline_id"):
         taxonomy.validate_tags(["math_natural_sciences"], ["ai_governance_emerging"])
     with pytest.raises(ValueError, match="New buffer subdiscipline_id"):
         taxonomy.validate_tags(["buffer_emerging"], ["Not-A-Tag"])
-    # Known fixed tags keep their normal parent checks, even when buffer is also selected.
-    taxonomy.validate_tags(["buffer_emerging", "math_natural_sciences"], ["physics"])
+    # Buffer is last-resort only: never mixed with formal disciplines or fixed tags.
+    with pytest.raises(ValueError, match="must be used alone"):
+        taxonomy.validate_tags(["buffer_emerging", "math_natural_sciences"], [])
+    with pytest.raises(ValueError, match="must be used alone"):
+        taxonomy.validate_tags(
+            ["math_natural_sciences", "buffer_emerging"], ["ai_governance_emerging"]
+        )
+    with pytest.raises(ValueError, match="fixed subdiscipline_id"):
+        taxonomy.validate_tags(["buffer_emerging"], ["physics"])
+    # New fixed AI tag belongs to engineering_technology_information.
+    taxonomy.validate_tags(["engineering_technology_information"], ["artificial_intelligence_llm"])
     with pytest.raises(ValueError, match="parent"):
-        taxonomy.validate_tags(["buffer_emerging", "medicine_health"], ["physics"])
+        taxonomy.validate_tags(["math_natural_sciences"], ["artificial_intelligence_llm"])
 
 
 def test_keywords_normalization_jaccard_and_suggestions() -> None:
@@ -178,6 +190,9 @@ def test_undercoverage_mode_deficit_and_novelty_formulas() -> None:
     assert discipline_undercoverage(0.1, 0.1) == pytest.approx(0.5)
     assert discipline_undercoverage(0.15, 0.1) == pytest.approx(0.25)
     assert discipline_undercoverage(0.3, 0.1) == pytest.approx(0.0)
+    # Zero-target buffer never receives undercoverage bonus.
+    assert discipline_undercoverage(0.0, 0.0) == 0.0
+    assert discipline_undercoverage(0.05, 0.0) == 0.0
 
     targets = {
         "deepening": 0.25,

@@ -1,15 +1,18 @@
 # Controlled taxonomy v2 (Level 1: 学科门类, Level 2: 二级基础标签).
-# 标准来源：用户于 2026-12-24 审定的 14 个一级门类与 112 个固定二级基础标签。
-# 前 13 个门类只允许使用本文件列出的二级标签；buffer_emerging 是唯一开放标签池，
-# 允许 Explorer 提出新的 snake_case 二级标签，待人工定期审核后再归入正式门类。
+# 标准来源：用户于 2026-12-24 审定的 14 个一级门类与固定二级基础标签（后新增
+# artificial_intelligence_llm 归入工程、技术与信息，共 113 个固定二级标签）。
+# 前 13 个门类只允许使用本文件列出的二级标签；buffer_emerging 是唯一兜底缓冲区，
+# 仅在前 13 个一级门类及其二级标签都无法归类时单独启用，不分配选题目标配重（0.0），
+# 目标配重 100% 由前 13 个正式门类均分。缓冲区二级标签非必填，可选填待审新 snake_case 标签。
 # Keywords (Level 3) are free-form but normalized and merged via keyword aliases at runtime.
-# target_share defaults to 1 / len(disciplines) when omitted (uniform long-term target).
+# target_share defaults to (1 - explicit sum) / remaining_count when omitted.
 
 version: 2
 description: >-
   Horizons 受控三级分类（一级学科门类 -> 二级基础标签 -> 自由关键词）。
-  14 个一级门类的目标占比默认均等（各 1/14）；前 13 个门类使用固定、粗粒度、可复用的二级基础标签，
-  第 14 个门类“缓冲区与新兴”是唯一允许提出待审新标签的开放池。
+  前 13 个正式一级门类使用固定、粗粒度、可复用的二级基础标签并均等分配全部目标占比（各 1/13）；
+  第 14 个门类“缓冲区与新兴”仅在无法归入前 13 个门类时单独启用，target_share 为 0（不占选题配重），
+  可单独使用而无需新建二级标签，或附带待审新 snake_case 标签。
 
 disciplines:
   - discipline_id: philosophy_religion_thought
@@ -403,6 +406,10 @@ disciplines:
         name_zh: "计算机与信息"
         name_en: "Computer and Information"
         description: "围绕「计算机与信息」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
+      - subdiscipline_id: artificial_intelligence_llm
+        name_zh: "人工智能与大语言模型"
+        name_en: "Artificial Intelligence and Large Language Models"
+        description: "围绕「人工智能与大语言模型」的基础概念、核心方法、代表性议题与现实应用，建立可跨主题复用的粗粒度理解。"
       - subdiscipline_id: aerospace_transport_engineering
         name_zh: "航空航天与交通"
         name_en: "Aerospace and Transportation Engineering"
@@ -541,6 +548,7 @@ disciplines:
   - discipline_id: buffer_emerging
     name_zh: "缓冲区与新兴"
     name_en: "Buffer and Emerging"
-    description: "承接现有 13 个门类与二级基础标签尚未覆盖的新兴、交叉或暂难归类主题。模型可在此提出新的 snake_case 二级标签，所有新标签均须人工定期审核并归类；不得用本缓冲区替代已有合适标签。"
+    description: "仅在现有 13 个正式一级门类及其全部二级基础标签都完全无法归类时单独启用的兜底区。缓冲区不占目标配重（配重由前 13 个门类均分）；二级标签可不填，或在确需标识时提出待审新 snake_case 标签供人工审核归类。"
     accepts_unlisted_tags: true
+    target_share: 0.0
     subdisciplines: []

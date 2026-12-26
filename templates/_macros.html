@@ -149,11 +149,11 @@
         <span class="coverage-sep" aria-hidden="true">/</span>
         <span>长期 <span class="num">{{ "%.2f"|format(d.long_count) }}</span> 篇</span>
         <span class="coverage-sep" aria-hidden="true">/</span>
-        <span>目标 <span class="num">{{ "%.1f"|format(d.target_share * 100) }}%</span></span>
+        {% if d.has_target_weight %}<span>目标 <span class="num">{{ "%.1f"|format(d.target_share * 100) }}%</span></span>{% else %}<span>不占配重</span>{% endif %}
       </p>
     </div>
     <div class="coverage-meter">
-      <div class="coverage-track" role="img" aria-label="{{ d.name }}：长期等效篇数 {{ '%.2f'|format(d.long_count) }}，长期占比 {{ '%.1f'|format(d.long_share * 100) }}%，目标长期占比 {{ '%.1f'|format(d.target_share * 100) }}%">
+      <div class="coverage-track" role="img" aria-label="{{ d.name }}：长期等效篇数 {{ '%.2f'|format(d.long_count) }}，长期占比 {{ '%.1f'|format(d.long_share * 100) }}%，{% if d.has_target_weight %}目标长期占比 {{ '%.1f'|format(d.target_share * 100) }}%{% else %}不分配目标配重{% endif %}">
         <span class="coverage-fill" style="width: {{ d.bar_width }}%"></span>
       </div>
       <p class="coverage-sub">

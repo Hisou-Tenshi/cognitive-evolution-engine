@@ -32,7 +32,7 @@ class Discipline(TaxonomyModel):
     name_zh: str = Field(min_length=1)
     name_en: str = Field(min_length=1)
     description: str = Field(min_length=5)
-    target_share: float | None = Field(default=None, gt=0, le=1.0)
+    target_share: float | None = Field(default=None, ge=0.0, le=1.0)
     reference_standard: str | None = None
     # The single open buffer (v2) may accept new, pending-review Level-2 tags that are not
     # listed here yet. Every formal discipline keeps a closed, controlled vocabulary.

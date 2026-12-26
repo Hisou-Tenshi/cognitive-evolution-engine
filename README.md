@@ -4,9 +4,9 @@
 
 > **许可证**：AGPL-3.0（见 [LICENSE](LICENSE)） ｜ **Python**：3.13（`>=3.13,<3.14`）
 
-## 学科分类 v2（当前生效，2026-12-24）
+## 学科分类 v2（当前生效，2026-12-26 修订缓冲区与 AI 标签）
 
-原 12 门类/77 小类严重偏向少数标签；现改为 **14 个一级门类**：前 13 个正式门类各配一组粗粒度、可复用的**二级基础标签**（合计 112 个固定标签），第 14 个「缓冲区与新兴」是唯一开放标签池。一级门类与 13 个正式门类的固定二级标签保持受控；模型只有在现有标签不合适时，才能在选中缓冲区后提出新的 `snake_case` 二级标签，页面标为待人工审核归类。14 个门类的选题目标占比均为 1/14。已有的验收样题与私有反馈画像已按显式映射迁移至 v2 ID（权重与画像分数保持不变），Pages 生成页已重建。
+原 12 门类/77 小类严重偏向少数标签；现改为 **14 个一级门类**：前 13 个正式门类各配一组粗粒度、可复用的**二级基础标签**（合计 113 个固定标签，含「工程、技术与信息」下新增的 `artificial_intelligence_llm`「人工智能与大语言模型」），第 14 个「缓冲区与新兴」是最后的兜底缓冲区。一级门类与 13 个正式门类的固定二级标签保持受控；缓冲区只有在主题与前 13 个一级门类及全部二级标签都完全不沾边、无法归类时才单独启用（`discipline_ids=["buffer_emerging"]`，不与正式门类混用，也不是交叉学科）。缓冲区**不分配强制配重**（`target_share=0.0`），100% 选题目标配重由前 13 个正式门类均分（各 1/13）。缓冲区不要求创建新标签（`subdiscipline_ids` 可留空），也可选填 1 个待审 `snake_case` 新标签，页面标为待人工审核归类。已有的验收样题与私有反馈画像已按显式映射迁移至 v2 ID（权重与画像分数保持不变），Pages 生成页已重建。
 
 | # | 一级门类（discipline_id） | 固定二级标签数 |
 |---|---|---:|
@@ -19,11 +19,11 @@
 | 07 | 经济与管理（`economics_management`） | 9 |
 | 08 | 政治、法律、军事与治理（`politics_law_military_governance`） | 8 |
 | 09 | 数学与自然科学（`math_natural_sciences`） | 9 |
-| 10 | 工程、技术与信息（`engineering_technology_information`） | 9 |
+| 10 | 工程、技术与信息（`engineering_technology_information`） | 10 |
 | 11 | 农业、食品与兽医（`agriculture_food_veterinary`） | 8 |
 | 12 | 医学与健康（`medicine_health`） | 10 |
 | 13 | 体育、休闲与生活服务（`sports_leisure_lifestyle_services`） | 9 |
-| 14 | 缓冲区与新兴（`buffer_emerging`，开放标签池） | 0（允许新标签） |
+| 14 | 缓冲区与新兴（`buffer_emerging`，独立兜底，不占配重） | 0（新标签可选） |
 
 完整词表与说明见 `config/disciplines.yaml`；设计与校验规则见架构文档 §7 与 §24。
 
@@ -33,7 +33,7 @@
 - [x] **Phase 1 — 架构设计**：已完成并通过审阅（含客观题防蒙反馈与双仓隐私隔离 v1.1 修订，以及 Phase 3 启动时的 v1.2 调整）。详见 [`docs/architecture.md`](docs/architecture.md) 与 [`docs/data-schemas-draft.md`](docs/data-schemas-draft.md)。
 - [x] **Phase 2 — 项目骨架与基础设施**：项目打包配置、受控学科分类初稿、配置加载与校验、环境变量集中管理、预算守卫、运行状态机与原子 JSON 存储、有限重试、日志隐私脱敏、子进程安全封装、LLM/Embedding Provider 抽象与 OpenAI 兼容薄客户端、Mock LLM/Embedding、pytest/ruff 测试框架（本地初始 commit `c077062`，未添加 remote、未 push）。
 - [x] **Phase 3 — 知识系统与确定性逻辑**（已完成，全部离线 Mock 测试，未调用真实 LLM/Embedding 付费接口）：
-  - 受控门类与二级基础标签体系（`config/disciplines.yaml`，Phase 3 初稿为 12 门类/77 小类；当前为 v2 的 14 门类/112 固定标签 + 1 个开放缓冲区）、标签父子归属强校验、关键词规范化与近义合并提议（`selection/taxonomy.py`, `selection/keywords.py`）。
+  - 受控门类与二级基础标签体系（`config/disciplines.yaml`，Phase 3 初稿为 12 门类/77 小类；当前为 v2 的 14 门类/113 固定标签 + 1 个兜底缓冲区（`target_share=0`））、标签父子归属强校验、关键词规范化与近义合并提议（`selection/taxonomy.py`, `selection/keywords.py`）。
   - 多标签 `discipline_weights` 分数分摊守恒、长期/近期窗口覆盖统计、综合选题公式 `S(c)` 与模式赤字/欠覆盖/确定性新颖度计算、确定性排名与有界重规划取候选（`selection/coverage.py`, `selection/scoring.py`, `selection/policy.py`；AST 测试强制 `selection/` 禁读画像与反馈）。
   - 知识记录 Schema、概念/理论/关键词注册表、先修 DAG 无环与词条全局唯一校验、先修关系方向转换、`KnowledgeDelta` 原子纯函数 Apply、种子化出题计划与选项确定性乱序、`ArticleStore`/`KnowledgeStore`、`ZPD` 代码包装 `TeachingSpec`（`knowledge/`、`schemas/`）。
   - **FAISS + SQLite 向量索引**（`retrieval/`）：SQLite `embeddings.sqlite` 存 L2 归一化 float32 向量 BLOB 作为持久事实源，FAISS `IndexIDMap2(IndexFlatIP)` 每命名空间一文件做精确余弦 Top-K；支持 `text_hash` 增量缓存、模型/维度指纹防混算、`revision`/文件损坏自动从 SQLite 重建自愈、四命名空间 `RecallPacket` 召回与代码判重映射（幻觉重合 ID 剔除）。已安装依赖 `faiss-cpu>=1.11,<2`。
@@ -68,7 +68,7 @@
   - **托管真实 Dry Run**：run [`51582827915`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51582827915) 成功（17m50s，20 次 LLM 调用 / 276,503 Token，2 轮修订）；后续 run [`51590846386`](https://github.com/Hisou-Tenshi/cognitive-evolution-engine/actions/runs/51590846386) 暴露正文数学 `}}` 被误判为模板占位符的发布门禁 bug，已修复并通过离线回归及对失败产物的验证，未再付费整跑。全量离线回归 **157 passed**（含分类 v2 与反馈第二补丁）。线上唯一文章是明确标注非正式的反馈验收手写样题，不是正式管线产物。
   - 交付细节、验收证据、密钥清单与剩余边界见 [`docs/phase6-delivery.md`](docs/phase6-delivery.md)；运维交接见 [`docs/phase6-handover.md`](docs/phase6-handover.md)。
 - [x] **后续补丁 — 学科分类 v2 与反馈/品牌（2026-12-24）**：
-  - 学科分类从 12 门类/77 标签改为 **14 个一级门类/13 个正式门类 112 个固定二级标签 + `buffer_emerging` 开放缓冲区**，等权 1/14；缓冲区的待审新标签在学科页与上下文动态显示。旧验收样题与私有画像已一次性迁移；公开/私有历史保留。
+  - 学科分类从 12 门类/77 标签改为 **14 个一级门类/13 个正式门类 113 个固定二级标签 + `buffer_emerging` 兜底缓冲区**；缓冲区 `target_share=0`，选题配重 100% 由前 13 个正式门类均分（各 1/13），缓冲区的待审新标签在学科页与上下文动态显示。旧验收样题与私有画像已一次性迁移；公开/私有历史保留。
   - 私有学习上下文：`profile/learner_profile.json` 仅作 provenance，`scripts/derive_learner_context.py` 通过白名单规范化生成 `profile/learner_context.json`（学习偏好短指令、相关先修假设/兴趣锚点、两轴难度 EWMA）；ZPD/Writer 只读投影，不进入选题/打掌握度分。每篇文章开头增加知识点难度、语言难度两个 1~5 可选刻度，仅两轴齐全时随 JSON 提交并更新私有校准。
   - 作答与品牌：选项每次加载由浏览器 Fisher-Yates 随机重排，默认混合概率下每篇真实同时有单选与多选；答案/解析初始隐藏，只在“查看结果与解析（仅本页）”后由前端纯本地判卷揭示（无需登录、不调用接口、不写仓库），改答案即重新隐藏。Horizons 页眉合并主站鸟居/「全人類の緋想天」与 Horizons 标识、页脚延续主站署名与格言、设置单色 SVG favicon，首页图版 01 全站复用同一内联图版。
   - 模型稳定性补丁（2026-12-25）：瞬时 HTTP/网络错误按 `LLM_MAX_RETRIES` 指数退避后回退基础 `llm`，HTTP 200 拒绝文本立即回退且不重试/不修复；单次 LLM 请求读超时默认由 120 秒提高到 300 秒（长上下文修订输出更稳妥，可用 `LLM_TIMEOUT_SECONDS` 或同名 GitHub secret 覆盖）；`daily-run.yml` 的 `workflow_dispatch` 支持可选 `resume_run_id` / `from_stage`，可从私有状态仓的失败运行断点续跑并跳过已完成阶段；`CandidateValueAssessment` 接受模型平铺评分并规范成嵌套 `scores`，Provider 在严格 JSON 解析失败后窄修复字符串内未转义 ASCII 引号；全局限额为 140 次调用 / 4000000 Token，阶段硬顶总和 **135**（learning_plan **24**、Writer 32、Reviewer 36、修订上限 24），仍为硬预算。2026-12-25 晚补丁把默认修订上限提至 8，并为 `DraftArticle` 增加可选的 `revised_learning_plan` / `revised_teaching_spec`；实际生产续跑发现模型可能对两字段都返回 `null`，导致 Reviewer 一直使用旧计划，因此新增 `PlanAmendment`（仅 learning_plan + teaching_spec）与紧凑重校准：需要修订且 `plan_evidence_calibrated` 未置位时，由写手模型先校准并持久化 `selection_plan.json`，再以新计划送审和修订；重校准计 `learning_plan` 预算阶段；`PlanAmendment` 会把模型超限的三类教学建议列表按上限裁剪并截短过长 bridge_hint，避免因无害列表超长耗尽重试预算（标量/交叉约束仍严格）。`--resume --from-stage write_review` 会接着已有的 `draft_current.json` 与 `review_report.json` 修订，不重跑初稿。真实续跑 `51728137317` 暴露内容修订不收敛：强制重校准已成功并持久化新计划，但 8 轮后 Reviewer 仍报告可操作的 major/minor，且整体重写反复删掉已通过的例子和要点。因此把修订上限扩至 16、Writer/Reviewer 阶段硬顶提至 32/36、全局提至 140 次/4000000 Token，并将修订指令改为外科手术式最小充分修改，保留未受影响原文与已通过要点；Reviewer 内容门禁不放宽。之所以再次上调阶段上限，是续跑 `51731599238` 在第 10 轮修订时并非内容轮次耗尽，而是 `Stage reviewer LLM call ceiling (18) reached`：Reviewer 在模型输出契约修复/回退时每次审查不止消耗一次调用。提升只是审计与修复的调用余量，不绕过任何 Reviewer 拒绝。随后续跑 `51733015522` 在第 12 轮后内容问题已收窄为 2 个 major + 2 个 minor（无 critical，末轮 57 次调用/1,280,388 Token），但仍未通过；把 `max_revision_rounds` 上限由 12 扩至 16 让已有校准、手术式修订与完整审计余量继续收敛，不放宽质量门禁。修复提示词冲突后，`max_revision_rounds` 上限与默认配置统一为 **24**（保留历史状态、预算与门禁，不重置 `revision_count`）。

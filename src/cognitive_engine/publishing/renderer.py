@@ -289,6 +289,7 @@ class SiteRenderer:
                     "recent_count": float(coverage.recent_counts.get(did, 0.0)),
                     "recent_share": float(coverage.recent_shares.get(did, 0.0)),
                     "target_share": float(targets.get(did, 0.0)),
+                    "has_target_weight": float(targets.get(did, 0.0)) > 0.0,
                     "subdiscipline_count": len(d.subdisciplines),
                     "accepts_unlisted_tags": d.accepts_unlisted_tags,
                     "bar_width": bar_width,

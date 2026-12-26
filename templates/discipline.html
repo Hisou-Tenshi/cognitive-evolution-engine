@@ -37,8 +37,13 @@
       </div>
       <div class="stat">
         <dt>目标长期占比</dt>
+        {% if discipline.has_target_weight %}
         <dd><span class="stat-num num">{{ "%.1f"|format(discipline.target_share * 100) }}</span><span class="stat-unit">%</span></dd>
         <dd class="stat-sub">配置中的长期权重目标</dd>
+        {% else %}
+        <dd><span class="stat-num">不配重</span></dd>
+        <dd class="stat-sub">目标由前 13 个正式门类均分</dd>
+        {% endif %}
       </div>
     </dl>
     <p class="section-note">跨学科文章按 <code>discipline_weights</code> 把一篇拆成若干等效篇数计入各学科，因此各学科之和守恒为文章总数。</p>
@@ -80,7 +85,7 @@
       <span class="sec-aside">{% if discipline.accepts_unlisted_tags %}{{ discipline.subdisciplines|length }} 个标签 · {{ discipline.pending_review_count }} 个待审新标签{% else %}{{ discipline.subdisciplines|length }} 个固定标签{% endif %}</span>
     </div>
     {% if discipline.accepts_unlisted_tags %}
-    <p class="section-note">缓冲区与新兴是本分类唯一的开放标签池：尚未被现有门类与固定标签覆盖的主题可暂存于此。模型提出的新二级标签会先带着“待人工审核”标记展示，经人工定期审核后再归入正式门类。</p>
+    <p class="section-note">缓冲区与新兴是最后的兜底区：只有当主题与前 13 个正式门类及其全部固定二级标签都完全不沾边、无法归类时，才单独启用本区（不与其他门类混用）。缓冲区不分配目标配重，选题配重 100% 由前 13 个正式门类均分。使用缓冲区时不要求新建标签；若选填了新二级标签，会先带着“待人工审核”标记展示，经人工审核后归入正式门类。</p>
     {% endif %}
     {% if discipline.subdisciplines %}
     <ol class="sub-list">

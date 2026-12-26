@@ -33,14 +33,25 @@ def test_disciplines_yaml_valid_and_unique(config_dir: Path) -> None:
     assert taxonomy.version == 2
     assert len(taxonomy.disciplines) == 14
     sub_count = sum(len(d.subdisciplines) for d in taxonomy.disciplines)
-    assert sub_count == 112
+    assert sub_count == 113
+    eng = next(
+        d for d in taxonomy.disciplines
+        if d.discipline_id == "engineering_technology_information"
+    )
+    ai_sub = next(
+        s for s in eng.subdisciplines if s.subdiscipline_id == "artificial_intelligence_llm"
+    )
+    assert ai_sub.name_zh == "人工智能与大语言模型"
     assert [d.discipline_id for d in taxonomy.disciplines if d.accepts_unlisted_tags] == [
         "buffer_emerging"
     ]
     assert next(d for d in taxonomy.disciplines if d.accepts_unlisted_tags).subdisciplines == []
     shares = taxonomy.effective_target_shares()
     assert abs(sum(shares.values()) - 1.0) < 1e-9
-    assert all(abs(v - 1.0 / 14) < 1e-9 for v in shares.values())
+    assert shares["buffer_emerging"] == 0.0
+    for did, val in shares.items():
+        if did != "buffer_emerging":
+            assert abs(val - 1.0 / 13) < 1e-9
 
 
 def test_closed_discipline_requires_subdisciplines_but_buffer_is_open() -> None:

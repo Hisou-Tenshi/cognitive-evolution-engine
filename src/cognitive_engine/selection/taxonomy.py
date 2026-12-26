@@ -1,8 +1,10 @@
 """Controlled Discipline/Subdiscipline validation and fractional weight normalization.
 
 Level 1 (discipline) and the fixed Level 2 (subdiscipline) vocabularies are closed. The one
-declared buffer (`accepts_unlisted_tags: true`) is the exception: models may file a new,
-pending-review Level 2 tag there without weakening parent validation everywhere else.
+buffer discipline (`accepts_unlisted_tags: true`) is last-resort only: it may only be used
+standalone (never mixed with formal disciplines), does not require creating a new tag, and
+optionally carries an unlisted snake_case tag pending human review. Formal disciplines and
+other topics must never mix into a buffer selection.
 """
 
 from __future__ import annotations
@@ -74,15 +76,25 @@ class Taxonomy:
         if len(subdiscipline_ids) > 8:
             raise ValueError("subdiscipline_ids cannot exceed 8")
         buffer_selected = any(d in self._open_discipline_ids for d in discipline_ids)
+        if buffer_selected and len(discipline_ids) != 1:
+            raise ValueError(
+                "Buffer discipline is last-resort only and must be used alone "
+                "without formal discipline_ids"
+            )
         for sub_id in subdiscipline_ids:
+            if buffer_selected:
+                if sub_id in self._sub_parent:
+                    raise ValueError(
+                        f"Buffer discipline cannot use fixed subdiscipline_id '{sub_id}' "
+                        "from another discipline"
+                    )
+                if not _NEW_SUB_ID_RE.match(sub_id):
+                    raise ValueError(
+                        "New buffer subdiscipline_id must match "
+                        f"^[a-z][a-z0-9_]{{1,79}}$: {sub_id}"
+                    )
+                continue
             if sub_id not in self._sub_parent:
-                if buffer_selected:
-                    if not _NEW_SUB_ID_RE.match(sub_id):
-                        raise ValueError(
-                            "New buffer subdiscipline_id must match "
-                            f"^[a-z][a-z0-9_]{{1,79}}$: {sub_id}"
-                        )
-                    continue
                 raise ValueError(f"Unknown controlled subdiscipline_id: {sub_id}")
             if self._sub_parent[sub_id] not in discipline_ids:
                 raise ValueError(

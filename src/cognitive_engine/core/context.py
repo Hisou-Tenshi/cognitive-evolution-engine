@@ -96,7 +96,11 @@ class ContextAssembler:
                     "target_share": round(targets.get(d, 0.0), 4),
                     "long_term_share": round(lt, 6),
                     "recent_share": round(coverage.recent_shares.get(d, 0.0), 6),
-                    "is_cold": lt < self.settings.selection.cold_discipline_threshold,
+                    "is_cold": (
+                        False
+                        if taxonomy.accepts_unlisted_tags(d)
+                        else lt < self.settings.selection.cold_discipline_threshold
+                    ),
                     "subdiscipline_ids": sub_by_disc.get(d, []),
                     "accepts_unlisted_tags": taxonomy.accepts_unlisted_tags(d),
                 }

@@ -3,7 +3,7 @@
 > 配套文档：`docs/architecture.md`（v1.2）
 > 本文档定义全部 11 个任务书指定实体、过程实体、**双仓持久化位置**与 ID 规范。
 > v1.1 变更要点：反馈由主观三题改为客观单/多选题（题量 4~8 可配，默认 6）+ 四态把握度 `confidence_state`；画像数值更新完全由代码判分与权重矩阵完成；画像、反馈记录与运行状态存于独立**私有仓库**，公开仓库仅存放客观文章与知识状态。
-> **v1.3 变更要点（Phase 7 第二补丁）**：① 反馈增加可选的两轴自评 `DifficultyRatings`（`knowledge_difficulty` / `language_difficulty`，均 1..5 且出现时两项必须齐全）；`FeedbackRecord` 增 `difficulty_ratings`（可为 null）与 `learner_profile_updated`（默认 false）。不完整自评在输入 Schema 即被拒绝，旧的不带自评的提交仍兼容。② 新增私有 `LearnerContext`（`schemas/learner_context.schema.json`）与私有 `profile/learner_context.json`；当前代码导出 **33 个**权威 Draft 2020-12 Schema（历史阶段数量见下文各阶段的实测记录）。③ 学科分类 v2：14 门类（13 个正式 + 1 个开放缓冲区 `buffer_emerging`）、13 个正式门类共 112 个固定二级标签，未知标签只允许挂到缓冲区，详见 §4.1/4.2。
+> **v1.3 变更要点（Phase 7 第二补丁）**：① 反馈增加可选的两轴自评 `DifficultyRatings`（`knowledge_difficulty` / `language_difficulty`，均 1..5 且出现时两项必须齐全）；`FeedbackRecord` 增 `difficulty_ratings`（可为 null）与 `learner_profile_updated`（默认 false）。不完整自评在输入 Schema 即被拒绝，旧的不带自评的提交仍兼容。② 新增私有 `LearnerContext`（`schemas/learner_context.schema.json`）与私有 `profile/learner_context.json`；当前代码导出 **33 个**权威 Draft 2020-12 Schema（历史阶段数量见下文各阶段的实测记录）。③ 学科分类 v2：14 门类（13 个正式 + 1 个开放缓冲区 `buffer_emerging`）、13 个正式门类共 113 个固定二级标签，未知标签只允许挂到独立使用的缓冲区，详见 §4.1/4.2。
 > **v1.2 变更要点（Phase 3 落地）**：① 向量存储改为 **FAISS + SQLite**（`embeddings.sqlite` 存 L2 归一化 float32 BLOB + 4 个 `<namespace>.faiss` 文件，`EmbeddingManifest` 含 `backend="faiss_sqlite"` 与 `format_version=2`、`revision`）；② 取消 `MistakeExplanation` 运行时 LLM Schema/Agent，改为出题阶段预生成 `Option.note` / `Option.misconception` / `Question.explanation`，反馈后纯代码组装 `QuestionReviewBundle`（不导出为 LLM 输出 Schema）；③ 全部实体已在 `src/cognitive_engine/schemas/` 以 Pydantic v2 `StrictModel` 实现并通过代码导出 **22 个**权威 Draft 2020-12 JSON Schema 至 `schemas/*.schema.json`（`StrictModel` 统一 `extra="forbid", str_strip_whitespace=True`，并带跨字段 `model_validator` 约束）。
 
 ---
@@ -81,11 +81,11 @@
 
 存于 `config/disciplines.yaml`（受控配置，人工审核修改；运行时加载并校验自身合法性与双向引用一致）。
 
-`Discipline`：`discipline_id`（ID 正则）、`name_zh`、`name_en`、`description`、`target_share`（可选，默认按剩余份额在未显式配置的门类间均分；当前 14 个门类均分 1/14）、`subdisciplines`（固定二级基础标签列表）、`accepts_unlisted_tags`（可选布尔，默认 `false`；为 `true` 时允许该门类作为开放标签池，只有此时 `subdisciplines` 可以为空）、`reference_standard`（可选，如 OECD FOS 编码）。当前 v2：13 个正式门类共有 112 个固定标签且必须非空，`buffer_emerging` 是唯一 `accepts_unlisted_tags: true` 的门类。
+`Discipline`：`discipline_id`（ID 正则）、`name_zh`、`name_en`、`description`、`target_share`（可选，≥0，默认按剩余份额在未显式配置的门类间均分；当前前 13 个正式门类各 1/13，`buffer_emerging` 显式 `0.0` 不占配重）、`subdisciplines`（固定二级基础标签列表）、`accepts_unlisted_tags`（可选布尔，默认 `false`；为 `true` 时允许该门类作为开放标签池，只有此时 `subdisciplines` 可以为空）、`reference_standard`（可选，如 OECD FOS 编码）。当前 v2：13 个正式门类共有 113 个固定标签且必须非空，`buffer_emerging` 是唯一 `accepts_unlisted_tags: true` 的兜底门类。
 
 `Subdiscipline`：`subdiscipline_id`、`parent_discipline_id`（必须存在）、`name_zh`、`name_en`、`description`。
 
-**v2 标签校验规则**：1~4 个唯一的一级门类必须都在受控词表内；固定二级标签必须存在且其父门类 ∈ `discipline_ids`。未知二级标签仅当 `discipline_ids` 含 `accepts_unlisted_tags: true` 的开放门类且格式匹配 snake_case 正则时合法，保存为待人工审核的新标签；不得把未知标签挂到正式门类下。新标签经人工审核后再进入固定词表，系统不自动晋级。
+**v2 标签校验规则**：1~4 个唯一的一级门类必须都在受控词表内；固定二级标签必须存在且其父门类 ∈ `discipline_ids`。**缓冲区为最后兜底**：仅当前 13 个正式门类及二级标签完全无法归类时才单独使用，`discipline_ids` 含缓冲区时必须恰好为 `["buffer_emerging"]`（不得与正式门类混用，也不适用 `interdisciplinary` 的多门类要求），且 `subdiscipline_ids` 不得包含任何已有固定标签。缓冲区的 `subdiscipline_ids` **允许为空**（不要求创建新标签）；非空时标签须为未知 `snake_case`（`^[a-z][a-z0-9_]{1,79}$`）并保存为待人工审核的新标签；未知标签不得挂到正式门类下。新标签经人工审核后再进入固定词表，系统不自动晋级。
 
 ---
 

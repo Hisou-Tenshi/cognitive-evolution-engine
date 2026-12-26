@@ -49,12 +49,15 @@ def mode_deficit(
 def discipline_undercoverage(share: float, target_share: float) -> float:
     """Map relative target deviation to [0, 1].
 
-    - share == 0           -> 1.0 (uncovered discipline gets maximum positive credit)
+    - target_share <= 0    -> 0.0 (discipline carries no target weight and gets no credit)
+    - share == 0           -> 1.0 (uncovered weighted discipline gets maximum positive credit)
     - share == target      -> 0.5 (neutral at target share)
     - share == 1.5 * target -> 0.25 (50% over-covered discipline is penalized below neutral)
     - share >= 2.0 * target -> 0.0
     """
-    target = max(float(target_share), 1e-9)
+    if float(target_share) <= 0.0:
+        return 0.0
+    target = float(target_share)
     rel_deficit = (target - float(share)) / target
     clamped_rel = max(-1.0, min(1.0, rel_deficit))
     return clip01((1.0 + clamped_rel) / 2.0)
