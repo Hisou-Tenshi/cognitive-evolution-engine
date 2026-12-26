@@ -43,6 +43,7 @@ from cognitive_engine.core.config import (
 from cognitive_engine.core.context import context_to_json
 from cognitive_engine.core.errors import (
     BudgetExceededError,
+    RetryableError,
     SchemaValidationError,
     StateTransitionError,
 )
@@ -944,6 +945,17 @@ class DailyPipeline:
                     {
                         "candidate_id": cand.candidate_id,
                         "reason": "zpd_schema_invalid_after_bounded_correction",
+                        "detail": str(exc)[:240],
+                    }
+                )
+                continue
+            except RetryableError as exc:
+                # Provider timeouts/rate limits after bounded retries must not discard
+                # an otherwise valid run for an optional enrichment stage.
+                diagnostics["skipped"].append(
+                    {
+                        "candidate_id": cand.candidate_id,
+                        "reason": "zpd_provider_unavailable_after_retries",
                         "detail": str(exc)[:240],
                     }
                 )

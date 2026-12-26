@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import math
-import threading
 import traceback
 
 import httpx
@@ -1128,47 +1127,63 @@ def test_llm_stream_socket_read_timeout_is_full_timeout_not_first_token_limit() 
     assert seen_timeouts and seen_timeouts[0]["read"] == 300.0
 
 
-class _StallUntilClosedStream(httpx.SyncByteStream):
-    """Yield role-only frame then stall indefinitely until watchdog closes the response."""
-
-    def __init__(self) -> None:
-        self._closed = threading.Event()
+class _StuckSocketStream(httpx.SyncByteStream):
+    """Simulate a stuck socket whose read cannot be interrupted by cross-thread close()."""
 
     def __iter__(self):
         import time as _time
 
-        role_only = _sse_bytes(
-            [{"choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}],
-            done=False,
-        )
-        yield role_only
-        while not self._closed.is_set():
-            _time.sleep(0.02)
-        raise httpx.ReadError("stream closed by first-token watchdog")
+        # Ignore close() entirely and only unblock on our own timer after a delay.
+        _time.sleep(1.0)
+        yield b""
 
     def close(self) -> None:
-        self._closed.set()
+        return None
 
 
-def test_llm_stream_watchdog_aborts_stalled_first_token_without_waiting_for_socket_read() -> None:
+def test_llm_stream_first_token_deadline_fires_even_when_close_cannot_unblock_socket(
+    tmp_path,
+) -> None:
     import time as _time
 
     t0 = _time.monotonic()
     provider = OpenAICompatibleLLMProvider(
-        _llm_settings(max_retries=0, timeout_seconds=300.0, first_token_timeout_seconds=0.3),
+        _llm_settings(max_retries=0, timeout_seconds=300.0, first_token_timeout_seconds=0.2),
         http_client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda r: httpx.Response(
                     200,
-                    stream=_StallUntilClosedStream(),
+                    stream=_StuckSocketStream(),
                     headers={"content-type": "text/event-stream"},
                 )
             )
         ),
         sleep=lambda _: None,
+        raw_output_dir=tmp_path / "raw",
     )
-    with pytest.raises(RetryableError, match="first-token timeout"):
+    with pytest.raises(RetryableError, match="first-token timeout after 0.2s"):
         provider.complete_structured(
             [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
         )
-    assert _time.monotonic() - t0 < 5.0
+    # Must not hang for the 300s socket read timeout; aborts on queue timeout regardless.
+    assert _time.monotonic() - t0 < 3.0
+    partials = [r for r in _jsonl_records(tmp_path / "raw") if r["event"] == "partial"]
+    assert partials and partials[0]["detail"] == "first_token_timeout"
+
+
+def test_llm_stream_connect_timeout_distinguished_from_first_token(tmp_path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("connection timed out")
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+        raw_output_dir=tmp_path / "raw",
+    )
+    with pytest.raises(RetryableError, match="connection/pool timeout"):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="zpd"
+        )
+    partials = [r for r in _jsonl_records(tmp_path / "raw") if r["event"] == "partial"]
+    assert partials and partials[0]["detail"] == "connect_timeout"

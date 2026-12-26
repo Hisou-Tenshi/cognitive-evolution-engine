@@ -16,11 +16,12 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import queue
 import re
 import threading
 import time
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TypeVar, Union, get_args, get_origin
 
@@ -142,36 +143,54 @@ def _response_text(response: httpx.Response) -> str:
         return ""
 
 
-class _FirstTokenWatchdog:
-    """Close an open SSE response when no visible token arrives before the deadline.
+def _iter_sse_lines(
+    response: httpx.Response,
+    *,
+    deadline: float,
+    timeout_seconds: float,
+    is_first_token_seen: Callable[[], bool],
+) -> Iterator[str]:
+    """Yield SSE lines with a hard first-token deadline and bounded post-token read gaps.
 
-    Kept separate from httpx's socket ``read`` timeout so that mid-stream pauses longer
-    than the first-token budget do not abort an already-streaming completion.
+    A worker thread runs the blocking socket iteration so the caller can enforce the
+    deadline via ``Queue.get(timeout=...)``. Cross-thread ``response.close()`` is not
+    relied upon to interrupt a blocked socket read (it can block behind connection locks
+    or wait for the next server keepalive, turning a 30s deadline into 60s+ stalls).
     """
+    line_queue: queue.Queue[str | Exception | None] = queue.Queue()
 
-    def __init__(self, timeout_seconds: float, is_done: Callable[[], bool]) -> None:
-        self._timeout = timeout_seconds
-        self._is_done = is_done
-        self._timer: threading.Timer | None = None
-        self.fired = False
+    def _produce() -> None:
+        try:
+            for raw_line in response.iter_lines():
+                line_queue.put(raw_line)
+        except Exception as exc:
+            line_queue.put(exc)
+        finally:
+            line_queue.put(None)
 
-    def attach(self, response: httpx.Response) -> None:
-        def _abort() -> None:
-            if self._is_done():
-                return
-            self.fired = True
-            with contextlib.suppress(Exception):
-                response.close()
-
-        timer = threading.Timer(self._timeout, _abort)
-        timer.daemon = True
-        self._timer = timer
-        timer.start()
-
-    def cancel(self) -> None:
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
+    worker = threading.Thread(target=_produce, name="sse-line-reader", daemon=True)
+    worker.start()
+    try:
+        while True:
+            first_seen = is_first_token_seen()
+            remaining = (deadline - time.monotonic()) if not first_seen else timeout_seconds
+            if remaining <= 0:
+                raise TimeoutError("first_token_deadline")
+            try:
+                item = line_queue.get(timeout=remaining)
+            except queue.Empty as exc:
+                raise TimeoutError(
+                    "first_token_deadline" if not first_seen else "stream_idle_timeout"
+                ) from exc
+            if item is None:
+                break
+            if isinstance(item, Exception):
+                raise item
+            yield item
+    finally:
+        with contextlib.suppress(Exception):
+            response.close()
+        worker.join(timeout=5.0)
 
 
 def _extract_delta_text(value: Any) -> str:
@@ -487,9 +506,6 @@ class OpenAICompatibleLLMProvider:
             write=min(30.0, timeout_seconds),
             pool=min(10.0, timeout_seconds),
         )
-        watchdog = _FirstTokenWatchdog(
-            first_token_limit, lambda: first_token_seen or done
-        )
         request_payload = dict(payload)
         request_payload["stream"] = True
         if include_usage:
@@ -587,7 +603,6 @@ class OpenAICompatibleLLMProvider:
                     headers={**self._headers(), "Accept": "text/event-stream"},
                     timeout=read_timeout,
                 ) as response:
-                    watchdog.attach(response)
                     if response.status_code != 200:
                         response.read()
                         self._record_http_error(recorder, response)
@@ -654,11 +669,12 @@ class OpenAICompatibleLLMProvider:
                             pending_data.clear()
                             return _consume_stream_payload(raw_event)
 
-                        for raw_line in response.iter_lines():
-                            if not first_token_seen and (
-                                watchdog.fired or time.monotonic() > deadline
-                            ):
-                                raise TimeoutError("first_token_deadline")
+                        for raw_line in _iter_sse_lines(
+                            response,
+                            deadline=deadline,
+                            timeout_seconds=timeout_seconds,
+                            is_first_token_seen=lambda: first_token_seen,
+                        ):
                             line = raw_line.rstrip("\r")
                             if line == "":
                                 if _flush_event():
@@ -690,7 +706,10 @@ class OpenAICompatibleLLMProvider:
                 httpx.StreamError,
                 TimeoutError,
             ) as exc:
-                if not first_token_seen:
+                if isinstance(exc, (httpx.ConnectTimeout, httpx.PoolTimeout)):
+                    detail = "connect_timeout"
+                    message = f"LLM stream connection/pool timeout ({type(exc).__name__})"
+                elif not first_token_seen:
                     detail = "first_token_timeout"
                     message = f"LLM stream first-token timeout after {first_token_limit:g}s"
                 else:
@@ -717,10 +736,6 @@ class OpenAICompatibleLLMProvider:
                         reasoning_chars=sum(len(p) for p in reasoning_parts),
                     )
                 raise RetryableError(message) from exc
-            if watchdog.fired and not first_token_seen:
-                raise RetryableError(
-                    f"LLM stream first-token timeout after {first_token_limit:g}s"
-                )
             if not done and finish_reason is None:
                 raise RetryableError("LLM stream ended before finish_reason or [DONE]")
             if not received_completion and not finish_reason:
@@ -779,7 +794,6 @@ class OpenAICompatibleLLMProvider:
                 recorder.record("error", error_type=type(exc).__name__, detail=str(exc)[:300])
             raise
         finally:
-            watchdog.cancel()
             if recorder is not None:
                 recorder.close()
 

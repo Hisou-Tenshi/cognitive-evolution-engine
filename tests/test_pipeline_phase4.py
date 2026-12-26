@@ -988,6 +988,39 @@ def test_zpd_stage_clock_falls_back_to_deterministic_specs(
     assert (artifacts / "staged_article.json").is_file()
 
 
+def test_zpd_provider_failure_degrades_to_deterministic_specs(
+    settings: Settings,
+    public_repo_dir: Path,
+    private_state_dir: Path,
+    seeded_public,
+    monkeypatch,
+):
+    """Transient provider failures on optional ZPD enrichment must not abort the run."""
+    from cognitive_engine.agents.zpd_assessor import ZPDAssessorAgent
+    from cognitive_engine.core.errors import RetryableError
+
+    router = MockRouter()
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+
+    def assess(self, cand, **kwargs):
+        raise RetryableError("LLM stream connection/pool timeout (ConnectTimeout)")
+
+    monkeypatch.setattr(ZPDAssessorAgent, "assess", assess)
+    out = pipe.run(target_date=DATE, dry_run=True)
+
+    assert out.status == RunStatus.COMPLETED
+    artifacts = pipe.run_store.run_dir(out.run_id) / "artifacts"
+    bundle = json.loads((artifacts / "zpd_bundle.json").read_text("utf-8"))
+    diagnostics = json.loads((artifacts / "zpd_diagnostics.json").read_text("utf-8"))
+    assert bundle == {}
+    assert diagnostics["attempted"] == []
+    assert diagnostics["skipped"]
+    assert {item["reason"] for item in diagnostics["skipped"]} == {
+        "zpd_provider_unavailable_after_retries"
+    }
+    assert (artifacts / "staged_article.json").is_file()
+
+
 def test_zpd_does_not_swallow_non_stage_budget_cap(
     settings: Settings,
     public_repo_dir: Path,
