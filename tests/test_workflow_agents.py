@@ -624,6 +624,64 @@ def test_base_llm_is_universal_final_fallback(config_dir: Path):
     assert len(fallback5.calls) == 0
 
 
+def test_primary_endpoint_retryable_exhaustion_triggers_short_cooldown(config_dir: Path):
+    """Repeated calls on one run skip a timeout-exhausted primary endpoint during cooldown."""
+    s = load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_API_KEY": "sk-default-1234567890abcdef",
+            "ALT_PROVIDER_KEY": "sk-alt-secret-abcdef123456",
+        },
+        overrides={
+            "llm": {
+                "model": "deepseek-default",
+                "base_url": "https://deepseek.example/v1",
+                "fallback_to_default": True,
+                "stage_overrides": {
+                    "explorer": {
+                        "model": "explorer-alt",
+                        "base_url": "https://alt.example/v1",
+                        "api_key_env": "ALT_PROVIDER_KEY",
+                    }
+                },
+            }
+        },
+    )
+    primary = ScriptedMockLLM(
+        lambda n, st, m, model: RetryableError("LLM stream first-token timeout after 30s")
+    )
+    fallback = ScriptedMockLLM(
+        lambda n, st, m, model: make_hints().model_dump(mode="json")
+    )
+    seen: list[tuple[str, str]] = []
+
+    def _factory(cfg, stage_key: str):
+        seen.append((cfg.model, stage_key))
+        return primary if cfg.model == "explorer-alt" else fallback
+
+    b = BudgetGuard(BudgetLimits.from_settings(s), s.llm.pricing)
+    ag = ExplorerAgent(
+        s,
+        b,
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=_factory,
+        sleep=lambda _s: None,
+    )
+    for _ in range(2):
+        hints = ag.propose_exploration_hints(
+            coverage=compute_coverage([], ag.taxonomy), recent_articles=[]
+        )
+        assert hints.direction_suggestions
+    # First call probed primary then fell back; second call skipped primary entirely.
+    assert seen == [
+        ("explorer-alt", "explorer_hints"),
+        ("deepseek-default", "explorer_hints"),
+        ("deepseek-default", "explorer_hints"),
+    ]
+    assert len(primary.calls_for_stage("explorer_hints")) == 1
+    assert any("cooling down" in entry["reason"] for entry in ag.fallback_log)
+
+
 # ------------------------------------------------------------- Explorer rules
 def test_explorer_tag_cleanup_frontier_demotion_and_supplements(
     settings: Settings, taxonomy: Taxonomy, budget: BudgetGuard

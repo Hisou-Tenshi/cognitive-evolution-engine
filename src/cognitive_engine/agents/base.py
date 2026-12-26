@@ -54,6 +54,10 @@ ClientFactory = Callable[[LLMSettings, str], Any]
 PostValidator = Callable[[BaseModel], Any]
 
 _MAX_OUTER_SCHEMA_ATTEMPTS = 2
+# When a stage-specific endpoint exhausts transient retries (timeouts, 429, 5xx) and falls
+# back to the base model, skip re-probing that endpoint for subsequent calls in the same run
+# for a short window instead of paying 3x first-token timeouts on every stage.
+_RETRYABLE_FALLBACK_COOLDOWN_SECONDS = 900.0
 logger = logging.getLogger(__name__)
 
 
@@ -86,6 +90,8 @@ class AgentStage:
         self.context_sink: Callable[[str, Mapping[str, Any]], None] | None = None
         # Set by the pipeline after run_dir is known. Raw exchanges stay private.
         self.raw_output_dir: Path | None = None
+        # (provider, base_url, model) -> monotonic timestamp until which primary is skipped.
+        self._endpoint_cooldowns: dict[tuple[str, str, str], float] = {}
 
     def _load_prompt(self, prompt_name: str) -> str:
         if prompt_name not in self._prompt_cache:
@@ -354,6 +360,29 @@ class AgentStage:
         can_fallback = self.settings.llm.fallback_to_default and not self._same_endpoint(
             primary_cfg, default_cfg
         )
+        cooldown_key = (
+            primary_cfg.provider,
+            primary_cfg.base_url.rstrip("/"),
+            primary_cfg.model,
+        )
+        cooldown_until = self._endpoint_cooldowns.get(cooldown_key, 0.0)
+        now = time.monotonic()
+        if can_fallback and cooldown_until > now:
+            reason = (
+                "Primary endpoint cooling down after RetryableError "
+                f"({cooldown_until - now:.0f}s remaining)"
+            )
+            self._record_fallback(stage_key, primary_cfg, default_cfg, reason)
+            return self._run_cfg_attempts(
+                default_cfg,
+                stage_key,
+                base_messages,
+                response_model,
+                post_validator,
+                max_output_tokens,
+                fallback_used=True,
+                fallback_reason=reason,
+            )
         try:
             return self._run_cfg_attempts(
                 primary_cfg,
@@ -370,6 +399,10 @@ class AgentStage:
         except (FatalError, RetryableError, ConfigError, SchemaValidationError) as exc:
             if not can_fallback:
                 raise
+            if isinstance(exc, RetryableError):
+                self._endpoint_cooldowns[cooldown_key] = (
+                    now + _RETRYABLE_FALLBACK_COOLDOWN_SECONDS
+                )
             reason = f"{type(exc).__name__}: {str(exc)[:200]}"
             self._record_fallback(stage_key, primary_cfg, default_cfg, reason)
             return self._run_cfg_attempts(

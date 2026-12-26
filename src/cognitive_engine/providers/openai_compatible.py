@@ -13,9 +13,11 @@ Design guarantees:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
+import threading
 import time
 import types
 from collections.abc import Callable
@@ -125,6 +127,51 @@ class _StreamOptionsUnsupported(Exception):
 
 class _StreamUnsupported(Exception):
     """Gateway explicitly rejected streaming; retry this attempt as a plain JSON request."""
+
+
+def _response_text(response: httpx.Response) -> str:
+    """Return body text safely, reading an unread streaming error body first.
+
+    Inside ``client.stream(...)``, a real network response has not loaded its body yet;
+    touching ``response.text`` raises ``httpx.ResponseNotRead`` (an unretried RuntimeError).
+    """
+    try:
+        response.read()
+        return response.text or ""
+    except Exception:
+        return ""
+
+
+class _FirstTokenWatchdog:
+    """Close an open SSE response when no visible token arrives before the deadline.
+
+    Kept separate from httpx's socket ``read`` timeout so that mid-stream pauses longer
+    than the first-token budget do not abort an already-streaming completion.
+    """
+
+    def __init__(self, timeout_seconds: float, is_done: Callable[[], bool]) -> None:
+        self._timeout = timeout_seconds
+        self._is_done = is_done
+        self._timer: threading.Timer | None = None
+        self.fired = False
+
+    def attach(self, response: httpx.Response) -> None:
+        def _abort() -> None:
+            if self._is_done():
+                return
+            self.fired = True
+            with contextlib.suppress(Exception):
+                response.close()
+
+        timer = threading.Timer(self._timeout, _abort)
+        timer.daemon = True
+        self._timer = timer
+        timer.start()
+
+    def cancel(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
 
 
 def _extract_delta_text(value: Any) -> str:
@@ -353,7 +400,7 @@ class OpenAICompatibleLLMProvider:
                 "http_error",
                 status_code=response.status_code,
                 request_id=response.headers.get("x-request-id"),
-                body=(response.text or "")[:8192],
+                body=_response_text(response)[:8192],
             )
 
     def _error_response_details(self, response: httpx.Response) -> tuple[bool, str | None]:
@@ -361,7 +408,7 @@ class OpenAICompatibleLLMProvider:
         fallback_eligible = False
         stream_category = None
         if status in _SCHEMA_FALLBACK_STATUSES:
-            body = (response.text or "")[:8192]
+            body = _response_text(response)[:8192]
             lower = body.lower()
             fallback_eligible = any(h in lower for h in _SCHEMA_ERROR_HINTS)
             stream_category = _stream_error_category(lower)
@@ -436,9 +483,12 @@ class OpenAICompatibleLLMProvider:
         read_timeout = httpx.Timeout(
             timeout_seconds,
             connect=min(10.0, timeout_seconds),
-            read=first_token_limit,
+            read=timeout_seconds,
             write=min(30.0, timeout_seconds),
             pool=min(10.0, timeout_seconds),
+        )
+        watchdog = _FirstTokenWatchdog(
+            first_token_limit, lambda: first_token_seen or done
         )
         request_payload = dict(payload)
         request_payload["stream"] = True
@@ -537,7 +587,9 @@ class OpenAICompatibleLLMProvider:
                     headers={**self._headers(), "Accept": "text/event-stream"},
                     timeout=read_timeout,
                 ) as response:
+                    watchdog.attach(response)
                     if response.status_code != 200:
+                        response.read()
                         self._record_http_error(recorder, response)
                     if _is_transient_http_status(response.status_code):
                         self._raise_transient(response)
@@ -603,7 +655,9 @@ class OpenAICompatibleLLMProvider:
                             return _consume_stream_payload(raw_event)
 
                         for raw_line in response.iter_lines():
-                            if not first_token_seen and time.monotonic() > deadline:
+                            if not first_token_seen and (
+                                watchdog.fired or time.monotonic() > deadline
+                            ):
                                 raise TimeoutError("first_token_deadline")
                             line = raw_line.rstrip("\r")
                             if line == "":
@@ -630,7 +684,12 @@ class OpenAICompatibleLLMProvider:
                                 if recorder is not None:
                                     recorder.record("response", data=data, ignored_stream=True)
                                 return data
-            except (httpx.TimeoutException, httpx.TransportError, TimeoutError) as exc:
+            except (
+                httpx.TimeoutException,
+                httpx.TransportError,
+                httpx.StreamError,
+                TimeoutError,
+            ) as exc:
                 if not first_token_seen:
                     detail = "first_token_timeout"
                     message = f"LLM stream first-token timeout after {first_token_limit:g}s"
@@ -658,6 +717,10 @@ class OpenAICompatibleLLMProvider:
                         reasoning_chars=sum(len(p) for p in reasoning_parts),
                     )
                 raise RetryableError(message) from exc
+            if watchdog.fired and not first_token_seen:
+                raise RetryableError(
+                    f"LLM stream first-token timeout after {first_token_limit:g}s"
+                )
             if not done and finish_reason is None:
                 raise RetryableError("LLM stream ended before finish_reason or [DONE]")
             if not received_completion and not finish_reason:
@@ -716,6 +779,7 @@ class OpenAICompatibleLLMProvider:
                 recorder.record("error", error_type=type(exc).__name__, detail=str(exc)[:300])
             raise
         finally:
+            watchdog.cancel()
             if recorder is not None:
                 recorder.close()
 

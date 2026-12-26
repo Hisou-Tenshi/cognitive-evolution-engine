@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import traceback
 
 import httpx
@@ -998,3 +999,176 @@ def test_llm_stream_refusal_fails_fast_without_retry() -> None:
             [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
         )
     assert calls == 1
+
+
+class _UnreadNetworkStream(httpx.SyncByteStream):
+    """Simulate a real network body stream that is NOT preloaded into Response._content."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def __iter__(self):
+        yield self._body
+
+    def close(self) -> None:
+        return None
+
+
+def _unread_response(status: int, body: bytes) -> httpx.Response:
+    return httpx.Response(
+        status,
+        stream=_UnreadNetworkStream(body),
+        headers={"content-type": "application/json", "x-request-id": "unread-req"},
+    )
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_llm_stream_unread_error_body_fatal_no_leak(status: int) -> None:
+    """Real SSE stream returning non-200 must not raise ResponseNotRead or leak body."""
+    canary = "sk-canary-SUPER-SECRET-987654321"
+    counter = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counter["n"] += 1
+        return _unread_response(
+            status, f'{{"error": "Provider error mentioning secret {canary}"}}'.encode()
+        )
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(FatalError) as exc_info:
+        provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+    assert counter["n"] == 1
+    full_trace = "".join(traceback.format_exception(exc_info.value))
+    assert canary not in full_trace
+    assert "ResponseNotRead" not in full_trace
+
+
+def test_llm_stream_unread_transient_503_429_retries_and_recovers(tmp_path) -> None:
+    counter = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counter["n"] += 1
+        if counter["n"] == 1:
+            return _unread_response(429, b'{"error":{"message":"rate limit reached"}}')
+        if counter["n"] == 2:
+            return _unread_response(503, b'{"error":{"message":"upstream overloaded"}}')
+        return _sse_response(_stream_events('{"title":"recovered","score":0.9}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=2),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+        raw_output_dir=tmp_path / "raw",
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="explorer_candidates"
+    )
+    assert result.data.title == "recovered"
+    assert counter["n"] == 3
+    http_errors = [r for r in _jsonl_records(tmp_path / "raw") if r["event"] == "http_error"]
+    assert [r["status_code"] for r in http_errors] == [429, 503]
+    assert "rate limit reached" in http_errors[0]["body"]
+
+
+def test_llm_stream_unread_503_exhaustion_raises_retryable_for_agent_fallback() -> None:
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=1),
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: _unread_response(503, b'{"error":{"message":"down"}}')
+            )
+        ),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(RetryableError, match="transient HTTP 503"):
+        provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+
+
+def test_llm_stream_unread_stream_options_unsupported_falls_back_to_plain_stream() -> None:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "stream_options" in body:
+            return _unread_response(
+                400, b'{"error": {"message": "Unknown parameter: stream_options"}}'
+            )
+        return _sse_response(_stream_events('{"title":"ok","score":1}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    result = provider.complete_structured(
+        [{"role": "user", "content": "x"}], SampleSchema, stage="s"
+    )
+    assert result.data.title == "ok"
+    assert len(bodies) == 2
+
+
+def test_llm_stream_socket_read_timeout_is_full_timeout_not_first_token_limit() -> None:
+    seen_timeouts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_timeouts.append(dict(request.extensions.get("timeout", {})))
+        return _sse_response(_stream_events('{"title":"ok","score":1}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(timeout_seconds=300.0, first_token_timeout_seconds=30.0),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    provider.complete_structured([{"role": "user", "content": "x"}], SampleSchema, stage="s")
+    assert seen_timeouts and seen_timeouts[0]["read"] == 300.0
+
+
+class _StallUntilClosedStream(httpx.SyncByteStream):
+    """Yield role-only frame then stall indefinitely until watchdog closes the response."""
+
+    def __init__(self) -> None:
+        self._closed = threading.Event()
+
+    def __iter__(self):
+        import time as _time
+
+        role_only = _sse_bytes(
+            [{"choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}],
+            done=False,
+        )
+        yield role_only
+        while not self._closed.is_set():
+            _time.sleep(0.02)
+        raise httpx.ReadError("stream closed by first-token watchdog")
+
+    def close(self) -> None:
+        self._closed.set()
+
+
+def test_llm_stream_watchdog_aborts_stalled_first_token_without_waiting_for_socket_read() -> None:
+    import time as _time
+
+    t0 = _time.monotonic()
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0, timeout_seconds=300.0, first_token_timeout_seconds=0.3),
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(
+                    200,
+                    stream=_StallUntilClosedStream(),
+                    headers={"content-type": "text/event-stream"},
+                )
+            )
+        ),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(RetryableError, match="first-token timeout"):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
+        )
+    assert _time.monotonic() - t0 < 5.0
