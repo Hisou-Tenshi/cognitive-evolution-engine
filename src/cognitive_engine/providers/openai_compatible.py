@@ -13,7 +13,6 @@ Design guarantees:
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import queue
@@ -21,7 +20,7 @@ import re
 import threading
 import time
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar, Union, get_args, get_origin
 
@@ -141,56 +140,6 @@ def _response_text(response: httpx.Response) -> str:
         return response.text or ""
     except Exception:
         return ""
-
-
-def _iter_sse_lines(
-    response: httpx.Response,
-    *,
-    deadline: float,
-    timeout_seconds: float,
-    is_first_token_seen: Callable[[], bool],
-) -> Iterator[str]:
-    """Yield SSE lines with a hard first-token deadline and bounded post-token read gaps.
-
-    A worker thread runs the blocking socket iteration so the caller can enforce the
-    deadline via ``Queue.get(timeout=...)``. Cross-thread ``response.close()`` is not
-    relied upon to interrupt a blocked socket read (it can block behind connection locks
-    or wait for the next server keepalive, turning a 30s deadline into 60s+ stalls).
-    """
-    line_queue: queue.Queue[str | Exception | None] = queue.Queue()
-
-    def _produce() -> None:
-        try:
-            for raw_line in response.iter_lines():
-                line_queue.put(raw_line)
-        except Exception as exc:
-            line_queue.put(exc)
-        finally:
-            line_queue.put(None)
-
-    worker = threading.Thread(target=_produce, name="sse-line-reader", daemon=True)
-    worker.start()
-    try:
-        while True:
-            first_seen = is_first_token_seen()
-            remaining = (deadline - time.monotonic()) if not first_seen else timeout_seconds
-            if remaining <= 0:
-                raise TimeoutError("first_token_deadline")
-            try:
-                item = line_queue.get(timeout=remaining)
-            except queue.Empty as exc:
-                raise TimeoutError(
-                    "first_token_deadline" if not first_seen else "stream_idle_timeout"
-                ) from exc
-            if item is None:
-                break
-            if isinstance(item, Exception):
-                raise item
-            yield item
-    finally:
-        with contextlib.suppress(Exception):
-            response.close()
-        worker.join(timeout=5.0)
 
 
 def _extract_delta_text(value: Any) -> str:
@@ -501,10 +450,10 @@ class OpenAICompatibleLLMProvider:
         deadline = started + first_token_limit
         read_timeout = httpx.Timeout(
             timeout_seconds,
-            connect=min(10.0, timeout_seconds),
+            connect=min(30.0, timeout_seconds),
             read=timeout_seconds,
             write=min(30.0, timeout_seconds),
-            pool=min(10.0, timeout_seconds),
+            pool=min(30.0, timeout_seconds),
         )
         request_payload = dict(payload)
         request_payload["stream"] = True
@@ -527,6 +476,36 @@ class OpenAICompatibleLLMProvider:
         received_completion = False
         non_sse_lines: list[str] = []
 
+        # Worker thread owns the blocking HTTP exchange (response headers + body). Some
+        # relays hold HTTP headers until upstream first token is ready, so the caller
+        # enforces both the first-token budget and post-token idle budget on out_queue.
+        out_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        aborted = threading.Event()
+
+        def _abort_error(exc: BaseException, detail: str, message: str) -> RetryableError:
+            logger.warning(
+                "llm stream aborted stage=%s model=%s attempt=%d detail=%s error_type=%s "
+                "elapsed_seconds=%.3f chunks=%d partial_content_chars=%d "
+                "partial_reasoning_chars=%d",
+                stage,
+                response_model,
+                attempt,
+                detail,
+                type(exc).__name__,
+                time.monotonic() - started,
+                chunk_count,
+                sum(len(p) for p in content_parts),
+                sum(len(p) for p in reasoning_parts),
+            )
+            if recorder is not None:
+                recorder.record(
+                    "partial",
+                    detail=detail,
+                    content_chars=sum(len(p) for p in content_parts),
+                    reasoning_chars=sum(len(p) for p in reasoning_parts),
+                )
+            return RetryableError(message)
+
         def _consume_stream_payload(raw: str) -> bool:
             nonlocal usage, response_id, response_model, finish_reason
             nonlocal first_token_seen, first_token_seconds, chunk_count, received_completion
@@ -545,6 +524,7 @@ class OpenAICompatibleLLMProvider:
                     recorder.record("invalid_chunk", text=raw[:8192])
                 raise SchemaValidationError("LLM stream chunk is not an object")
             chunk_count += 1
+            out_queue.put(("progress", None))
             if recorder is not None:
                 recorder.record("stream_chunk", index=chunk_count, data=chunk)
             if chunk.get("error") is not None:
@@ -584,6 +564,7 @@ class OpenAICompatibleLLMProvider:
                     attempt,
                     first_token_seconds,
                 )
+                out_queue.put(("first_token", None))
             if content_delta:
                 content_parts.append(content_delta)
             if reasoning_delta:
@@ -594,7 +575,8 @@ class OpenAICompatibleLLMProvider:
                 finish_reason = choice["finish_reason"]
             return False
 
-        try:
+        def _run_network() -> dict[str, Any]:
+            nonlocal done
             try:
                 with self._client.stream(
                     "POST",
@@ -669,12 +651,11 @@ class OpenAICompatibleLLMProvider:
                             pending_data.clear()
                             return _consume_stream_payload(raw_event)
 
-                        for raw_line in _iter_sse_lines(
-                            response,
-                            deadline=deadline,
-                            timeout_seconds=timeout_seconds,
-                            is_first_token_seen=lambda: first_token_seen,
-                        ):
+                        for raw_line in response.iter_lines():
+                            if aborted.is_set():
+                                return {}
+                            if not first_token_seen and time.monotonic() > deadline:
+                                raise TimeoutError("first_token_deadline")
                             line = raw_line.rstrip("\r")
                             if line == "":
                                 if _flush_event():
@@ -715,27 +696,9 @@ class OpenAICompatibleLLMProvider:
                 else:
                     detail = "stream_read_or_transport_error"
                     message = "LLM stream interrupted after first token"
-                logger.warning(
-                    "llm stream aborted stage=%s model=%s attempt=%d detail=%s "
-                    "elapsed_seconds=%.3f chunks=%d partial_content_chars=%d "
-                    "partial_reasoning_chars=%d",
-                    stage,
-                    response_model,
-                    attempt,
-                    detail,
-                    time.monotonic() - started,
-                    chunk_count,
-                    sum(len(p) for p in content_parts),
-                    sum(len(p) for p in reasoning_parts),
-                )
-                if recorder is not None:
-                    recorder.record(
-                        "partial",
-                        detail=detail,
-                        content_chars=sum(len(p) for p in content_parts),
-                        reasoning_chars=sum(len(p) for p in reasoning_parts),
-                    )
-                raise RetryableError(message) from exc
+                raise _abort_error(exc, detail, message) from exc
+            if aborted.is_set():
+                return {}
             if not done and finish_reason is None:
                 raise RetryableError("LLM stream ended before finish_reason or [DONE]")
             if not received_completion and not finish_reason:
@@ -789,11 +752,53 @@ class OpenAICompatibleLLMProvider:
                 response_id,
             )
             return completion
+
+        def _worker_main() -> None:
+            try:
+                out_queue.put(("result", _run_network()))
+            except Exception as exc:
+                out_queue.put(("error", exc))
+
+        worker = threading.Thread(
+            target=_worker_main, name=f"llm-sse-{stage}-{attempt}", daemon=True
+        )
+        worker.start()
+        try:
+            try:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise queue.Empty
+                    kind, value = out_queue.get(timeout=remaining)
+                    if kind == "progress":
+                        continue
+                    break
+                if kind == "first_token":
+                    while True:
+                        kind, value = out_queue.get(timeout=timeout_seconds)
+                        if kind == "progress":
+                            continue
+                        break
+            except queue.Empty as exc:
+                aborted.set()
+                raise _abort_error(
+                    exc,
+                    "first_token_timeout" if not first_token_seen else "stream_idle_timeout",
+                    (
+                        f"LLM stream first-token timeout after {first_token_limit:g}s"
+                        if not first_token_seen
+                        else f"LLM stream idle timeout after {timeout_seconds:g}s"
+                    ),
+                ) from exc
+            if kind == "error":
+                raise value
+            return value
         except Exception as exc:
             if recorder is not None:
                 recorder.record("error", error_type=type(exc).__name__, detail=str(exc)[:300])
             raise
         finally:
+            aborted.set()
             if recorder is not None:
                 recorder.close()
 

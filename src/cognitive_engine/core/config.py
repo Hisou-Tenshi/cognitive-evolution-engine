@@ -133,7 +133,7 @@ class LLMSettings(SettingsModel):
     # stream parameter/stream_options still gets a normal JSON-completion fallback.
     stream: bool = True
     # Abort and retry when no visible output token arrives within this many seconds.
-    first_token_timeout_seconds: float = Field(default=30.0, gt=0, le=600)
+    first_token_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     max_retries: int = Field(default=2, ge=0, le=5)
     schema_parse_retries: int = Field(default=1, ge=0, le=3)
     supports_json_schema: bool = True

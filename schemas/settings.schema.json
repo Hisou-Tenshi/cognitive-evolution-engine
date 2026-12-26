@@ -323,7 +323,7 @@
           "type": "boolean"
         },
         "first_token_timeout_seconds": {
-          "default": 30.0,
+          "default": 60.0,
           "exclusiveMinimum": 0,
           "maximum": 600,
           "title": "First Token Timeout Seconds",

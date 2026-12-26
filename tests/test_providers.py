@@ -1133,8 +1133,8 @@ class _StuckSocketStream(httpx.SyncByteStream):
     def __iter__(self):
         import time as _time
 
-        # Ignore close() entirely and only unblock on our own timer after a delay.
-        _time.sleep(1.0)
+        # Ignore close() entirely and only unblock on our own timer after a long delay.
+        _time.sleep(3.0)
         yield b""
 
     def close(self) -> None:
@@ -1165,10 +1165,32 @@ def test_llm_stream_first_token_deadline_fires_even_when_close_cannot_unblock_so
         provider.complete_structured(
             [{"role": "user", "content": "x"}], SampleSchema, stage="writer"
         )
-    # Must not hang for the 300s socket read timeout; aborts on queue timeout regardless.
-    assert _time.monotonic() - t0 < 3.0
+    # Must not hang for the 3s worker stall or 300s socket read timeout.
+    assert _time.monotonic() - t0 < 1.5
     partials = [r for r in _jsonl_records(tmp_path / "raw") if r["event"] == "partial"]
     assert partials and partials[0]["detail"] == "first_token_timeout"
+
+
+def test_llm_stream_delayed_response_headers_respect_first_token_budget(tmp_path) -> None:
+    """Relays that hold HTTP headers until first token must also respect the 1st-token budget."""
+    import time as _time
+
+    def slow_headers(request: httpx.Request) -> httpx.Response:
+        _time.sleep(2.0)
+        return _sse_response(_stream_events('{"title":"late","score":1}'))
+
+    provider = OpenAICompatibleLLMProvider(
+        _llm_settings(max_retries=0, timeout_seconds=300.0, first_token_timeout_seconds=0.3),
+        http_client=httpx.Client(transport=httpx.MockTransport(slow_headers)),
+        sleep=lambda _: None,
+        raw_output_dir=tmp_path / "raw",
+    )
+    t0 = _time.monotonic()
+    with pytest.raises(RetryableError, match="first-token timeout after 0.3s"):
+        provider.complete_structured(
+            [{"role": "user", "content": "x"}], SampleSchema, stage="explorer_candidates"
+        )
+    assert _time.monotonic() - t0 < 1.2
 
 
 def test_llm_stream_connect_timeout_distinguished_from_first_token(tmp_path) -> None:

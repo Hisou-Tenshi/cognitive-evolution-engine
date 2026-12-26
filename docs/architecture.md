@@ -762,7 +762,7 @@ llm:
   max_output_tokens: 32768             # 推理模型（如 deepseek-v4.1-flash）思考 token 计入上限，8192 会截断长文输出
   timeout_seconds: 300                 # 单次 HTTP 请求读超时；长上下文修订输出需要更长等待；可用 LLM_TIMEOUT_SECONDS 覆盖
   stream: true                          # 默认使用 OpenAI 兼容 SSE 流式；可用 LLM_STREAM=false 显式关闭
-  first_token_timeout_seconds: 30       # 首个可见输出（content/reasoning/refusal/tool_calls）的等待上限；超时立即中止并退避重试
+  first_token_timeout_seconds: 60       # 首个可见输出（content/reasoning/refusal/tool_calls）的等待上限；超时立即中止并退避重试
   max_retries: 2                       # 仅 provider 层：瞬时 HTTP/网络错误指数退避重试；可用 LLM_MAX_RETRIES 覆盖
   supports_json_schema: true
   fallback_to_default: true            # 基础 llm（DeepSeek）作为全阶段最终兜底
@@ -1014,7 +1014,7 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 ### 22.3.1 流式、首字超时与协议降级（2026-12-25）
 
 - **默认流式**：`llm.stream=true` 时 `_post_chat` 以 `stream=true` + `stream_options.include_usage=true` 发请求，把 SSE `data:` 事件中的 `content` 分片拼回一次完整 Chat Completions 响应；`reasoning_content` 单独聚合保留（不混入最终 JSON），`refusal`、`finish_reason`、`usage` 与请求/响应 ID 照常进入下游解析和预算记账。仅角色声明、空 delta 或 SSE 注释心跳不算首个可见 token。
-- **首字超时**：`first_token_timeout_seconds`（默认 30 秒，`LLM_FIRST_TOKEN_TIMEOUT_SECONDS` 覆盖）自本次尝试发起计时，不因 role-only 事件或心跳重置。读超时取 `min(timeout_seconds, first_token_timeout_seconds)`，另有单调时钟 wall-clock deadline 防止持续心跳绕过；无可见首 token 到点立即关闭流、把 partial 保存在本次 raw 文件并抛 `RetryableError`，按 `LLM_MAX_RETRIES` 做 1s 起、上限 20s 的指数退避后试下一次，耗尽才走既有 Agent 层基础模型回退。有首 token 后若中途超时/传输断开、无 `finish_reason` 且无 `[DONE]`、或结束仍无任何完成输出，也按可重试失败保存 partial 并丢弃该次拼接内容，下一次只用新尝试的完整输出，绝不拼接两次残缺文本。
+- **首字超时**：`first_token_timeout_seconds`（默认 60 秒，`LLM_FIRST_TOKEN_TIMEOUT_SECONDS` 覆盖）自本次尝试发起计时，不因 role-only 事件或心跳重置。HTTP 请求（含中转网关缓冲的 response headers 与首 token 等待）在独立 worker 线程执行，主线程按 `first_token_timeout_seconds` 限时等待首个可见输出；无可见首 token 到点立即标记中止、把 partial 保存在本次 raw 文件并抛 `RetryableError`，按 `LLM_MAX_RETRIES` 做 1s 起、上限 20s 的指数退避后试下一次，耗尽才走既有 Agent 层基础模型回退。有首 token 后若中途超时/传输断开、无 `finish_reason` 且无 `[DONE]`、或结束仍无任何完成输出，也按可重试失败保存 partial 并丢弃该次拼接内容，下一次只用新尝试的完整输出，绝不拼接两次残缺文本。
 - **网关兼容降级**：有些网关拒绝 `stream_options`，此时只在本次有界调用内去掉该选项并继续流式（可能无 usage，后续按估算记账）；只有 HTTP 400/422 明确拒绝 `stream`/流式参数时才把本次（以及同一 `_post_chat` 内的后续重试）改为普通 JSON 请求。`response_format`/schema 不兼容仍优先走既有 `json_schema → json_object → prompt` 格式降级，不误判成流式不支持。HTTP 200 却忽略 `stream=true` 返回普通 JSON completion 时直接兼容解析。401/403/404 等继续立即 FatalError/基础回退；HTTP 200 的流式 refusal/content_filter/拒绝文本仍立即 `ModelRefusalError`，不重试。
 - **观测与隐私**：每个 HTTP attempt（含被拒/中途断开/协议降级）都有私有 raw JSONL 与 `engine.log` 运维元数据；正常流式日志记录首字延迟、完成耗时、chunks、字符数和 usage 是否记录。测试覆盖 SSE 拼装/reasoning/usage、raw 逐字落盘且不含 prompt、`stream_options` 降级、流式不支持降级、role-only 首字超时重试、中途断开丢 partial、无结束标记截断重试和拒绝不重试；可运行 `pytest tests/test_providers.py -q`。
 
