@@ -54,7 +54,7 @@ embedding:
   # Set true to send `dimensions: dim` explicitly (Qwen qwen3.7-text-embedding verified 1536/2048/2560;
   # changing dim requires rebuilding the embeddings index because of manifest fingerprint checks).
   send_dimensions: true
-  batch_size: 32
+  batch_size: 20  # qwen3.7-text-embedding accepts at most 20 texts per request.
   timeout_seconds: 60
   max_retries: 2
   inherit_llm_key: false                 # Only allowed if base_url host matches llm.base_url

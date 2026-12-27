@@ -9,7 +9,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from cognitive_engine.core.budget import BudgetGuard, BudgetLimits
-from cognitive_engine.core.config import EmbeddingSettings, LLMSettings
+from cognitive_engine.core.config import EmbeddingSettings, LLMSettings, load_settings
 from cognitive_engine.core.errors import (
     BudgetExceededError,
     ConfigError,
@@ -569,6 +569,24 @@ def test_embedding_batching_dim_normalization_and_retry() -> None:
         assert len(vec) == 4
         assert math.sqrt(sum(x * x for x in vec)) == pytest.approx(1.0, abs=1e-5)
     assert provider.embed([]) == []
+
+
+def test_daily_embedding_batches_respect_provider_limit() -> None:
+    settings = load_settings(environ={"EMBEDDING_MODEL": "qwen3.7-text-embedding"}).embedding
+    batches: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        batch = json.loads(request.content)["input"]
+        assert len(batch) <= 20
+        batches.append(batch)
+        data = [{"index": i, "embedding": [1.0] * settings.dim} for i in range(len(batch))]
+        return httpx.Response(200, json={"data": data})
+
+    texts = [f"concept-{i}" for i in range(27)]
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        provider = OpenAICompatibleEmbeddingProvider(settings, http_client=client)
+        assert len(provider.embed(texts)) == len(texts)
+    assert batches == [texts[:20], texts[20:]]
 
 
 def test_embedding_send_dimensions_flag_payload() -> None:
