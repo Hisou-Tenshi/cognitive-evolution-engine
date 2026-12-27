@@ -19,8 +19,14 @@ Browser (SITE_ORIGINS) ──credentials: include──▶ Worker ──GitHub R
 
 - The GitHub access token obtained during OAuth is used **only inside the Worker** to read the
   authenticated user's profile. It is never stored, logged, or sent to the browser.
-- The browser only ever holds an HMAC-SHA256-signed, HttpOnly, Secure, `SameSite=None` session cookie
+- The browser receives an HMAC-SHA256-signed, HttpOnly, Secure, `SameSite=None` session cookie
   that carries `login`, `avatar_url`, issued-at and expiry.
+- For browsers blocking cross-site cookies, the article sends a SHA-256 challenge
+  with the return URL. The Worker returns a signed one-hour ticket in the fragment.
+  The page removes it from the URL and pairs it with the initiating tab's random
+  verifier in `sessionStorage`. Only `/api/me` and `/api/feedback` accept this pair,
+  and only for the original allowlisted Origin. Closing the tab clears this fallback.
+  Cookie logout does not revoke an already issued tab ticket.
 - The Worker never deploys anything itself; it only asks GitHub to dispatch events. All secrets stay
   on the Worker (Cloudflare secrets / `.dev.vars` locally).
 

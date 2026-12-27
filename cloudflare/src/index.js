@@ -10,7 +10,7 @@
  *
  * Runtime constraints: Web APIs only (fetch, Web Crypto, URL, Headers, btoa/atob, TextEncoder).
  * No Node.js built-ins, no third-party runtime dependencies. The GitHub access token never leaves
- * this Worker: the browser only receives an HMAC-signed session cookie carrying login/avatar/expiry.
+ * this Worker. The optional tab-bound fallback is limited to identity and feedback.
  */
 
 const SERVICE_NAME = 'cee-horizons-feedback';
@@ -207,7 +207,7 @@ function handlePreflight(request, cfg) {
       cfg,
       headers: {
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         'Access-Control-Max-Age': '86400',
       },
     }),
@@ -868,9 +868,23 @@ export function validateManualDispatchPayload(input) {
 async function getSession(request, cfg, nowMs = Date.now()) {
   if (!cfg.sessionSecret) return null;
   const cookies = parseCookies(request.headers.get('Cookie'));
-  const token = cookies[SESSION_COOKIE];
-  if (!token) return null;
-  return verifySessionToken(cfg.sessionSecret, token, nowMs);
+  const session = await verifySessionToken(cfg.sessionSecret, cookies[SESSION_COOKIE], nowMs);
+  if (session) return session;
+
+  // Cookie-free feedback is limited to the initiating site and tab. The URL
+  // fragment alone cannot authenticate a request or trigger a manual run.
+  if (!['/api/me', '/api/feedback'].includes(new URL(request.url).pathname)) return null;
+  const origin = request.headers.get('Origin');
+  if (!cfg.siteOrigins.includes(origin)) return null;
+  const auth = request.headers.get('Authorization') || '';
+  const match = /^Bearer (v1[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+)[.]([a-f0-9]{64})$/.exec(auth);
+  if (!match) return null;
+  const claims = await verifyToken(cfg.sessionSecret, match[1]);
+  if (!claims || claims.kind !== 'feedback' || claims.origin !== origin ||
+      claims.owner !== cfg.allowedLogin || !(claims.exp > epochSeconds(nowMs))) return null;
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(match[2]));
+  if (!timingSafeEqualStrings(bytesToBase64Url(new Uint8Array(digest)), claims.challenge)) return null;
+  return { login: claims.owner, avatar_url: '', exp: claims.exp };
 }
 
 async function authenticateOwner(request, cfg, { requireOrigin }) {
@@ -994,7 +1008,16 @@ async function handleCallback(request, cfg) {
 
   const sessionCookie = buildCookie(SESSION_COOKIE, sessionToken, { maxAge: SESSION_TTL_SECONDS, path: '/' });
   logEvent('info', 'oauth_login_succeeded', { login: userResult.user.login });
-  return redirectResponse(stripAuthError(returnTo), { origin, cfg, cookies: [clearStateCookie, sessionCookie] });
+  const handoff = new URL(stripAuthError(returnTo));
+  const challenge = new URLSearchParams(handoff.hash.slice(1)).get('cee_challenge');
+  if (challenge && /^[A-Za-z0-9_-]{43}$/.test(challenge)) {
+    const ticket = await signToken(cfg.sessionSecret, {
+      kind: 'feedback', owner: cfg.allowedLogin, origin: handoff.origin, challenge,
+      exp: epochSeconds(Date.now()) + 3600,
+    });
+    handoff.hash = 'cee_ticket=' + ticket;
+  }
+  return redirectResponse(handoff.toString(), { origin, cfg, cookies: [clearStateCookie, sessionCookie] });
 }
 
 function handleLogout(request, cfg) {

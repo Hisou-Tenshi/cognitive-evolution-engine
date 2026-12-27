@@ -442,7 +442,8 @@ test('oauth callback: owner allow path exchanges code, fetches user, sets signed
   );
 
   assert.equal(callback.status, 302);
-  assert.equal(callback.headers.get('Location'), `${SITE_A}/cee/?tab=review`);
+  const callbackLocation = new URL(callback.headers.get('Location'));
+  assert.equal(`${callbackLocation.origin}${callbackLocation.pathname}${callbackLocation.search}`, `${SITE_A}/cee/?tab=review`);
   assert.equal(calls.length, 2);
 
   const exchange = calls[0];
@@ -474,6 +475,7 @@ test('oauth callback: owner allow path exchanges code, fetches user, sets signed
   assertCookieAttributes(clearedState, { path: '/api/auth' });
 
   const sessionToken = decodeURIComponent(cookiePair(sessionSetCookie).slice(SESSION_COOKIE.length + 1));
+  assert.equal(callbackLocation.hash, '');
   assert.ok(sessionToken.startsWith('v1.'), 'session token must be a versioned signed token');
   assert.ok(!sessionToken.includes(OAUTH_ACCESS_TOKEN), 'GitHub access token must never be stored in the cookie');
   const session = await verifySessionToken(SECRET, sessionToken);
@@ -499,7 +501,36 @@ test('oauth callback: returning to the other allowlisted origin works and clears
     }),
     env,
   );
-  assert.equal(callback.headers.get('Location'), `${SITE_B}/cee/?tab=1`);
+  const callbackLocation = new URL(callback.headers.get('Location'));
+  assert.equal(`${callbackLocation.origin}${callbackLocation.pathname}${callbackLocation.search}`, `${SITE_B}/cee/?tab=1`);
+  assert.equal(callbackLocation.hash, '');
+});
+
+test('oauth: feedback fallback requires the initiating tab proof and site, without cookies', async (t) => {
+  installFetch(t, githubHandler());
+  const proof = 'a'.repeat(64);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(proof));
+  const challenge = Buffer.from(digest).toString('base64url');
+  const login = await beginLogin(`${SITE_A}/cee/#cee_challenge=${challenge}`);
+  const callback = await worker.fetch(apiRequest(
+    `/api/auth/callback?code=${OAUTH_CODE}&state=${login.state}`, { cookie: login.stateCookiePair },
+  ), env);
+  const location = new URL(callback.headers.get('Location'));
+  const ticket = new URLSearchParams(location.hash.slice(1)).get('cee_ticket');
+  assert.ok(ticket);
+  assert.equal(await verifySessionToken(SECRET, ticket), null);
+  assert.ok(!location.href.includes(proof));
+  const headers = { Authorization: `Bearer ${ticket}.${proof}` };
+  const me = async (origin, value) => (await worker.fetch(apiRequest('/api/me', {
+    origin, headers: { Authorization: value },
+  }), env)).json();
+  assert.equal((await me(SITE_A, headers.Authorization)).login, OWNER);
+  assert.equal((await me(SITE_B, headers.Authorization)).authenticated, false);
+  assert.equal((await me(SITE_A, `Bearer ${ticket}`)).authenticated, false);
+  assert.equal((await me(SITE_A, `Bearer ${ticket}.${'b'.repeat(64)}`)).authenticated, false);
+  const post = { method: 'POST', origin: SITE_A, headers, body: validSubmission() };
+  assert.equal((await worker.fetch(apiRequest('/api/dispatch', post), env)).status, 401);
+  assert.equal((await worker.fetch(apiRequest('/api/feedback', post), env)).status, 202);
 });
 
 test('oauth callback: state mismatch, missing or tampered state cookie is rejected without any fetch', async (t) => {
@@ -968,6 +999,7 @@ test('cors: OPTIONS preflight is answered for allowlisted origins only', async (
   assert.equal(ok.headers.get('Access-Control-Allow-Credentials'), 'true');
   assert.match(ok.headers.get('Access-Control-Allow-Methods'), /POST/);
   assert.match(ok.headers.get('Access-Control-Allow-Headers'), /Content-Type/);
+  assert.match(ok.headers.get('Access-Control-Allow-Headers'), /Authorization/);
   assert.equal(ok.headers.get('Access-Control-Max-Age'), '86400');
 
   const bad = await worker.fetch(apiRequest('/api/feedback', { method: 'OPTIONS', origin: 'https://evil.example' }), env);
