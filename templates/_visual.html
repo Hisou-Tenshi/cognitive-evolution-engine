@@ -25,7 +25,11 @@
     <button type="button" aria-expanded="false">全部展开</button>
   </div>
   {% endif %}
-  {% if v.kind == 'bars' %}{% set peak = v.items | map(attribute='value') | max %}{% endif %}
+  {% if v.kind == 'bars' %}
+    {% set peak = v.items | map(attribute='value') | max %}
+    {# Keep a full percentage track even if no observation reaches 100%. #}
+    {% if v.unit in ('%', '％') and peak < 100 %}{% set peak = 100 %}{% endif %}
+  {% endif %}
   <ol class="visual-series"{% if v.kind == 'explore' %} aria-live="polite"{% endif %}>
     {% for item in v.items %}
     <li>
@@ -35,7 +39,7 @@
         {% if v.kind == 'bars' %}
         <span class="visual-value">{{ item.value if item.value != item.value|int else item.value|int }} {{ v.unit }}</span>
         <svg width="100%" height="9" aria-hidden="true" focusable="false">
-          <rect width="{{ item.value / peak * 100 }}%" height="9" fill="currentColor"/>
+          <rect width="{{ item.value * 100 / peak }}%" height="9" fill="currentColor"/>
         </svg>
         {% endif %}
         {% if item.detail %}<span class="visual-detail">{{ item.detail }}</span>{% endif %}

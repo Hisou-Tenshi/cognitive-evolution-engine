@@ -192,6 +192,30 @@ def test_diagrams_are_escaped_and_ordered(settings):
     assert "[[visual:" not in html
 
 
+@pytest.mark.parametrize(
+    ("unit", "high", "widths"),
+    [
+        ("%", 76.8, ["20.8", "76.8"]),
+        ("％", 76.8, ["20.8", "76.8"]),
+        ("%", 160, ["13.0", "100.0"]),
+        ("米", 52, ["40.0", "100.0"]),
+    ],
+)
+def test_bar_scale(settings, unit, high, widths):
+    renderer = SiteRenderer(settings, Taxonomy(load_disciplines()))
+    chart = Diagram(
+        kind="bars",
+        id="rates",
+        title="比例比较",
+        source_id="src_000000000001",
+        unit=unit,
+        items=[{"label": "甲", "value": 20.8}, {"label": "乙", "value": high}],
+    )
+    html = renderer.env.get_template("_visual.html").render(v=chart, number=1, source_number=1)
+    for width in widths:
+        assert f'<rect width="{width}%"' in html
+
+
 def test_review_to_publication(
     monkeypatch, settings, public_repo_dir, private_state_dir, repo_root
 ):
