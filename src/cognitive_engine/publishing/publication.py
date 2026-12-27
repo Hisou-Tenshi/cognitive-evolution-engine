@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import html
 import re
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+from markupsafe import escape
 
 from cognitive_engine.core.config import Settings
 from cognitive_engine.core.errors import EngineError
@@ -375,7 +376,8 @@ def _run_publication_gates(
     if articles:
         latest = articles[-1]
         index_html = (site_dir / "index.html").read_text(encoding="utf-8")
-        if html.escape(latest.title) not in index_html:
+        # Match Jinja's autoescape, including numeric entities for quotes.
+        if escape(latest.title) not in index_html:
             raise PublicationGateError("Homepage does not contain the latest article title")
     secrets, private_paths = _secrets_for_scan(settings, extra_secrets, extra_private_paths)
     try:

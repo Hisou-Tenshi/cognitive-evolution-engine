@@ -385,7 +385,15 @@ def test_non_dry_run_publishes_atomically_and_daily_skip_guard(
     seeded_public,
 ):
     _, pub_before = seeded_public
-    router = MockRouter()
+
+    class QuotedTitleRouter(MockRouter):
+        def _handle(self, call_index, stage, messages, response_model):
+            result = super()._handle(call_index, stage, messages, response_model)
+            if stage == "writer":
+                return result.model_copy(update={"title": '物理中的"熵"与信息 & 不确定性'})
+            return result
+
+    router = QuotedTitleRouter()
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
     out = pipe.run(target_date=DATE, dry_run=False)
     assert out.status == RunStatus.COMPLETED
@@ -399,7 +407,8 @@ def test_non_dry_run_publishes_atomically_and_daily_skip_guard(
     index_ids = {a.article_id for a in art_store.load_index().articles}
     assert out.selected_article_id in index_ids
     site_dir = public_repo_dir / "site"
-    assert (site_dir / "index.html").is_file()
+    homepage = (site_dir / "index.html").read_text(encoding="utf-8")
+    assert "物理中的&#34;熵&#34;与信息 &amp; 不确定性" in homepage
     assert (site_dir / "articles" / out.selected_article_id / "index.html").is_file()
     assert (site_dir / "static" / "vendor" / "katex" / "katex.min.css").is_file()
     assert not (public_repo_dir / ".staging").exists() or not any(
