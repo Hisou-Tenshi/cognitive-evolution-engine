@@ -88,6 +88,8 @@ class AgentStage:
         self.fallback_log: list[dict[str, Any]] = []
         # Optional hook set by the orchestrator to persist context snapshots privately.
         self.context_sink: Callable[[str, Mapping[str, Any]], None] | None = None
+        self.checkpoint_load: Callable[[str], dict[str, Any] | None] | None = None
+        self.checkpoint_save: Callable[[str, dict[str, Any]], None] | None = None
         # Set by the pipeline after run_dir is known. Raw exchanges stay private.
         self.raw_output_dir: Path | None = None
         # (provider, base_url, model) -> monotonic timestamp until which primary is skipped.
@@ -199,7 +201,7 @@ class AgentStage:
         *,
         fallback_used: bool,
         fallback_reason: str | None,
-    ) -> Any:
+    ) -> tuple[dict[str, Any], Any]:
         messages = list(base_messages)
         max_tokens = max_output_tokens or cfg.max_output_tokens
         last_error: SchemaValidationError | None = None
@@ -264,9 +266,10 @@ class AgentStage:
                 )
                 try:
                     data = result.data
-                    if post_validator is not None:
-                        return post_validator(data)
-                    return data
+                    # Validators may transform a batch into a list or mutate it.
+                    # Save the original schema response only after validation succeeds.
+                    raw = data.model_dump(mode="json")
+                    return raw, post_validator(data) if post_validator else data
                 except (SchemaValidationError, ValueError) as exc:
                     last_error, last_reason = self._as_schema_error(exc)
                     logger.warning(
@@ -349,6 +352,33 @@ class AgentStage:
         if self.context_sink is not None:
             self.context_sink(stage_key, payload)
 
+        checkpoint_key = sha256_text(
+            context_to_json(
+                {
+                    "stage": stage_key,
+                    "system_content": system_content,
+                    "payload": payload,
+                    "response_schema": response_model.model_json_schema(),
+                    "provider": primary_cfg.provider,
+                    "base_url": primary_cfg.base_url.rstrip("/"),
+                    "model": primary_cfg.model,
+                    "temperature": primary_cfg.temperature,
+                    "max_output_tokens": max_output_tokens or primary_cfg.max_output_tokens,
+                }
+            )
+        )
+        if self.checkpoint_load is not None:
+            cached = self.checkpoint_load(checkpoint_key)
+            if cached is not None and cached.get("key") == checkpoint_key:
+                try:
+                    restored = response_model.model_validate(cached["response"])
+                    result = post_validator(restored) if post_validator else restored
+                    self.call_log.append({"stage": stage_key, "model_used": cached["model_used"]})
+                    logger.info("agent restored stage=%s", stage_key)
+                    return result
+                except (KeyError, ValidationError, SchemaValidationError, ValueError):
+                    logger.warning("agent checkpoint rejected stage=%s", stage_key)
+
         candidates: list[LLMSettings] = []
         start_from_cfg: LLMSettings | None = None
         start_reason: str | None = None
@@ -365,9 +395,8 @@ class AgentStage:
             start_from_cfg = None
             start_reason = cfg_fallback_reason
         else:
-            can_fallback = (
-                self.settings.llm.fallback_to_default
-                and not self._same_endpoint(primary_cfg, default_cfg)
+            can_fallback = self.settings.llm.fallback_to_default and not self._same_endpoint(
+                primary_cfg, default_cfg
             )
             cooldown_key = (
                 primary_cfg.provider,
@@ -398,7 +427,7 @@ class AgentStage:
         current_reason = start_reason
         for idx, cfg in enumerate(candidates):
             try:
-                return self._run_cfg_attempts(
+                raw, result = self._run_cfg_attempts(
                     cfg,
                     stage_key,
                     base_messages,
@@ -425,6 +454,18 @@ class AgentStage:
                     )
                 current_reason = f"{type(exc).__name__}: {str(exc)[:200]}"
                 self._record_fallback(stage_key, cfg, candidates[idx + 1], current_reason)
+            else:
+                if self.checkpoint_save is not None:
+                    self.checkpoint_save(
+                        checkpoint_key,
+                        {
+                            "key": checkpoint_key,
+                            "stage": stage_key,
+                            "model_used": self.call_log[-1]["model_used"],
+                            "response": raw,
+                        },
+                    )
+                return result
 
     def close(self) -> None:
         for client in self._default_clients.values():

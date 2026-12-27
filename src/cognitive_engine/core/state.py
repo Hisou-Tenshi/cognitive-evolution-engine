@@ -14,7 +14,7 @@ from cognitive_engine.schemas.common import (
     RunStatus,
     StageStatus,
 )
-from cognitive_engine.schemas.runtime import RunState, RunStatePointer, StageState
+from cognitive_engine.schemas.runtime import BudgetLedger, RunState, RunStatePointer, StageState
 from cognitive_engine.utils.jsonio import atomic_write_json, hash_object, read_json
 from cognitive_engine.utils.locking import FileLock
 from cognitive_engine.utils.time import utc_now_iso
@@ -108,6 +108,7 @@ class RunStore:
             status=state.status,
             dry_run=state.dry_run,
             current_stage=state.current_stage,
+            current_agent=state.current_agent,
             updated_at=utc_now_iso(),
             selected_article_id=state.selected_article_id,
         )
@@ -124,6 +125,34 @@ class RunStore:
         if not path.is_file():
             return None
         return RunStatePointer.model_validate(read_json(path))
+
+    def save_agent_checkpoint(
+        self, run_id: str, checkpoint_key: str, payload: dict[str, Any], *, budget: BudgetLedger
+    ) -> None:
+        """Atomically persist one validated private Agent response and move the cursor."""
+        if not re.fullmatch(r"[0-9a-f]{64}", checkpoint_key):
+            raise StateTransitionError("Invalid agent checkpoint key")
+        with FileLock(self.runtime_dir / ".state.lock"):
+            run_dir = self.run_dir(run_id)
+            path = run_dir / "agent_checkpoints" / f"{checkpoint_key}.json"
+            atomic_write_json(path, payload, private=True)
+            state = self.load_run(run_id)
+            state.budget = budget.model_copy(deep=True)
+            state.current_agent = checkpoint_key
+            atomic_write_json(run_dir / "state.json", state, private=True)
+            self._write_pointer(state)
+
+    def load_agent_checkpoint(self, run_id: str, checkpoint_key: str) -> dict[str, Any] | None:
+        if not re.fullmatch(r"[0-9a-f]{64}", checkpoint_key):
+            raise StateTransitionError("Invalid agent checkpoint key")
+        path = self.run_dir(run_id) / "agent_checkpoints" / f"{checkpoint_key}.json"
+        if not path.is_file():
+            return None
+        try:
+            value = read_json(path)
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
 
     def save_run(self, state: RunState) -> RunState:
         with FileLock(self.runtime_dir / ".state.lock"):

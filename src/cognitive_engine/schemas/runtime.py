@@ -54,6 +54,7 @@ class RunState(StrictModel):
     started_at: str | None = None
     finished_at: str | None = None
     current_stage: str | None = None
+    current_agent: str | None = None
     replan_count: int = Field(default=0, ge=0)
     revision_count: int = Field(default=0, ge=0)
     selected_candidate_id: str | None = None
@@ -72,5 +73,6 @@ class RunStatePointer(StrictModel):
     status: RunStatus
     dry_run: bool = False
     current_stage: str | None = None
+    current_agent: str | None = None
     updated_at: str
     selected_article_id: str | None = None

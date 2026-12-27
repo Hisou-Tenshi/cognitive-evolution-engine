@@ -1186,3 +1186,33 @@ def test_resume_failed_run_from_stage_and_terminal_guard(
     # Terminal COMPLETED run cannot be invalidated via from_stage.
     with pytest.raises(StateTransitionError):
         pipe2.resume(out.run_id, from_stage="write_review")
+
+
+def test_agent_resume_reuses_writer_after_reviewer_failure(
+    settings: Settings, public_repo_dir: Path, private_state_dir: Path, seeded_public
+):
+    class InterruptedRouter(MockRouter):
+        def _handle(self, call_index, stage, messages, response_model):
+            if stage == "reviewer":
+                raise RuntimeError("simulated interruption")
+            return super()._handle(call_index, stage, messages, response_model)
+
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, InterruptedRouter())
+    saved = []
+
+    def record(run_id):
+        state = pipe.run_store.load_run(run_id)
+        checkpoint = pipe.run_store.load_agent_checkpoint(run_id, state.current_agent)
+        saved.append(checkpoint["stage"])
+
+    pipe.checkpoint_sync = record
+    out = pipe.run(target_date=DATE, dry_run=True)
+    assert out.failed_stage == "write_review"
+    assert "explorer_candidates" in saved
+    assert saved[-1] == "writer"
+    router = MockRouter()
+    resumed = make_pipeline(settings, public_repo_dir, private_state_dir, router)
+    result = resumed.resume(out.run_id)
+    assert result.status == RunStatus.COMPLETED, result.error_summary
+    assert router.history == ["reviewer", "knowledge_updater"]
+    assert result.llm_calls == out.llm_calls + 2

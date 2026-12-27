@@ -202,6 +202,7 @@ class DailyPipeline:
         prompts_dir: str | Path | None = None,
         sleep: Callable[[float], None] = time.sleep,
         disciplines_file: Any = None,
+        checkpoint_sync: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = settings
         self.public_repo_root = Path(public_repo_root or _default_repo_root()).resolve()
@@ -215,6 +216,7 @@ class DailyPipeline:
             raw_private, self.public_repo_root
         )
         self.run_store = RunStore(self.private_state_dir)
+        self.checkpoint_sync = checkpoint_sync
         self.client_factory = client_factory
         self._injected_embedder = embedder
         self.search_providers = search_providers
@@ -375,6 +377,14 @@ class DailyPipeline:
                     first_open = DAILY_STAGE_NAMES.index("publish")
                 start_idx = first_open
                 stages_to_reset = list(DAILY_STAGE_NAMES[start_idx:])
+
+            if from_stage is not None:
+                # An explicit restart must not restore superseded replies on a later resume.
+                directory = self.run_store.run_dir(run_id) / "agent_checkpoints"
+                for path in directory.glob("*.json"):
+                    if read_json(path).get("pipeline_stage") in stages_to_reset:
+                        path.unlink()
+                self._patch_fields(run_id, current_agent=None)
 
             for name in stages_to_reset:
                 self._reset_stage_to_pending(run_id, name)
@@ -641,8 +651,30 @@ class DailyPipeline:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 atomic_write_json(path, dict(payload), private=True)
 
+            # Only replay previous attempts. Equal requests in the same attempt
+            # (e.g. successive review rounds) must still reach the model.
+            previous = {p.stem for p in (ctx.run_dir / "agent_checkpoints").glob("*.json")}
+
+            def _restore(key: str) -> dict[str, Any] | None:
+                if key not in previous:
+                    return None
+                previous.remove(key)
+                cached = self.run_store.load_agent_checkpoint(run_id, key)
+                stage = self.run_store.load_run(run_id).current_stage
+                if cached and cached.get("pipeline_stage") == stage:
+                    return cached
+                return None
+
+            def _save(key: str, value: dict[str, Any]) -> None:
+                value["pipeline_stage"] = self.run_store.load_run(run_id).current_stage
+                self.run_store.save_agent_checkpoint(run_id, key, value, budget=self.budget.ledger)
+                if self.checkpoint_sync is not None:
+                    self.checkpoint_sync(run_id)
+
             for ag in agents:
                 ag.context_sink = _sink
+                ag.checkpoint_load = _restore
+                ag.checkpoint_save = _save
             yield ctx
         finally:
             log_stack.close()

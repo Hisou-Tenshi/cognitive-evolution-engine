@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -208,6 +209,27 @@ def _cmd_run(args: argparse.Namespace, guard: PrivacyGuard) -> int:
     guard.register_private_path(private_dir)
     offline = bool(args.dry_run and not args.live_llm)
     pipe_kwargs: dict = {}
+    if os.environ.get("CE_SYNC_AGENT_CHECKPOINTS") == "true":
+
+        def sync_checkpoint(run_id: str) -> None:
+            # Keep stdout reserved for the CLI JSON result. The workflow also
+            # runs its final sync on failure, including a failed checkpoint push.
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(_repo_root() / "scripts/sync_private_state.py"),
+                    "--state-dir",
+                    str(private_dir),
+                    "--push",
+                    "--message",
+                    f"chore(state): agent checkpoint {run_id}",
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+        pipe_kwargs["checkpoint_sync"] = sync_checkpoint
     if offline:
         from cognitive_engine.providers.offline import build_offline_pipeline_kwargs
 

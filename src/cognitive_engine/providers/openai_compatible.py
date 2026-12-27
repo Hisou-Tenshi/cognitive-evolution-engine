@@ -1193,7 +1193,20 @@ class OpenAICompatibleEmbeddingProvider(EmbeddingProvider):
             if _is_transient_http_status(response.status_code):
                 raise RetryableError(f"Embedding transient HTTP {response.status_code}")
             if response.status_code != 200:
-                raise FatalError(f"Embedding request failed with HTTP {response.status_code}")
+                # Never echo provider messages: some services include the input text.
+                body = _response_text(response)[:8192].lower()
+                category = next(
+                    (
+                        hint
+                        for hint in ("batch size", "dimension", "token limit", "model")
+                        if hint in body
+                    ),
+                    "unspecified",
+                )
+                raise FatalError(
+                    f"Embedding request failed with HTTP {response.status_code} "
+                    f"(category={category}, batch_size={len(batch)})"
+                )
             try:
                 data = response.json()
             except ValueError as exc:

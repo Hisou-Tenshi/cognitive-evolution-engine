@@ -67,6 +67,22 @@ def test_duplicate_run_and_traversal_protection(private_state_dir: Path) -> None
     assert not (private_state_dir / "escape.json").exists()
 
 
+def test_agent_checkpoint_is_private_durable_and_moves_cursor(private_state_dir: Path) -> None:
+    store = RunStore(private_state_dir)
+    store.create_run(run_id=RUN_ID, target_date="2026-12-24")
+    key = "a" * 64
+    response = {"key": key, "stage": "planner", "response": {"plan": "saved"}}
+    budget = store.load_run(RUN_ID).budget
+    budget.total_llm_calls = 3
+    store.save_agent_checkpoint(RUN_ID, key, response, budget=budget)
+    assert store.load_run(RUN_ID).budget.total_llm_calls == 3
+    assert store.load_agent_checkpoint(RUN_ID, key) == response
+    assert store.load_run(RUN_ID).current_agent == key
+    assert store.load_pointer().current_agent == key
+    path = store.run_dir(RUN_ID) / "agent_checkpoints" / f"{key}.json"
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
 def test_artifact_hash_verification_and_stage_resume(private_state_dir: Path) -> None:
     store = RunStore(private_state_dir)
     store.create_run(run_id=RUN_ID, target_date="2026-12-24", stage_names=("a", "b", "c"))
