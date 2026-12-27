@@ -301,6 +301,8 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
         "LLM_BASE_URL",
         "LLM_MODEL",
         "LLM_PROVIDER",
+        "DEEPSEEK_OFFICIAL_API_KEY",
+        "DEEPSEEK_OFFICIAL_MODEL",
         "LLM_MAX_RETRIES",
         "LLM_TIMEOUT_SECONDS",
         "EMBEDDING_API_KEY",
@@ -320,6 +322,7 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
     assert "--resume" in daily_text and "--from-stage" in daily_text
     # Optional per-agent LLM routing variables must also reach the scheduled runner.
     for role in (
+        "LLM_SECONDARY",
         "EXPLORER",
         "PLANNER",
         "ZPD",

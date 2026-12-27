@@ -299,6 +299,122 @@ def _hints_response() -> httpx.Response:
     )
 
 
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, ["primary", "base", "secondary", "planner", "official"]),
+        ({"LLM_SECONDARY_API_KEY": "base"}, ["primary", "base", "planner", "official"]),
+        ({"PLANNER_API_KEY": "official"}, ["primary", "base", "secondary", "official"]),
+        ({"EXPLORER_API_KEY": "official"}, ["base", "secondary", "planner", "official"]),
+        ({"LLM_API_KEY": "official"}, ["primary", "secondary", "planner", "official"]),
+        (
+            {"LLM_SECONDARY_API_KEY": " ", "LLM_SECONDARY_MODEL": "unused"},
+            ["primary", "base", "planner", "official"],
+        ),
+        (
+            {"EXPLORER_BASE_URL": "https://missing.example", "EXPLORER_API_KEY": ""},
+            ["base", "secondary", "planner", "official"],
+        ),
+        (
+            {"DEEPSEEK_OFFICIAL_API_KEY": "", "LLM_EMERGENCY_FALLBACK_ROLE": ""},
+            ["primary", "base", "secondary"],
+        ),
+    ],
+)
+def test_llm_fallback_order_by_credential(config_dir: Path, overrides, expected, caplog):
+    # All non-official candidates deliberately share the same URL and model.
+    env = {
+        "LLM_BASE_URL": "https://relay.example/v1",
+        "LLM_MODEL": "relay-model",
+        "LLM_API_KEY": "base",
+        "EXPLORER_API_KEY": "primary",
+        "LLM_SECONDARY_API_KEY": "secondary",
+        "LLM_EMERGENCY_FALLBACK_ROLE": "planner",
+        "PLANNER_API_KEY": "planner",
+        "DEEPSEEK_OFFICIAL_API_KEY": "official",
+        "LLM_STREAM": "false",
+        **overrides,
+    }
+    for name, value in env.items():
+        if name.endswith("_API_KEY") and value.strip():
+            env[name] = f"test-secret-{value}"
+    settings = load_settings(config_dir=config_dir, environ=env)
+    budget = BudgetGuard(BudgetLimits.from_settings(settings))
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = request.headers["Authorization"].removeprefix("Bearer test-secret-")
+        seen.append(key)
+        body = json.loads(request.content)
+        if key == "official":
+            assert str(request.url) == "https://api.deepseek.com/chat/completions"
+            assert body["model"] == "deepseek-v4-pro"
+            assert body["response_format"] == {"type": "json_object"}
+        else:
+            assert str(request.url) == "https://relay.example/v1/chat/completions"
+            assert body["model"] == "relay-model"
+        return _hints_response() if key == expected[-1] else httpx.Response(401)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        agent = ExplorerAgent(
+            settings,
+            budget,
+            taxonomy=Taxonomy(load_disciplines()),
+            client_factory=lambda cfg, stage: OpenAICompatibleLLMProvider(
+                cfg, budget=budget, http_client=client
+            ),
+        )
+        hints = agent.propose_exploration_hints(
+            coverage=compute_coverage([], agent.taxonomy), recent_articles=[]
+        )
+    assert hints.direction_suggestions
+    assert seen == expected
+    assert budget.ledger.total_llm_calls == 1
+    assert "test-secret-" not in settings.model_dump_json() + caplog.text + repr(agent.fallback_log)
+
+
+@pytest.mark.parametrize("stop_on_budget", [False, True])
+def test_secondary_stops_chain_on_success_or_budget(config_dir: Path, stop_on_budget: bool):
+    settings = load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_MODEL": "base",
+            "LLM_SECONDARY_BASE_URL": "https://backup.example/v1",
+            "LLM_SECONDARY_MODEL": "backup",
+            "LLM_SECONDARY_API_KEY": "backup-key",
+            "LLM_EMERGENCY_FALLBACK_ROLE": "planner",
+            "PLANNER_MODEL": "emergency",
+            "DEEPSEEK_OFFICIAL_API_KEY": "official-key",
+        },
+    )
+    seen = []
+
+    def factory(cfg, stage):
+        seen.append(cfg.model)
+        if cfg.model == "base":
+            return ScriptedMockLLM(lambda *args: RetryableError("timeout"))
+        assert cfg.base_url == "https://backup.example/v1"
+        assert cfg.api_key.get_secret_value() == "backup-key"
+        if stop_on_budget:
+            return ScriptedMockLLM(lambda *args: BudgetExceededError("cap reached"))
+        return ScriptedMockLLM(lambda *args: make_hints().model_dump(mode="json"))
+
+    agent = ExplorerAgent(
+        settings,
+        BudgetGuard(BudgetLimits.from_settings(settings)),
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=factory,
+    )
+    coverage = compute_coverage([], agent.taxonomy)
+    if stop_on_budget:
+        with pytest.raises(BudgetExceededError):
+            agent.propose_exploration_hints(coverage=coverage, recent_articles=[])
+    else:
+        hints = agent.propose_exploration_hints(coverage=coverage, recent_articles=[])
+        assert hints.direction_suggestions
+    assert seen == ["base", "backup"]
+
+
 def test_provider_retry_budget_is_single_layer_then_falls_back(config_dir: Path):
     settings = _retry_fallback_settings(config_dir, max_retries=2)
     budget_guard = BudgetGuard(BudgetLimits.from_settings(settings), settings.llm.pricing)

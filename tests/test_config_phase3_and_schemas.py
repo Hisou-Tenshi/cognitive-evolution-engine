@@ -271,6 +271,7 @@ def test_flat_per_agent_env_overrides_routing_merging_and_secret_safety(
 def test_env_example_lists_every_per_agent_variable(repo_root: Path) -> None:
     template = (repo_root / ".env.example").read_text(encoding="utf-8")
     for prefix in (
+        "LLM_SECONDARY",
         "EXPLORER",
         "PLANNER",
         "ZPD",
@@ -288,7 +289,8 @@ def test_env_example_lists_every_per_agent_variable(repo_root: Path) -> None:
             "MAX_OUTPUT_TOKENS",
         ):
             assert f"{prefix}_{suffix}=" in template
-    assert "\nTAVILY_API_KEY=\n" in template
+    for key in ("TAVILY_API_KEY", "LLM_SECONDARY_API_KEY", "DEEPSEEK_OFFICIAL_API_KEY"):
+        assert f"\n{key}=\n" in template
 
 
 def _validate_with_exported(repo_root: Path, filename: str, payload: dict) -> None:

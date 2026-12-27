@@ -26,6 +26,8 @@ PRIVATE_STATE_REPO_TOKEN_ENV = "PRIVATE_STATE_REPO_TOKEN"
 SECRET_ENV_NAMES: frozenset[str] = frozenset(
     {
         LLM_API_KEY_ENV,
+        "LLM_SECONDARY_API_KEY",
+        "DEEPSEEK_OFFICIAL_API_KEY",
         EMBEDDING_API_KEY_ENV,
         TAVILY_API_KEY_ENV,
         "WIKIMEDIA_KEY",
@@ -104,6 +106,7 @@ ENV_OVERRIDES: dict[str, tuple[str, str]] = {
 # ``<PREFIX>_API_KEY`` is special: only its *variable name* is stored in ``api_key_env``;
 # the secret value itself stays in the environment map and is never written to YAML.
 STAGE_ENV_PREFIXES: dict[str, str] = {
+    "secondary_fallback": "LLM_SECONDARY",
     "explorer": "EXPLORER",
     "planner": "PLANNER",
     "zpd": "ZPD",

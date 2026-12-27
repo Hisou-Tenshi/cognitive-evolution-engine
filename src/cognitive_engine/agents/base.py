@@ -10,9 +10,9 @@ Budget & accounting contract (critical):
 - Every LLMSettings is resolved via ``settings.resolve_stage_llm(stage_key)`` (call-level
   ``stage_overrides[stage_key]`` -> role-level fallback -> default llm config).
 
-Universal fallback (DeepSeek-as-final-fallback):
-- The base ``llm`` config (configured via ``.env`` as DeepSeek) is the final fallback for all
-  stages when ``llm.fallback_to_default`` is True (default).
+Universal fallback:
+- Stage -> base (if enabled) -> secondary -> optional emergency role -> official DeepSeek.
+  Skip unconfigured routes and reserve the official credential for the last position.
 - Unset stage overrides already resolve to the base ``llm`` config.
 - Misconfigured stage overrides (``ConfigError`` while resolving, e.g. missing ``api_key_env``)
   or stage-specific endpoints failing at runtime (``FatalError``, retries exhausted
@@ -92,8 +92,8 @@ class AgentStage:
         self.checkpoint_save: Callable[[str, dict[str, Any]], None] | None = None
         # Set by the pipeline after run_dir is known. Raw exchanges stay private.
         self.raw_output_dir: Path | None = None
-        # (provider, base_url, model) -> monotonic timestamp until which primary is skipped.
-        self._endpoint_cooldowns: dict[tuple[str, str, str], float] = {}
+        # Cooldowns are scoped to a credential as well as an endpoint.
+        self._endpoint_cooldowns: dict[tuple[str, str, str, str | None], float] = {}
 
     def _load_prompt(self, prompt_name: str) -> str:
         if prompt_name not in self._prompt_cache:
@@ -103,19 +103,14 @@ class AgentStage:
             self._prompt_cache[prompt_name] = path.read_text(encoding="utf-8")
         return self._prompt_cache[prompt_name]
 
+    @staticmethod
+    def _endpoint_key(cfg: LLMSettings) -> tuple[str, str, str, str | None]:
+        key_hash = sha256_text(cfg.api_key.get_secret_value()) if cfg.api_key is not None else None
+        return cfg.provider, cfg.base_url.rstrip("/"), cfg.model, key_hash
+
     def _client_cache_key(self, cfg: LLMSettings) -> tuple[Any, ...]:
-        key_hash = (
-            sha256_text(cfg.api_key.get_secret_value())[:16] if cfg.api_key is not None else None
-        )
         raw_dir = str(self.raw_output_dir) if self.raw_output_dir is not None else None
-        return (
-            cfg.provider,
-            cfg.base_url,
-            cfg.model,
-            key_hash,
-            cfg.max_output_tokens,
-            raw_dir,
-        )
+        return (*self._endpoint_key(cfg), cfg.max_output_tokens, cfg.supports_json_schema, raw_dir)
 
     def _get_client(self, llm_cfg: LLMSettings, stage_key: str) -> Any:
         if self._client_factory is not None:
@@ -137,14 +132,6 @@ class AgentStage:
     def _default_llm_cfg(self) -> LLMSettings:
         """Base ``llm`` config (DeepSeek in .env) with overrides stripped."""
         return self.settings.llm.model_copy(deep=True, update={"stage_overrides": {}})
-
-    @staticmethod
-    def _same_endpoint(a: LLMSettings, b: LLMSettings) -> bool:
-        return (a.provider, a.base_url.rstrip("/"), a.model) == (
-            b.provider,
-            b.base_url.rstrip("/"),
-            b.model,
-        )
 
     def _resolve_primary_cfg(self, stage_key: str) -> tuple[LLMSettings, str | None]:
         """Resolve stage LLM config; on ConfigError fall back to default if enabled."""
@@ -308,14 +295,34 @@ class AgentStage:
         )
         raise final_error from last_error
 
-    def _emergency_fallback_cfg(self) -> LLMSettings | None:
-        role = (self.settings.llm.emergency_fallback_role or "").strip()
-        if not role:
-            return None
-        try:
-            return self.settings.resolve_stage_llm(role)
-        except ConfigError:
-            return None
+    def _ordered_candidates(self, primary: LLMSettings) -> list[LLMSettings]:
+        llm = self.settings.llm
+        routes = [primary]
+        if llm.fallback_to_default:
+            routes.append(self._default_llm_cfg())
+        roles = []
+        if "secondary_fallback" in llm.stage_overrides:
+            roles.append("secondary_fallback")
+        if llm.emergency_fallback_role:
+            roles.append(llm.emergency_fallback_role)
+        for role in roles:
+            try:
+                routes.append(self.settings.resolve_stage_llm(role))
+            except ConfigError:
+                logger.warning("Skipping misconfigured fallback role=%s", role)
+
+        official = self.settings.resolve_official_deepseek()
+        unique = {}
+        for cfg in routes:
+            # Even if the same key was assigned to a role or relay, only send it last,
+            # to the pinned official URL. Different keys on the same model remain distinct.
+            if official is not None and cfg.api_key == official.api_key:
+                continue
+            unique.setdefault(self._endpoint_key(cfg), cfg)
+        candidates = list(unique.values())
+        if official is not None:
+            candidates.append(official)
+        return candidates
 
     def run_structured(
         self,
@@ -333,15 +340,13 @@ class AgentStage:
         - ``BudgetExceededError`` propagates immediately (never retried, never falls back).
         - Transient HTTP/network failures are retried inside the provider with exponential
           backoff up to ``llm.max_retries``; after exhaustion ``RetryableError`` reaches this
-          layer and the call falls back to the base config (and optionally a configured
-          ``emergency_fallback_role`` endpoint) without a second HTTP retry loop here.
+          layer and advances to the next candidate without a second HTTP retry loop here.
         - A ``ModelRefusalError`` (HTTP 200 refusal text / refusal field / content filter) is
           never format-repaired or retried on the same model; it falls back immediately.
         - ``SchemaValidationError`` (Pydantic format or code post-contract failure) gets at most
           1 outer correction retry (``_MAX_OUTER_SCHEMA_ATTEMPTS`` = 2 total outer attempts).
         """
         primary_cfg, cfg_fallback_reason = self._resolve_primary_cfg(stage_key)
-        default_cfg = self._default_llm_cfg()
         system_content = (
             f"{self._load_prompt(prompt_name).rstrip()}\n\n## 本次子任务\n{instruction}"
         )
@@ -379,49 +384,22 @@ class AgentStage:
                 except (KeyError, ValidationError, SchemaValidationError, ValueError):
                     logger.warning("agent checkpoint rejected stage=%s", stage_key)
 
-        candidates: list[LLMSettings] = []
-        start_from_cfg: LLMSettings | None = None
-        start_reason: str | None = None
-
-        def _add_candidate(cfg: LLMSettings) -> None:
-            if any(self._same_endpoint(existing, cfg) for existing in candidates):
-                return
-            candidates.append(cfg)
-
-        if cfg_fallback_reason is not None:
-            # Stage override could not even be resolved (e.g. missing api_key_env):
-            # run directly against the base llm fallback config.
-            _add_candidate(default_cfg)
-            start_from_cfg = None
-            start_reason = cfg_fallback_reason
-        else:
-            can_fallback = self.settings.llm.fallback_to_default and not self._same_endpoint(
-                primary_cfg, default_cfg
-            )
-            cooldown_key = (
-                primary_cfg.provider,
-                primary_cfg.base_url.rstrip("/"),
-                primary_cfg.model,
-            )
-            cooldown_until = self._endpoint_cooldowns.get(cooldown_key, 0.0)
+        candidates = self._ordered_candidates(primary_cfg)
+        start_reason = cfg_fallback_reason
+        start_from_cfg = None if cfg_fallback_reason else primary_cfg
+        if candidates[0] is not primary_cfg:
+            start_reason = start_reason or "Official DeepSeek key reserved for last fallback"
+        elif len(candidates) > 1 and start_reason is None:
+            cooldown_until = self._endpoint_cooldowns.get(self._endpoint_key(primary_cfg), 0.0)
             now = time.monotonic()
-            if can_fallback and cooldown_until > now:
-                _add_candidate(default_cfg)
-                start_from_cfg = primary_cfg
+            if cooldown_until > now:
+                candidates.pop(0)
                 start_reason = (
                     "Primary endpoint cooling down after RetryableError "
                     f"({cooldown_until - now:.0f}s remaining)"
                 )
-            else:
-                _add_candidate(primary_cfg)
-                if can_fallback:
-                    _add_candidate(default_cfg)
 
-        emergency_cfg = self._emergency_fallback_cfg()
-        if emergency_cfg is not None:
-            _add_candidate(emergency_cfg)
-
-        if start_reason is not None and candidates:
+        if start_reason is not None:
             self._record_fallback(stage_key, start_from_cfg, candidates[0], start_reason)
 
         current_reason = start_reason
@@ -448,7 +426,7 @@ class AgentStage:
                 if idx + 1 >= len(candidates):
                     raise
                 if isinstance(exc, RetryableError):
-                    key = (cfg.provider, cfg.base_url.rstrip("/"), cfg.model)
+                    key = self._endpoint_key(cfg)
                     self._endpoint_cooldowns[key] = (
                         time.monotonic() + _RETRYABLE_FALLBACK_COOLDOWN_SECONDS
                     )

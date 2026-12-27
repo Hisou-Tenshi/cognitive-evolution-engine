@@ -137,15 +137,13 @@ class LLMSettings(SettingsModel):
     max_retries: int = Field(default=2, ge=0, le=5)
     schema_parse_retries: int = Field(default=1, ge=0, le=3)
     supports_json_schema: bool = True
-    # When True, the base ``llm`` config (e.g. DeepSeek) is the final fallback for every
+    # When True, the base ``llm`` config (e.g. DeepSeek) is the first fallback for every
     # stage: unset stage overrides already resolve to it, and stage overrides that are
     # misconfigured (ConfigError) or fail at runtime (FatalError / retries exhausted /
     # schema validation exhausted) automatically retry once against the base llm config.
     # BudgetExceededError never falls back (hard cap always wins).
     fallback_to_default: bool = True
-    # Optional role key from stage_overrides (e.g. "planner", "writer") used as a last-resort
-    # endpoint when a stage override AND the default llm both fail at runtime. Unset = no
-    # second fallback hop beyond default llm.
+    # Optional emergency role follows the secondary fallback and precedes official DeepSeek.
     emergency_fallback_role: str | None = None
     stage_overrides: dict[str, LLMStageOverride] = Field(default_factory=dict)
     pricing: PricingSettings = Field(default_factory=PricingSettings)
@@ -446,6 +444,24 @@ class Settings(SettingsModel):
         """Resolve stage-specific LLM settings using the environment captured at load time."""
         return self.llm.resolve_for_stage(stage, self._environ)
 
+    def resolve_official_deepseek(self) -> LLMSettings | None:
+        """Reserve this key for the official API, independent of all relay/role overrides."""
+        key = self._environ.get("DEEPSEEK_OFFICIAL_API_KEY", "").strip()
+        if not key:
+            return None
+        model = self._environ.get("DEEPSEEK_OFFICIAL_MODEL", "").strip() or "deepseek-v4-pro"
+        return self.llm.model_copy(
+            deep=True,
+            update={
+                "provider": "openai_compatible",
+                "base_url": "https://api.deepseek.com",
+                "api_key": SecretStr(key),
+                "model": model,
+                "supports_json_schema": False,
+                "stage_overrides": {},
+            },
+        )
+
     @model_validator(mode="after")
     def _check_cross_section_rules(self) -> Settings:
         if self.embedding.inherit_llm_key:
@@ -594,6 +610,9 @@ def _apply_stage_env_overrides(
         raise ConfigError("settings.yaml llm.stage_overrides must be a mapping")
 
     for role, prefix in prefixes.items():
+        # A partial secondary config must never implicitly reuse the base credential.
+        if role == "secondary_fallback" and not env_map.get(f"{prefix}_API_KEY", "").strip():
+            continue
         parsed: dict[str, Any] = {}
         for suffix, (field_name, caster_name) in fields.items():
             env_name = f"{prefix}_{suffix}"
