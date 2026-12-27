@@ -15,7 +15,10 @@ from cognitive_engine.core.config import Settings, _default_repo_root
 from cognitive_engine.knowledge.articles import ArticleStore
 from cognitive_engine.knowledge.store import KnowledgeStore
 from cognitive_engine.publishing.linkcheck import assert_no_broken_links, check_site_links
-from cognitive_engine.publishing.markdown_render import render_markdown_with_citations
+from cognitive_engine.publishing.markdown_render import (
+    render_markdown_with_citations,
+    render_visuals,
+)
 from cognitive_engine.schemas.article import Article
 from cognitive_engine.selection.coverage import compute_coverage
 from cognitive_engine.selection.taxonomy import Taxonomy
@@ -227,6 +230,14 @@ class SiteRenderer:
                 foundational.append(view)
             else:
                 evidence.append(view)
+        body_html = render_markdown_with_citations(article.body_markdown, article.sources)
+        if article.visuals:
+            body_html = render_visuals(
+                body_html,
+                article.visuals,
+                {src.source_id: n for n, src in numbered},
+                self.env.get_template("_visual.html"),
+            )
         concept_views = []
         for cid in article.concept_ids:
             c = concepts_by_id.get(cid)
@@ -244,7 +255,7 @@ class SiteRenderer:
             "discipline_tags": [
                 {"id": d, "name": self.discipline_names.get(d, d)} for d in article.discipline_ids
             ],
-            "body_html": render_markdown_with_citations(article.body_markdown, article.sources),
+            "body_html": body_html,
             "learning_objectives": list(article.learning_objectives),
             "credits": article.credits.model_dump(mode="json"),
             "concepts": concept_views,

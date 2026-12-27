@@ -19,6 +19,7 @@ from cognitive_engine.schemas.common import (
     SourceKind,
 )
 from cognitive_engine.schemas.difficulty import TeachingSpec
+from cognitive_engine.schemas.visuals import PublishedVisual, validate_slots
 from cognitive_engine.utils.text import normalize_keyword
 
 ART_RE = r"^\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -172,6 +173,7 @@ class Article(StrictModel):
     summary: str = Field(min_length=80, max_length=400)
     published_at: str = Field(min_length=10)
     publish_date: str = Field(pattern=DATE_RE)
+    visuals: list[PublishedVisual] = Field(default_factory=list, max_length=4)
     body_markdown: str = Field(min_length=500)
     topic: Topic
     discipline_ids: list[str] = Field(min_length=1, max_length=4)
@@ -194,6 +196,7 @@ class Article(StrictModel):
 
     @model_validator(mode="after")
     def _check_article(self) -> Article:
+        validate_slots(self.body_markdown, self.visuals)
         if len(self.discipline_ids) != len(set(self.discipline_ids)):
             raise ValueError("discipline_ids must be unique")
         if set(self.discipline_weights) != set(self.discipline_ids):

@@ -124,6 +124,16 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 - **按 Agent 的扁平环境变量（`.env.example` 已列全）**：`EXPLORER_*`、`PLANNER_*`、`ZPD_*`、`RESEARCHER_*`、`WRITER_*`、`REVIEWER_*`、`KNOWLEDGE_UPDATER_*`，每组支持 `PROVIDER` / `BASE_URL` / `MODEL` / `API_KEY` / `TEMPERATURE` / `MAX_OUTPUT_TOKENS`，会自动映射到对应 `llm.stage_overrides.<role>`；空值忽略，只填 `API_KEY` 时复用默认端点与模型。`API_KEY` 的密钥值只留在环境映射，写入配置的只有变量名 `api_key_env`；`.github/workflows/daily-run.yml` 已透传同名可选 GitHub Secrets（未创建时为空、自动忽略）。
 - 密钥一律使用 Pydantic `SecretStr` 封装，序列化/日志/repr 均不输出明文，同时自动注册进日志脱敏过滤器。
 
+## Writer 随文图解与 Commons 配图
+
+借鉴 [OpenAI 的 Intelligent UI](https://openai.com/index/how-we-built-intelligent-ui/) 中模型决定内容与位置、后端解析组件并处理检索的设计。Writer 在 Markdown 的独立段落写 `[[visual:flow]]`，在 `DraftArticle.visuals` 给出同名对象。[Writer 提示词](config/prompts/writer.md) 包含示例。每篇可用 0–4 幅，标记不计入正文长度，旧文章可省略此字段。
+
+- `steps` 讲过程，`compare` 做对照，`bars` 对比同单位非负数值，`explore` 让读者切换离散情境。图解引用正文已引用的来源，Reviewer 一并审查。Markdown 消毒后由 [Jinja 模板](templates/_visual.html) 转义并生成 HTML。交互由本地脚本实现，关闭脚本或打印时全部展开。
+- `commons` 只接收图位、主体标题和公开检索词，每篇至多两次。比如 `{"id":"moon","kind":"commons","title":"月食","query":"lunar eclipse"}`。在本地 `.env` 与日更仓 Actions Secrets 中配置 `WIKIMEDIA_KEY`（客户端 ID）和 `WIKIMEDIA_SECRET`，应用须启用 [OAuth 2.0 Client credentials](https://www.mediawiki.org/wiki/Wikimedia_APIs/Authentication#Client_credentials_flow)。凭据不交给模型。
+- 通过审稿后，[后端](src/cognitive_engine/research/commons.py) 向 Meta 换取一次临时令牌，按 [API 规范](https://www.mediawiki.org/wiki/API:Etiquette) 携带可联系的 User-Agent 和 `maxlag=5`，串行查询 Commons 文件命名空间，每次最多查 8 个候选。缺凭据、离线模拟或无合适结果时移除图位，认证失败、超时或限流时停止本批检索。重建静态站不重新联网检索。
+- 依据 [Imageinfo](https://www.mediawiki.org/wiki/API:Imageinfo) 读取缩略图地址及许可元数据，筛选文件名与检索词匹配的 JPEG、PNG、WebP。仅接受作者明确、无已知限制标记且通过许可检查的公有领域、CC0、CC BY 和 CC BY-SA（2.0、2.5、3.0、4.0 通用版本）。图注链接文件说明页与许可，展示作者、指定署名和来源。图像沿用原许可，本站正文条款不覆盖第三方作品。
+- 图片文件不入库。公开文章仅保存图解数据、远程链接与必要元数据。读者浏览器直接向 Wikimedia 请求缩略图，不发送来源页地址。Commons [允许外链但不推荐](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia/technical#Hotlinking)，文件可能变更或失效。自动筛选无法鉴定画面或保证权属，重要用途应按[复用指引](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia)核对原文件、署名要求及其他权利。
+
 ## 私有状态目录约束
 
 个人反馈与运行状态存放于私有仓库/私有本地目录。配置 `CE_PRIVATE_STATE_DIR` 时，路径解析后**必须位于公开仓库工作区之外**（否则加载配置或写入反馈时拒绝执行，防止隐私数据混入公开仓库）。反馈记录与画像文件权限固定为 `0o600`。

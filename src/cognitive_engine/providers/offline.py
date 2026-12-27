@@ -729,6 +729,7 @@ def build_offline_pipeline_kwargs() -> dict[str, Any]:
     router = OfflineMockRouter()
     router.build_shared_mock()
     return {
+        "commons_enabled": False,
         "client_factory": router.factory,
         "embedder": HashingMockEmbedding(dim=512),
         "search_providers": [StaticSearchProvider(normal_search_fn)],

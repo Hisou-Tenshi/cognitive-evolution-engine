@@ -8,11 +8,16 @@ Raw HTML/scripts/event handlers are stripped; external links receive rel="noopen
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import markdown
 import nh3
+from jinja2 import Template
+
+from cognitive_engine.schemas.visuals import SLOT, PublishedVisual
+
+_VISUAL_PARAGRAPH = re.compile(r"<p>" + SLOT.pattern + r"</p>")
 
 _CITATION_RE = re.compile(r"\[\^(src_[0-9a-f]{12})\]")
 
@@ -99,3 +104,35 @@ def render_markdown_with_citations(body_markdown: str, sources: Iterable[Any] = 
         link_rel="noopener noreferrer",
         strip_comments=True,
     )
+
+
+def render_visuals(
+    html: str,
+    visuals: Sequence[PublishedVisual],
+    source_numbers: dict[str, int],
+    template: Template,
+) -> str:
+    """Substitute entire paragraphs once, after nh3. No new Markdown permissions."""
+    by_id = {v.id: v for v in visuals}
+    number = 0
+
+    def render(match: re.Match[str]) -> str:
+        nonlocal number
+        visual = by_id.pop(match.group(1))
+        number += 1
+        return template.render(
+            v=visual,
+            number=number,
+            source_number=source_numbers[visual.source_id] if visual.kind != "commons" else None,
+        )
+
+    result = _VISUAL_PARAGRAPH.sub(render, html)
+    if by_id:
+        raise ValueError("Visual slots must render as standalone Markdown paragraphs")
+    return result
+
+
+def valid_visual_paragraphs(body: str) -> bool:
+    """Reject slots inside fenced code, comments and other non-paragraph contexts."""
+    html = render_markdown_with_citations(body)
+    return _VISUAL_PARAGRAPH.findall(html) == SLOT.findall(body)

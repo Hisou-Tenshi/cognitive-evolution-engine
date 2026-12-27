@@ -28,6 +28,8 @@ SECRET_ENV_NAMES: frozenset[str] = frozenset(
         LLM_API_KEY_ENV,
         EMBEDDING_API_KEY_ENV,
         TAVILY_API_KEY_ENV,
+        "WIKIMEDIA_KEY",
+        "WIKIMEDIA_SECRET",
         BRAVE_API_KEY_ENV,
         PRIVATE_STATE_REPO_TOKEN_ENV,
     }

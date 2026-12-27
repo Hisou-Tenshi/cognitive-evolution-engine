@@ -30,6 +30,7 @@ from cognitive_engine.schemas.knowledge import (
     KnowledgeDeltaArchive,
     TheoryRegistry,
 )
+from cognitive_engine.schemas.visuals import prose_length
 from cognitive_engine.selection.coverage import compute_coverage
 from cognitive_engine.selection.taxonomy import Taxonomy
 from cognitive_engine.utils.jsonio import atomic_write_json, read_json
@@ -111,7 +112,7 @@ def validate_public_data_gates(
             or abs(sum(art.discipline_weights.values()) - 1.0) > 1e-6
         ):
             issues.append(f"{aid}: discipline_weights must sum to 1 over discipline_ids")
-        body_len = len(art.body_markdown)
+        body_len = prose_length(art.body_markdown)
         if not (min_chars <= body_len <= max_chars):
             issues.append(f"{aid}: body length {body_len} outside [{min_chars}, {max_chars}]")
         for text in (art.body_markdown, art.summary, art.title):

@@ -434,6 +434,10 @@ class ContextAssembler:
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "stage_role": "writer",
+            "commons_configured": all(
+                self.settings._environ.get(k, "").strip()
+                for k in ("WIKIMEDIA_KEY", "WIKIMEDIA_SECRET")
+            ),
             "topic": {
                 "title": candidate.title,
                 "topic_description": candidate.topic_description,

@@ -37,7 +37,9 @@ def _repo_root() -> Path:
 def _build_guard() -> PrivacyGuard:
     guard = PrivacyGuard()
     for name, value in os.environ.items():
-        if value and any(h in name.upper() for h in ("API_KEY", "TOKEN", "SECRET", "PASSWORD")):
+        if value and any(
+            h in name.upper() for h in ("API_KEY", "WIKIMEDIA_KEY", "TOKEN", "SECRET", "PASSWORD")
+        ):
             guard.register_secret(value)
     return guard
 
@@ -48,7 +50,9 @@ def _register_settings_secrets(settings: Settings, guard: PrivacyGuard) -> None:
     if settings.embedding.api_key is not None:
         guard.register_secret(settings.embedding.api_key.get_secret_value())
     for key, value in settings._environ.items():  # noqa: SLF001 - redaction registry only
-        if value and any(h in key.upper() for h in ("API_KEY", "TOKEN", "SECRET", "PASSWORD")):
+        if value and any(
+            h in key.upper() for h in ("API_KEY", "WIKIMEDIA_KEY", "TOKEN", "SECRET", "PASSWORD")
+        ):
             guard.register_secret(value)
     if settings.private_state.dir:
         guard.register_private_path(settings.private_state.dir)

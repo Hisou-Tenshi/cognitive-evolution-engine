@@ -309,6 +309,8 @@ def test_workflows_expose_cloudflare_dispatch_and_manual_dry_run_default() -> No
         "EMBEDDING_DIM",
         "EMBEDDING_SEND_DIMENSIONS",
         "TAVILY_API_KEY",
+        "WIKIMEDIA_KEY",
+        "WIKIMEDIA_SECRET",
         "PRIVATE_STATE_REPO_TOKEN",
         "PAGES_REPO_TOKEN",
     ]:

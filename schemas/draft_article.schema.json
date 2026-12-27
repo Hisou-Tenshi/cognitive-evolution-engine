@@ -46,6 +46,67 @@
       "title": "ConfidenceBand",
       "type": "string"
     },
+    "Diagram": {
+      "additionalProperties": false,
+      "properties": {
+        "caption": {
+          "default": "",
+          "maxLength": 140,
+          "title": "Caption",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,23}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VisualItem"
+          },
+          "maxItems": 8,
+          "minItems": 2,
+          "title": "Items",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "steps",
+            "compare",
+            "bars",
+            "explore"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^src_[0-9a-f]{12}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 72,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "maxLength": 16,
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "source_id",
+        "items"
+      ],
+      "title": "Diagram",
+      "type": "object"
+    },
     "DraftOption": {
       "additionalProperties": false,
       "description": "LLM-proposed option before code option_id normalization and shuffling.",
@@ -153,6 +214,52 @@
         "objective_index"
       ],
       "title": "DraftQuestion",
+      "type": "object"
+    },
+    "DraftVisual": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Diagram"
+        },
+        {
+          "$ref": "#/$defs/ImageRequest"
+        }
+      ]
+    },
+    "ImageRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,23}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "commons",
+          "title": "Kind",
+          "type": "string"
+        },
+        "query": {
+          "maxLength": 80,
+          "minLength": 2,
+          "pattern": "^[A-Za-z0-9一-鿿][A-Za-z0-9一-鿿 .'-]*$",
+          "title": "Query",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 72,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "query"
+      ],
+      "title": "ImageRequest",
       "type": "object"
     },
     "LearningPlan": {
@@ -306,6 +413,42 @@
       ],
       "title": "TeachingSpec",
       "type": "object"
+    },
+    "VisualItem": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "default": "",
+          "maxLength": 140,
+          "title": "Detail",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000000.0,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "VisualItem",
+      "type": "object"
     }
   },
   "$id": "https://cognitive-evolution-engine.local/schemas/draft_article.schema.json",
@@ -372,6 +515,14 @@
       "minLength": 1,
       "title": "Title",
       "type": "string"
+    },
+    "visuals": {
+      "items": {
+        "$ref": "#/$defs/DraftVisual"
+      },
+      "maxItems": 4,
+      "title": "Visuals",
+      "type": "array"
     }
   },
   "required": [

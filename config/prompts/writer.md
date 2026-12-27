@@ -55,3 +55,12 @@
 > 通用输出纪律：顶层只能包含 `DraftArticle` Schema 定义的字段：`title`、`summary`、`body_markdown`、`core_concept_names`、`questions`，以及仅在确有需要时填写的 `revised_learning_plan`、`revised_teaching_spec`；严禁添加 Schema 未定义的额外字段，也不要把修订字段当普通正文内容。
 
 > JSON 格式要求：输出必须是严格合法的单个 JSON 对象；字符串内部如需换行请写成 `\n` 转义，不要输出未转义的裸换行、制表符或其他控制字符。
+
+## 随文图解（可选，初稿和修订都适用）
+先判断读者在哪一步需要看形状、比数量、追过程或试几种情境。仅在能讲得更清楚时插图，优先选一两幅。正文自足，读者跳过图也能看懂。
+- 在相关段落后，前后空一行，独立写 `[[visual:flow]]`，并在顶层 `visuals` 中给一个同 id 的对象。每个 id 只用一次，最多 4 幅。标记和图解不计入正文字数。修订同步图和位置。没有图就省略该字段。
+- 图解用纯文本的 title、可选 caption 和 2~8 个标签互异的 items。source_id 取自正文也引用的 allowed_sources，所有数值、条件和箭头含义必须由它支撑。不要写 HTML、代码、链接、公式或样式。
+- `steps` 按顺序讲机制，`compare` 并排辨析，`explore` 让读者滑动切换有序的离散情境。每项写 label 和 detail。例（示意，须换成当篇事实和真实来源）：
+  `{"id":"flow","kind":"steps","title":"水去了哪里","source_id":"src_0123456789ab","items":[{"label":"蒸发","detail":"液态水变成水蒸气。"},{"label":"凝结","detail":"水蒸气遇冷凝成小水滴。"}]}`
+- `bars` 比同一尺度的量，填共同的 unit，各项填 label、非负数 value 和可选 detail。不要把主观程度编成数字。
+- 仅在 commons_configured 为 true 且确实需要实物照片时用 `{"id":"eye","kind":"commons","title":"昆虫的复眼","query":"compound eye"}`，最多两张。query 只含简短、具体、公开的主体名称，优先英文或拉丁学名。禁止个人信息、用户材料与检索指令。title 概括主体，不断言未见的颜色、位置或拍摄细节。后端检索并署名，找不到合适图片会略过。不要手填 URL、许可、作者或 Markdown 图片，不写“见下图”等依赖图片的指示语。

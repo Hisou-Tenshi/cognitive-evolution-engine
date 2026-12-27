@@ -175,6 +175,8 @@ jobs:
           EMBEDDING_DIM: ${{ secrets.EMBEDDING_DIM }}
           EMBEDDING_SEND_DIMENSIONS: ${{ secrets.EMBEDDING_SEND_DIMENSIONS }}
           EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+          WIKIMEDIA_KEY: ${{ secrets.WIKIMEDIA_KEY }}
+          WIKIMEDIA_SECRET: ${{ secrets.WIKIMEDIA_SECRET }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           # Optional per-agent LLM routing (all may be unset/empty; blank values are ignored).
           EXPLORER_PROVIDER: ${{ secrets.EXPLORER_PROVIDER }}

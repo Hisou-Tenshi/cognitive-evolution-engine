@@ -1,0 +1,50 @@
+{# Only validated server-side models reach this template. All strings are plain text. #}
+<figure class="reading-figure visual-{{ v.kind }}" aria-label="{{ v.title }}">
+  {% if v.kind == 'commons' %}
+  <a class="visual-photo" href="{{ v.page }}" rel="noopener noreferrer">
+    <img src="{{ v.thumbnail }}" width="{{ v.width }}" height="{{ v.height }}"
+         loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="{{ v.title }} · {{ v.filename }}">
+  </a>
+  <figcaption>
+    <strong>{{ v.title }}</strong>
+    <span class="visual-credit">
+      <a href="{{ v.page }}" rel="noopener noreferrer">{{ v.filename }}</a>
+      · {{ v.artist }}{% if v.attribution %} · {{ v.attribution }}{% endif %}
+      · <a href="{{ v.license_url }}" rel="noopener noreferrer">{{ v.license }}</a>
+      · Wikimedia Commons 缩略图{% if v.credit %} · 原始来源 {{ v.credit }}{% endif %}
+    </span>
+  </figcaption>
+  {% else %}
+  <div class="visual-heading">
+    <span>{{ {'steps':'过程', 'compare':'对照', 'bars':'量值', 'explore':'推演'}[v.kind] }} / {{ '%02d'|format(number) }}</span>
+    <strong>{{ v.title }}</strong>
+  </div>
+  {% if v.kind == 'explore' %}
+  <div class="visual-controls" hidden>
+    <label>切换情境 <input type="range" aria-label="{{ v.title }}，切换情境" min="1" max="{{ v.items|length }}" value="1" step="1"></label>
+    <button type="button" aria-expanded="false">全部展开</button>
+  </div>
+  {% endif %}
+  {% if v.kind == 'bars' %}{% set peak = v.items | map(attribute='value') | max %}{% endif %}
+  <ol class="visual-series"{% if v.kind == 'explore' %} aria-live="polite"{% endif %}>
+    {% for item in v.items %}
+    <li>
+      {% if v.kind in ('steps', 'explore') %}<span class="visual-index" aria-hidden="true">{{ '%02d'|format(loop.index) }}</span>{% endif %}
+      <div class="visual-entry">
+        <span class="visual-label">{{ item.label }}</span>
+        {% if v.kind == 'bars' %}
+        <span class="visual-value">{{ item.value if item.value != item.value|int else item.value|int }} {{ v.unit }}</span>
+        <svg width="100%" height="9" aria-hidden="true" focusable="false">
+          <rect width="{{ item.value / peak * 100 }}%" height="9" fill="currentColor"/>
+        </svg>
+        {% endif %}
+        {% if item.detail %}<span class="visual-detail">{{ item.detail }}</span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  <figcaption>
+    {% if v.caption %}{{ v.caption }} · {% endif %}<a href="#source-{{ v.source_id }}">来源 [{{ source_number }}]</a>
+  </figcaption>
+  {% endif %}
+</figure>

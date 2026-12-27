@@ -66,6 +66,7 @@ from cognitive_engine.knowledge.zpd import (
 from cognitive_engine.providers.base import EmbeddingProvider
 from cognitive_engine.providers.openai_compatible import OpenAICompatibleEmbeddingProvider
 from cognitive_engine.publishing.gates import build_final_questions, check_draft_hard_gates
+from cognitive_engine.research.commons import resolve_visuals
 from cognitive_engine.research.types import ResearchMaterials
 from cognitive_engine.retrieval.dedup import apply_dedup_decisions
 from cognitive_engine.retrieval.service import RetrievalService
@@ -87,6 +88,7 @@ from cognitive_engine.schemas.common import (
 from cognitive_engine.schemas.difficulty import TeachingDimensions, TeachingSpec, ZPDReport
 from cognitive_engine.schemas.exploration import TopicCandidate
 from cognitive_engine.schemas.knowledge import NewConceptProposal, make_concept_id
+from cognitive_engine.schemas.visuals import PublishedVisual
 from cognitive_engine.schemas.workflow import (
     DraftArticle,
     ExplorationHints,
@@ -202,6 +204,7 @@ class DailyPipeline:
         prompts_dir: str | Path | None = None,
         sleep: Callable[[float], None] = time.sleep,
         disciplines_file: Any = None,
+        commons_enabled: bool = True,
         checkpoint_sync: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = settings
@@ -216,6 +219,7 @@ class DailyPipeline:
             raw_private, self.public_repo_root
         )
         self.run_store = RunStore(self.private_state_dir)
+        self.commons_enabled = commons_enabled
         self.checkpoint_sync = checkpoint_sync
         self.client_factory = client_factory
         self._injected_embedder = embedder
@@ -1197,7 +1201,11 @@ class DailyPipeline:
         rm = ResearchMaterials.model_validate(materials)
         allowed_sources = rm.review_sources_payload()
         allowed_ids = [s.source_id for s in rm.sources]
-        forbidden = [str(self.private_state_dir)]
+        forbidden = [
+            str(self.private_state_dir),
+            self.settings._environ.get("WIKIMEDIA_KEY", ""),
+            self.settings._environ.get("WIKIMEDIA_SECRET", ""),
+        ]
 
         st = self.run_store.load_run(ctx.run_id)
         draft: DraftArticle | None = None
@@ -1382,6 +1390,8 @@ class DailyPipeline:
         sources: list[Any],
         f_ids: list[str],
         e_ids: list[str],
+        body: str,
+        visuals: list[PublishedVisual],
     ) -> Article:
         dedup_cat = PublishedDedupCategory.BRAND_NEW
         dedup_angle = ""
@@ -1415,7 +1425,8 @@ class DailyPipeline:
             summary=draft.summary,
             published_at=now_iso,
             publish_date=ctx.target_date,
-            body_markdown=draft.body_markdown,
+            body_markdown=body,
+            visuals=visuals,
             topic=topic,
             discipline_ids=list(cand.discipline_ids),
             subdiscipline_ids=list(cand.subdiscipline_ids),
@@ -1467,6 +1478,11 @@ class DailyPipeline:
                 make_concept_id(normalize_keyword(n)) for n in draft.core_concept_names[:20]
             )
         ) or [make_concept_id(normalize_keyword(draft.title))]
+        body, visuals = resolve_visuals(
+            draft.body_markdown,
+            draft.visuals,
+            self.settings._environ if self.commons_enabled else {},
+        )
         provisional = self._build_article(
             ctx,
             cand=cand,
@@ -1480,6 +1496,8 @@ class DailyPipeline:
             sources=rm.sources,
             f_ids=rm.foundational_source_ids,
             e_ids=rm.evidence_source_ids,
+            body=body,
+            visuals=visuals,
         )
 
         delta = ctx.updater.summarize(
@@ -1529,6 +1547,8 @@ class DailyPipeline:
             sources=rm.sources,
             f_ids=rm.foundational_source_ids,
             e_ids=rm.evidence_source_ids,
+            body=body,
+            visuals=visuals,
         )
         # Persist ONLY into private run artifacts (never KnowledgeStore/ArticleStore public write).
         self._save_json_artifact(ctx.run_id, "staged_article.json", final_article, paths)

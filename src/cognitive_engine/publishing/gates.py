@@ -11,8 +11,10 @@ from collections.abc import Iterable
 
 from cognitive_engine.core.config import AssessmentSettings, ReviewSettings
 from cognitive_engine.knowledge.question_plan import finalize_draft_question
+from cognitive_engine.publishing.markdown_render import valid_visual_paragraphs
 from cognitive_engine.schemas.article import DraftQuestion, Question, QuestionPlanItem
 from cognitive_engine.schemas.common import AbilityDimension
+from cognitive_engine.schemas.visuals import prose_length
 from cognitive_engine.schemas.workflow import DraftArticle
 
 _CITATION_RE = re.compile(r"\[\^(src_[0-9a-f]{12})\]")
@@ -38,7 +40,9 @@ def check_draft_hard_gates(
     issues: list[str] = []
     allowed = set(allowed_source_ids)
 
-    body_len = len(draft.body_markdown)
+    if draft.visuals and not valid_visual_paragraphs(draft.body_markdown):
+        issues.append("visual_gate: use standalone visual paragraphs outside code and HTML")
+    body_len = prose_length(draft.body_markdown)
     if not (review_settings.min_article_chars <= body_len <= review_settings.max_article_chars):
         issues.append(
             f"article_length_gate: body_markdown length {body_len} outside "
@@ -87,10 +91,11 @@ def check_draft_hard_gates(
     if unknown_cited:
         issues.append(f"source_whitelist_gate: citations not in verified sources: {unknown_cited}")
 
+    visual_text = " ".join(v.model_dump_json() for v in draft.visuals)
     for bad in forbidden_substrings:
         needle = bad.strip()
-        if needle and len(needle) >= 4 and needle in draft.body_markdown:
-            issues.append("privacy_gate: draft body contains a forbidden private path/token string")
+        if needle and len(needle) >= 4 and (needle in draft.body_markdown or needle in visual_text):
+            issues.append("privacy_gate: draft contains a forbidden private path/token string")
             break
 
     return issues

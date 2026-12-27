@@ -15,6 +15,7 @@ from cognitive_engine.schemas.article import DraftQuestion
 from cognitive_engine.schemas.base import StrictModel
 from cognitive_engine.schemas.common import ExplorationMode
 from cognitive_engine.schemas.difficulty import TeachingSpec
+from cognitive_engine.schemas.visuals import DraftVisual, validate_slots
 
 _DISCIPLINE_RE = r"^[a-z][a-z0-9_]{1,63}$"
 
@@ -297,6 +298,7 @@ class DraftArticle(StrictModel):
 
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=80, max_length=400)
+    visuals: list[DraftVisual] = Field(default_factory=list, max_length=4)
     body_markdown: str = Field(min_length=200, max_length=40000)
     core_concept_names: list[str] = Field(min_length=1, max_length=12)
     questions: list[DraftQuestion] = Field(min_length=4, max_length=8)
@@ -311,6 +313,11 @@ class DraftArticle(StrictModel):
         default=None,
         description=("仅当原教学规格把假说写成定论或与证据边界冲突时，输出完整替换案；否则省略。"),
     )
+
+    @model_validator(mode="after")
+    def _check_visuals(self) -> DraftArticle:
+        validate_slots(self.body_markdown, self.visuals)
+        return self
 
 
 class ReviewChecks(StrictModel):

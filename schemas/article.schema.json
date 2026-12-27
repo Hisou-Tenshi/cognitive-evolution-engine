@@ -75,6 +75,95 @@
       "title": "BridgePrereq",
       "type": "object"
     },
+    "CommonsImage": {
+      "additionalProperties": false,
+      "description": "Only backend-selected metadata. Never part of the Writer output schema.",
+      "properties": {
+        "artist": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Artist",
+          "type": "string"
+        },
+        "attribution": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Attribution",
+          "type": "string"
+        },
+        "credit": {
+          "default": "",
+          "maxLength": 320,
+          "title": "Credit",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        },
+        "height": {
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,23}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "commons",
+          "title": "Kind",
+          "type": "string"
+        },
+        "license": {
+          "pattern": "^(Public domain|CC0|CC BY(-SA)? (2\\.0|2\\.5|3\\.0|4\\.0))$",
+          "title": "License",
+          "type": "string"
+        },
+        "page": {
+          "maxLength": 1200,
+          "pattern": "^https://commons\\.wikimedia\\.org/wiki/File:[^\\s?#]+$",
+          "title": "Page",
+          "type": "string"
+        },
+        "thumbnail": {
+          "maxLength": 2400,
+          "pattern": "^https://(thumb|upload)\\.wikimedia\\.org/wikipedia/commons/thumb/[^\\s#]+$",
+          "title": "Thumbnail",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 72,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        },
+        "width": {
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "filename",
+        "page",
+        "thumbnail",
+        "width",
+        "height",
+        "artist",
+        "license"
+      ],
+      "title": "CommonsImage",
+      "type": "object"
+    },
     "ConfidenceBand": {
       "enum": [
         "low",
@@ -92,6 +181,67 @@
       ],
       "title": "CredibilityTier",
       "type": "string"
+    },
+    "Diagram": {
+      "additionalProperties": false,
+      "properties": {
+        "caption": {
+          "default": "",
+          "maxLength": 140,
+          "title": "Caption",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,23}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/VisualItem"
+          },
+          "maxItems": 8,
+          "minItems": 2,
+          "title": "Items",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "steps",
+            "compare",
+            "bars",
+            "explore"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^src_[0-9a-f]{12}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 72,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "maxLength": 16,
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "source_id",
+        "items"
+      ],
+      "title": "Diagram",
+      "type": "object"
     },
     "ExplorationMode": {
       "enum": [
@@ -154,6 +304,16 @@
       ],
       "title": "PublishedDedupCategory",
       "type": "string"
+    },
+    "PublishedVisual": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Diagram"
+        },
+        {
+          "$ref": "#/$defs/CommonsImage"
+        }
+      ]
     },
     "Question": {
       "additionalProperties": false,
@@ -530,6 +690,42 @@
       ],
       "title": "Topic",
       "type": "object"
+    },
+    "VisualItem": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "default": "",
+          "maxLength": 140,
+          "title": "Detail",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000000.0,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "VisualItem",
+      "type": "object"
     }
   },
   "$id": "https://cognitive-evolution-engine.local/schemas/article.schema.json",
@@ -696,6 +892,14 @@
       "minLength": 1,
       "title": "Url Path",
       "type": "string"
+    },
+    "visuals": {
+      "items": {
+        "$ref": "#/$defs/PublishedVisual"
+      },
+      "maxItems": 4,
+      "title": "Visuals",
+      "type": "array"
     }
   },
   "required": [
