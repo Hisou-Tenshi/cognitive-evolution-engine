@@ -152,6 +152,10 @@ Request body must match `FeedbackSubmission` from `src/cognitive_engine/schemas/
   "format_version": 1,                          // optional; must be 1 if present
   "article_id": "20260115-what-is-a-horizon",   // ^\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$  (also safe [A-Za-z0-9._-]+ only)
   "exported_at": "2026-01-15T08:30:00.000Z",    // ISO-8601 datetime (Z or ±HH:MM offset)
+  "difficulty_ratings": {                       // optional, both integers in 1..5 when supplied
+    "knowledge_difficulty": 3,
+    "language_difficulty": 3
+  },
   "responses": [                                // 1..8 entries, no duplicate question_id
     { "question_id": "q1", "confidence_state": "sure", "selected_option_ids": ["o2"] },
     { "question_id": "q2", "confidence_state": "unknown_unreadable" }   // selected_option_ids optional -> []

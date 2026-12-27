@@ -659,7 +659,8 @@ const SAFE_ARTICLE_ID_RE = /^[A-Za-z0-9._-]+$/;
 const QUESTION_ID_RE = /^q[1-8]$/;
 const OPTION_ID_RE = /^o[1-5]$/;
 const CONFIDENCE_STATES = new Set(['sure', 'guessing', 'unknown_unreadable', 'unknown_unsolvable']);
-const FEEDBACK_TOP_LEVEL_KEYS = new Set(['format_version', 'article_id', 'exported_at', 'responses']);
+const FEEDBACK_TOP_LEVEL_KEYS = new Set(['format_version', 'article_id', 'exported_at', 'responses', 'difficulty_ratings']);
+const RATING_FIELDS = ['knowledge_difficulty', 'language_difficulty'];
 const FEEDBACK_RESPONSE_KEYS = new Set(['question_id', 'confidence_state', 'selected_option_ids']);
 const MANUAL_DISPATCH_KEYS = new Set(['dry_run', 'live_llm', 'target_date']);
 const ISO_EXPORTED_AT_RE =
@@ -704,7 +705,7 @@ function isValidExportedAt(value) {
 
 /**
  * Strict validator mirroring `FeedbackSubmission` (extra="forbid", str_strip_whitespace=True):
- *   {format_version?: 1, article_id: YYYYMMDD-slug, exported_at: ISO-8601, responses: FeedbackResponse[1..8]}
+ *   {format_version?: 1, article_id: YYYYMMDD-slug, exported_at: ISO-8601, responses: FeedbackResponse[1..8], difficulty_ratings?: DifficultyRatings | null}
  *   FeedbackResponse = {question_id: q1..q8, confidence_state: one of 4, selected_option_ids?: o1..o5[] (<=5, unique)}
  * Returns `{ok:true, value}` with a freshly built normalized object, or `{ok:false, issues}`.
  */
@@ -747,6 +748,26 @@ export function validateFeedbackSubmission(input) {
       add('exported_at', 'must be an ISO-8601 datetime string');
     } else {
       out.exported_at = exportedAt;
+    }
+  }
+
+  if (hasOwn(input, 'difficulty_ratings') && input.difficulty_ratings !== null) {
+    const ratings = input.difficulty_ratings;
+    if (!isPlainObject(ratings)) {
+      add('difficulty_ratings', 'must be an object or null');
+    } else {
+      for (const key of Object.keys(ratings)) {
+        if (!RATING_FIELDS.includes(key)) add(`difficulty_ratings.${key}`, 'unexpected property');
+      }
+      out.difficulty_ratings = {};
+      for (const key of RATING_FIELDS) {
+        const value = ratings[key];
+        if (!hasOwn(ratings, key) || !Number.isInteger(value) || value < 1 || value > 5) {
+          add(`difficulty_ratings.${key}`, 'must be an integer from 1 to 5');
+        } else {
+          out.difficulty_ratings[key] = value;
+        }
+      }
     }
   }
 

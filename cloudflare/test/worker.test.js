@@ -1249,6 +1249,34 @@ test('feedback: extra/forged fields and unknown properties are rejected with 422
   assert.equal(calls.length, 0);
 });
 
+test('feedback: forward both article difficulty ratings to ingestion and reject invalid pairs', async (t) => {
+  const calls = installFetch(t, () => new Response(null, { status: 204 }));
+  const cookie = await ownerCookie();
+  const submit = (ratings) => worker.fetch(apiRequest('/api/feedback', {
+    method: 'POST', origin: SITE_A, cookie, body: { ...validSubmission(), difficulty_ratings: ratings },
+  }), env);
+
+  for (const ratings of [
+    { knowledge_difficulty: 3, language_difficulty: 3 },
+    { knowledge_difficulty: 1, language_difficulty: 5 },
+    null,
+  ]) {
+    assert.equal((await submit(ratings)).status, 202);
+    const forwarded = JSON.parse(calls.at(-1).body).client_payload.submission;
+    assert.deepEqual(forwarded.difficulty_ratings ?? null, ratings);
+  }
+  for (const ratings of [
+    [], false, {}, { knowledge_difficulty: 3 }, { language_difficulty: 3 },
+    { knowledge_difficulty: 3, language_difficulty: 3, score: 1 },
+    ...[0, 6, 1.5, '3', true, null].map(value => ({ knowledge_difficulty: value, language_difficulty: 3 })),
+  ]) {
+    const response = await submit(ratings);
+    assert.equal(response.status, 422);
+    assert.ok((await response.json()).issues.some(issue => issue.path.startsWith('difficulty_ratings')));
+  }
+  assert.equal(calls.length, 3);
+});
+
 test('feedback: article_id must match the safe charset and the repo ART_RE pattern', async (t) => {
   const cookie = await ownerCookie();
   const calls = installFetch(t, () => new Response(null, { status: 204 }));
