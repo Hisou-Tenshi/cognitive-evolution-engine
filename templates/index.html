@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import horizon_plate, coverage_bars %}
+{% from "_macros.html" import coverage_bars %}
 {% block title %}认知演化引擎 · {{ site.title }}{% endblock %}
 {% block description %}认知演化引擎（Horizons）：每天，向一个值得理解的问题多走一步。用解释型中文长文讲清原理、机制与因果，并给出可验证的来源、自测与反驳空间。{% endblock %}
 {% block body_class %}page page-home{% endblock %}
@@ -11,7 +11,7 @@
     <div class="front-top">
       <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>地平线 <span lang="en">/ HORIZONS</span><span class="kicker-dot" aria-hidden="true">·</span>一份关于“如何理解”的每日刊物</p>
       <p class="front-coords">
-        <span class="hero-seal" aria-hidden="true"><span>探索</span><span>日新</span></span>
+        <span class="hero-seal" aria-hidden="true"><span>探</span><span>索</span><span>日</span><span>新</span></span>
         <span class="front-coords-text"><span lang="ja">有頂天より</span><span class="front-coords-en" lang="en">HISOU TENSHI · DAILY</span></span>
       </p>
     </div>
@@ -59,7 +59,7 @@
       </div>
     </div>
     <figure class="plate lead-plate">
-      {{ horizon_plate() }}
+      {% include "_horizon_plate.html" %}
       <figcaption class="plate-caption"><span class="plate-caption-no">图版 01</span><div class="plate-caption-body"><p class="plate-caption-title">站得越高，地平线退得越远。</p><p class="plate-caption-text">红日升处是此刻的理解边界，朱红虚线指向尚未观测的方向；每天读懂一个问题，就是把脚下的立足点抬高一点。</p></div></figcaption>
     </figure>
   </div>

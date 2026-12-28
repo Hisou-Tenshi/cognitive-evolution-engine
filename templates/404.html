@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import horizon_plate %}
+{% from "_macros.html" import off_chart_plate %}
 {% block title %}404 · 图幅之外 · {{ site.title }}{% endblock %}
 {% block description %}这一页在可观测的地平线之外。{% endblock %}
 {% block robots %}<meta name="robots" content="noindex, follow">{% endblock %}
@@ -21,7 +21,7 @@
       <p class="nf-hint">如果你是从站内链接来到这里的，那是我们的一处漏校——欢迎回到<a href="{{ site.root }}/about/">关于页</a>查看反馈方式。</p>
     </div>
     <figure class="plate nf-plate">
-      {{ horizon_plate(variant='404') }}
+      {{ off_chart_plate() }}
       <figcaption class="plate-caption"><span class="plate-caption-no">图版 404</span><div class="plate-caption-body"><p class="plate-caption-title">未定位：超出当前图幅。</p><p class="plate-caption-text">这页坐标不在已测绘的地平线内，请沿已知刻度返回。</p></div></figcaption>
     </figure>
   </div>

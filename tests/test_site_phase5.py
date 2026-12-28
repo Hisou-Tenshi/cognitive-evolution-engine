@@ -270,6 +270,9 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert 'class="brand-origin" href="https://hisoutenshi.uk/"' in index_html
     assert 'class="brand-current" href="/horizons/"' in index_html
     assert '<a class="brand"' not in index_html
+    # Each glyph has a grid cell, in traditional column reading order.
+    seal = index_html.split('class="hero-seal"', 1)[1].split("</p>", 1)[0]
+    assert re.findall(r"<span>(.)</span>", seal) == list("探索日新")
     # Plate 01 carries its observatory title and editorial caption copy.
     assert "地平观测图" in index_html and "正午高度角" in index_html
     assert 'data-solar-plate="shanghai"' in index_html and "js-solar-line" in index_html

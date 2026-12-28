@@ -1,0 +1,94 @@
+{# Plate 01. The graduated arc faces east. Without JavaScript the sight shows the equinox. #}
+<svg class="plate-svg js-solar-plate" viewBox="0 0 560 476" role="img" data-solar-plate="shanghai"
+     aria-label="地平观测图。面向东方，左北右南。朱红半日升起于群山之间，水面映出日光。虚线在量角弧上指示上海正午太阳高度角的估算值。">
+  <defs>
+    <pattern id="hp-etch" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M-1 6L6 -1" stroke="currentColor" stroke-width="1" opacity=".48"/>
+    </pattern>
+    <pattern id="hp-water" width="82" height="11" patternUnits="userSpaceOnUse">
+      <path d="M0 2H36m6 0h40M11 7H68m5 0h4" stroke="currentColor" stroke-width=".9" opacity=".32"/>
+    </pattern>
+    <path id="hp-ridges" d="M16 279l20 9 12-2 19 9 12-3 26 10 14-3 21 9 11 1 24 12 49 11H16Z
+      M544 265l-24 12-9-1-20 8-9 7-17-3-14 8-10-1-29 13-17 3-13 7-47 14H544Z"/>
+    <path id="hp-bird" d="M-11 -2Q-3 -3 0 2Q2 -4 10 -6Q3 -2 0 5Q-4 0 -11 -2" fill="currentColor"/>
+  </defs>
+
+  <rect x="1" y="1" width="558" height="474" class="p-panel"/>
+  <path d="M16 77H544M16 398H544" stroke="currentColor" stroke-width="1.3"/>
+  <text x="20" y="33" class="p-mono" fill="var(--accent-dark)" font-size="13" letter-spacing="2">FIG. 01</text>
+  <text x="19" y="63" class="p-serif p-ink" font-size="26" font-weight="700" letter-spacing="3">地平观测图</text>
+  <g text-anchor="end" class="p-mono p-muted" font-size="13">
+    <text x="540" y="34" letter-spacing="1.6">HORIZONS OBSERVATORY</text>
+    <text x="540" y="60" letter-spacing="1">31.23° N　121.47° E</text>
+  </g>
+
+  <!-- Graduated limb and construction lines. -->
+  <g transform="translate(280 332)" fill="none" stroke="currentColor">
+    <path d="M-212 0A212 212 0 0 1 212 0" stroke-width="1.6"/>
+    <path d="M-226 0A226 226 0 0 1 226 0" opacity=".55"/>
+    <g stroke-width="1">
+      {% for a in range(3, 180, 3) -%}
+      <path transform="rotate(-{{ a }})" d="M212 0H{{ 226 if a % 15 == 0 else 219 }}"/>
+      {% endfor -%}
+    </g>
+    <g opacity=".27" stroke-dasharray="3 5">
+      <path d="M-159 0A159 159 0 0 1 159 0M-116 0A116 116 0 0 1 116 0"/>
+      {% for a in range(15, 180, 15) -%}
+      <path transform="rotate(-{{ a }})" d="M90 0H212"/>
+      {% endfor -%}
+    </g>
+  </g>
+  <g class="p-mono p-muted" text-anchor="middle" font-size="14">
+    <text x="72" y="217">30°</text><text x="160" y="130">60°</text>
+    <text x="280" y="98">90°</text>
+    <text x="400" y="130">60°</text><text x="488" y="217">30°</text>
+    <text x="31" y="247">N</text><text x="529" y="247">S</text>
+  </g>
+  <path d="M41 257H21l5-4m-5 4 5 4M519 257h20l-5-4m5 4-5 4" fill="none" stroke="currentColor"/>
+  <use href="#hp-bird" transform="translate(159 252) rotate(8)"/>
+  <use href="#hp-bird" transform="translate(189 236) scale(.74)"/>
+  <use href="#hp-bird" transform="translate(195 260) scale(.5)"/>
+
+  <!-- Sun, with an unprinted band between the disc and the radiating strokes. -->
+  <g transform="translate(280 332)">
+    <g fill="none" stroke="var(--accent)">
+      <path d="M-79 0A79 79 0 0 1 79 0"/>
+      {% for a in range(5, 180, 5) -%}
+      <path transform="rotate(-{{ a }})" d="M85 0H{{ 106 if a % 15 == 0 else 96 }}" stroke-width="1.3"/>
+      {% endfor -%}
+    </g>
+    <path d="M-71 0A71 71 0 0 1 71 0Z" class="plate-sun"/>
+    <path d="M-71 -5H71M-70 -11H70M-69 -18H69M-67 -26H67M-62 -35H62" stroke="var(--paper)" opacity=".65"/>
+  </g>
+
+  <!-- Three distances of relief, printed in successively denser ink. -->
+  <path fill="var(--paper-3)" stroke="var(--rule-strong)" stroke-width=".8"
+        d="M16 332V271l16 7 20-6 20 8 19-5 21 11 8-1 26 14 15-4 22 10 14-2 26 15 25 14Z
+           M544 332V280l-45 10-21-14-33 14-22-7-12 8-13 1-27 15-12-3-16 9-31 19Z"/>
+  <use href="#hp-ridges" fill="var(--paper)"/>
+  <use href="#hp-ridges" fill="url(#hp-etch)" stroke="currentColor"/>
+  <path fill="currentColor" d="M16 286l22 13 12-1 30 13 9-1 19 7 15 1 22 9 31 5H16Z
+    M544 287l-17 2-28 14-19 2-30 13-24 3-15 6-25 5H544Z"/>
+  <path d="M16 332H544" stroke="currentColor" stroke-width="2"/>
+  <path fill="url(#hp-water)" d="M16 334H544V396H16Z"/>
+  <path stroke="var(--accent)" stroke-width="2.5"
+        d="M209 337H351M224 342H268m6 0h60M239 348H320M227 354H296m7 0h24M245 361H306M253 368H315M266 375H293M258 382H282M280 389H296"/>
+  <path fill="currentColor" d="M16 334H162l-72 6 19 3-93 5ZM544 334H394l48 6-23 3 94 5-21 4 52 5Z"/>
+
+  <!-- The centre of the sight follows the inner rim at r=212. -->
+  <g transform="translate(280 332)" fill="none" stroke="var(--accent)" stroke-width="2">
+    <path class="js-solar-arc" d="M116 0A116 116 0 0 0 60.1 -99.2"/>
+    <g class="js-solar-ray" transform="rotate(-58.8)">
+      <path class="js-solar-line" d="M105 0H212" stroke-dasharray="6 4"/>
+      <circle class="p-target" cx="212" r="9"/>
+      <circle cx="212" r="3.6" class="plate-sun" stroke="none"/>
+    </g>
+  </g>
+
+  <text x="20" y="430" class="p-serif p-ink" font-size="19" font-weight="700" letter-spacing="2">上海</text>
+  <text x="20" y="455" class="p-mono p-muted" font-size="13" letter-spacing="1.6">SHANGHAI</text>
+  <path d="M126 416V457" stroke="var(--rule-strong)"/>
+  <text x="148" y="430" class="p-serif p-ink" font-size="18" font-weight="700">正午高度角</text>
+  <text x="148" y="455" class="p-mono p-muted" font-size="13" letter-spacing="1.4">SOLAR NOON</text>
+  <text x="540" y="450" class="p-mono js-solar-value" text-anchor="end" font-size="37" fill="var(--accent-dark)">春分 ≈ 58.8°</text>
+</svg>
