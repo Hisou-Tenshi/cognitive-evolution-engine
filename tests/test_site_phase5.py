@@ -19,7 +19,7 @@ from cognitive_engine.publishing.atomic import SWAP_UNITS, AtomicPublisher, reco
 from cognitive_engine.publishing.linkcheck import check_site_links
 from cognitive_engine.publishing.markdown_render import render_markdown_with_citations
 from cognitive_engine.publishing.privacy_scan import scan_public_tree
-from cognitive_engine.publishing.renderer import SiteRenderer
+from cognitive_engine.publishing.renderer import SiteRenderer, _issue_covers
 from cognitive_engine.schemas.common import ExplorationMode
 from cognitive_engine.schemas.knowledge import (
     ConceptRegistry,
@@ -212,7 +212,7 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert 'id="difficulty-status"' in art_html
     assert 'id="export-feedback"' in art_html and 'id="copy-feedback"' in art_html
     assert "difficulty_ratings" in art_html
-    assert "python -m cognitive_engine feedback submit --file" in art_html
+    assert "cognitive-engine feedback submit --file" in art_html
     assert "20261220-first-article" in art_html  # prev article link
 
     articles_html = (site_dir / "articles/index.html").read_text("utf-8")
@@ -239,10 +239,8 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     # CSS mobile / reading experience invariants.
     css = (site_dir / "static/css/style.css").read_text("utf-8")
     assert "--content-width: 44rem" in css
-    # Horizons has its own print-inspired design language (paper / ink / vermilion
-    # accent, zero-radius rules) and never reuses the homepage or old template CSS.
-    assert "--paper: #f2ede2" in css and "--ink: #1a1915" in css
-    assert "--accent: #b23a1f" in css and "--radius: 0px" in css
+    assert ".feature .cover" in css and ".article-intro" in css
+    assert ".issue-link" in css and ".entry-cover" in css
     assert "--page-width: 78rem" in css and "--rail-width: 13.5rem" in css
     assert "line-height: 1.8" in css
     assert "@media (max-width: 640px)" in css
@@ -270,22 +268,37 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert 'class="brand-origin" href="https://hisoutenshi.uk/"' in index_html
     assert 'class="brand-current" href="/horizons/"' in index_html
     assert '<a class="brand"' not in index_html
-    # Each glyph has a grid cell, in traditional column reading order.
-    seal = index_html.split('class="hero-seal"', 1)[1].split("</p>", 1)[0]
+    assert '<time datetime="2026-12-22">2026.12.22</time>' in index_html
+    assert 'href="/horizons/articles/20261222-second-article/#quiz-root"' in index_html
+    assert 'aria-label="第二篇测试文章：酶别构与能量景观"' in index_html
+    assert index_html.count('class="issue-link"') == 1
+    cover_pattern = r"/horizons/static/img/horizons/[a-z]+\.webp\?v=[0-9a-f]{8}"
+    covers = re.findall(cover_pattern, index_html)
+    assert len(covers) == len(set(covers)) == 2
+    assert re.findall(cover_pattern, art_html) == covers[:1]
+    assert re.findall(cover_pattern, articles_html) == covers
+    assert art_html.index('id="article-body"') < art_html.index('id="quiz-root"')
+    about = (site_dir / "about/index.html").read_text("utf-8")
+    seal = about.split('class="hero-seal"', 1)[1].split("</p>", 1)[0]
     assert re.findall(r"<span>(.)</span>", seal) == list("探索日新")
-    # The masthead follows the latest issue even on an older article or a rebuild.
-    for page in site_dir.rglob("*.html"):
-        header = page.read_text("utf-8").split("</header>", 1)[0]
-        assert '<time datetime="2026-12-22">2026.12.22</time>' in header
-    assert "日出与正午" in index_html and "正午太阳高度角" in index_html
-    assert 'data-solar-plate="shanghai"' in index_html and "js-solar-line" in index_html
-    assert ">N</text>" in index_html and ">S</text>" in index_html
-    assert "图版 01" not in index_html and "FIG. 01" not in index_html
-    assert 'class="js-shadow"' in index_html
-    assert "solarNoonAltitude" in js
-    # Chapter numbers stay consecutive even when optional sections are omitted.
-    sec_nos = re.findall(r'class="sec-no num"[^>]*>(\d+)</span>', index_html)
-    assert [int(n) for n in sec_nos] == list(range(1, len(sec_nos) + 1))
+    assert "日出与正午" in about and "正午太阳高度角" in about
+    assert 'data-solar-plate="shanghai"' in about and "js-solar-line" in about
+    assert ">N</text>" in about and ">S</text>" in about
+    assert 'class="js-shadow"' in about and "solarNoonAltitude" in js
+
+
+def test_cover_rotation_is_stable_and_complete_across_cycles():
+    ids = [f"issue-{n}" for n in range(96)]
+    sequence = list(_issue_covers(ids).values())
+    assets = Path(__file__).resolve().parents[1] / "static/img/horizons"
+    names = {p.stem for p in assets.glob("*.webp")}
+    assert len(names) == 24
+    for start in range(0, len(ids), 24):
+        assert set(sequence[start : start + 24]) == names
+    for start in range(len(ids) - 3):
+        assert len(set(sequence[start : start + 4])) == 4
+    assert list(_issue_covers(ids[:53]).values()) == sequence[:53]
+    assert list(_issue_covers(ids[::-1]).values()) != sequence
 
 
 def test_empty_public_data_builds_gracefully(
@@ -311,7 +324,7 @@ def test_empty_public_data_builds_gracefully(
     assert result.article_count == 0
     index_html = (out / "index.html").read_text("utf-8")
     assert "还没有已发布文章" in index_html
-    assert 'class="masthead-date"' not in index_html
+    assert 'class="edition"' not in index_html and "/img/horizons/" not in index_html
     assert (out / "disciplines/index.html").is_file()
     assert (out / "knowledge/index.html").is_file()
     assert check_site_links(out, base_path=settings.site.base_path) == []

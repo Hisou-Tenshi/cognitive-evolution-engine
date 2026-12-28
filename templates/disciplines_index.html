@@ -6,9 +6,9 @@
 
 <header class="page-head">
   <div class="wrap">
-    <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>学科总览 <span lang="en">/ Disciplines</span><span class="kicker-dot" aria-hidden="true">·</span>一张长期地图</p>
-    <h1 class="page-title">从哪条线索出发，<br class="br-wide">都有坐标可循。</h1>
-    <p class="page-lede">共 {{ total_articles }} 篇文章，分布在下面 {{ disciplines_meta|length }} 个学科里。交叉学科文章按 <code>discipline_weights</code> 分摊等效篇数，多学科合计守恒，不重复计数。</p>
+    <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>学科总览 <span lang="en">/ Disciplines</span><span class="kicker-dot" aria-hidden="true">·</span>{{ disciplines_meta|length }} 个门类</p>
+    <h1 class="page-title">学科地图</h1>
+    <p class="page-lede">共 {{ total_articles }} 篇文章。跨学科的文章按权重分摊到各个学科，合计仍算一篇。</p>
   </div>
 </header>
 
@@ -18,12 +18,8 @@
     {% for d in disciplines_meta %}
     <li class="disc-row">
       <article class="disc" aria-labelledby="disc-name-{{ d.id }}">
-        <div class="disc-id">
-          <span class="disc-index num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
-          <span class="id-code">{{ d.id }}</span>
-        </div>
         <div class="disc-main">
-          <p class="disc-en" lang="en">{{ d.name_en }}</p>
+          <p class="disc-en" lang="en"><span class="disc-index num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span> {{ d.name_en }}</p>
           <h2 class="disc-name" id="disc-name-{{ d.id }}"><a href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a></h2>
           <p class="disc-desc">{{ d.description }}</p>
           <a class="disc-link" href="{{ site.root }}/disciplines/{{ d.id }}/">进入学科 <span class="arrow" aria-hidden="true">→</span></a>

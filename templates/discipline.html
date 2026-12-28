@@ -12,7 +12,7 @@
       <span class="crumb-sep" aria-hidden="true">/</span>
       <span aria-current="page">{{ discipline.name }}</span>
     </nav>
-    <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>学科 <span lang="en">/ Discipline</span><span class="id-code">{{ discipline.id }}</span></p>
+    <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>学科 <span lang="en">/ Discipline</span></p>
     <h1 class="page-title">{{ discipline.name }}<span class="page-title-en" lang="en">{{ discipline.name_en }}</span></h1>
     <p class="page-lede">{{ discipline.description }}</p>
   </div>
@@ -22,7 +22,7 @@
   <section class="section section-tight" aria-labelledby="coverage-heading">
     <div class="section-bar">
       <h2 class="section-title" id="coverage-heading"><span class="sec-no num" aria-hidden="true">01</span><span class="sec-label">覆盖统计</span><span class="sec-en" lang="en">Coverage</span></h2>
-      <span class="sec-aside">统计口径与首页地图一致</span>
+      <span class="sec-aside">跨学科文章按权重分摊</span>
     </div>
     <dl class="stats">
       <div class="stat">
@@ -46,42 +46,28 @@
         {% endif %}
       </div>
     </dl>
-    <p class="section-note">跨学科文章按 <code>discipline_weights</code> 把一篇拆成若干等效篇数计入各学科，因此各学科之和守恒为文章总数。</p>
+    <p class="section-note">例如，一篇文章有三成内容归入本学科，就计为 0.3 篇。</p>
   </section>
 
   <section class="section section-tight" aria-labelledby="articles-heading">
     <div class="section-bar">
       <h2 class="section-title" id="articles-heading"><span class="sec-no num" aria-hidden="true">02</span><span class="sec-label">相关文章</span><span class="sec-en" lang="en">Articles</span></h2>
-      <span class="sec-aside">{{ discipline.articles|length }} 篇把“{{ discipline.name }}”作为主学科</span>
+      <span class="sec-aside">{{ discipline.articles|length }} 篇涉及本学科</span>
     </div>
     {% if discipline.articles %}
     <div class="entry-list">
       {% for a in discipline.articles %}
-      {{ article_card(a, site, taxonomy_names, loop.index) }}
+      {{ article_card(a, site, taxonomy_names, covers) }}
       {% endfor %}
     </div>
     {% else %}
-    <p class="empty-state">该学科还没有以它为主学科的文章。</p>
+    <p class="empty-state">该学科还没有文章。</p>
     {% endif %}
   </section>
 
-  {% if discipline.cross_articles %}
-  <section class="section section-tight" aria-labelledby="cross-heading">
-    <div class="section-bar">
-      <h2 class="section-title" id="cross-heading"><span class="sec-no num" aria-hidden="true">03</span><span class="sec-label">跨学科关联文章</span><span class="sec-en" lang="en">Cross-listed</span></h2>
-      <span class="sec-aside">{{ discipline.cross_articles|length }} 篇按权重部分计入本学科</span>
-    </div>
-    <div class="entry-list">
-      {% for a in discipline.cross_articles %}
-      {{ article_card(a, site, taxonomy_names, loop.index) }}
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
-
   <section class="section section-tight" aria-labelledby="sub-heading">
     <div class="section-bar">
-      <h2 class="section-title" id="sub-heading"><span class="sec-no num" aria-hidden="true">04</span><span class="sec-label">二级基础标签</span><span class="sec-en" lang="en">Foundational Tags</span></h2>
+      <h2 class="section-title" id="sub-heading"><span class="sec-no num" aria-hidden="true">03</span><span class="sec-label">二级基础标签</span><span class="sec-en" lang="en">Foundational Tags</span></h2>
       <span class="sec-aside">{% if discipline.accepts_unlisted_tags %}{{ discipline.subdisciplines|length }} 个标签 · {{ discipline.pending_review_count }} 个待审新标签{% else %}{{ discipline.subdisciplines|length }} 个固定标签{% endif %}</span>
     </div>
     {% if discipline.accepts_unlisted_tags %}
@@ -95,7 +81,7 @@
         <div class="sub-body">
           <div class="sub-head">
             <h3 class="sub-name">{{ sub.name }}</h3>
-            <span class="id-code">{{ sub.id }}</span>
+            {% if sub.is_new %}<span class="id-code">{{ sub.id }}</span>{% endif %}
             {% if sub.is_new %}<span class="sub-new">待人工审核</span>{% endif %}
           </div>
           <p class="sub-desc">{{ sub.description }}</p>

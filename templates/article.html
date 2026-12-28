@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import quiz_item, source_item %}
+{% from "_macros.html" import headline, reading_info, quiz_item, source_item %}
 {% block title %}{{ article.title }} · {{ site.title }}{% endblock %}
 {% block description %}{{ article.summary }}{% endblock %}
 {% block body_class %}page page-article{% endblock %}
@@ -9,60 +9,22 @@
 
 <article class="article">
   <header class="article-head">
-    <div class="wrap">
-      <nav class="crumbs" aria-label="面包屑">
-        <a href="{{ site.root }}/articles/">文章档案</a>
-        <span class="crumb-sep" aria-hidden="true">/</span>
-        <span aria-current="page">{{ article.publish_date[:4] }} 年</span>
-      </nav>
-
-      <p class="kicker"><time datetime="{{ article.publish_date }}">{{ article.publish_date|replace('-', '.') }}</time><span class="kicker-dot" aria-hidden="true">·</span>{{ article.mode_label }}<span class="kicker-dot" aria-hidden="true">·</span><span lang="en">Individual article</span></p>
-
-      <h1 class="article-title">{{ article.title }}</h1>
-      <p class="article-standfirst">{{ article.summary }}</p>
-
-      <dl class="article-facts">
-        <div class="fact">
-          <dt>发布</dt>
-          <dd><time datetime="{{ article.publish_date }}">{{ article.publish_date }}</time></dd>
-        </div>
-        <div class="fact">
-          <dt>阅读</dt>
-          <dd>约 <span data-reading-time>—</span> 分钟</dd>
-        </div>
-        <div class="fact">
-          <dt>模式</dt>
-          <dd>{{ article.mode_label }}</dd>
-        </div>
-        {% if article.discipline_tags %}
-        <div class="fact fact-wide">
-          <dt>学科</dt>
-          <dd class="fact-tags">
-            {% for d in article.discipline_tags %}
-            <a class="tag" href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a>
-            {% endfor %}
-          </dd>
-        </div>
-        {% endif %}
-        {% if article.credits and (article.credits.author or article.credits.editors or article.credits.planners) %}
-        <div class="fact fact-wide article-credits">
-          <dt>模型署名</dt>
-          <dd>
-            {% if article.credits.author %}<span>作者 {{ article.credits.author }}</span>{% endif %}
-            {% if article.credits.editors %}<span>编辑 {{ article.credits.editors|join('、') }}</span>{% endif %}
-            {% if article.credits.planners %}<span>策划 {{ article.credits.planners|join('、') }}</span>{% endif %}
-          </dd>
-        </div>
-        {% endif %}
-      </dl>
-
-      {% if article.keywords %}
-      <ul class="keyword-list" aria-label="关键词">
-        {% for kw in article.keywords %}
-        <li><span class="keyword">#{{ kw }}</span></li>
-        {% endfor %}
-      </ul>
-      {% endif %}
+    <div class="wrap article-intro">
+      <div>
+        <p class="byline"><time datetime="{{ article.publish_date }}">{{ article.publish_date|replace('-', '.') }}</time>
+          {% for d in article.discipline_tags %}
+          <a href="{{ site.root }}/disciplines/{{ d.id }}/">{{ d.name }}</a>
+          {% endfor %}
+        </p>
+        <h1 class="headline">{{ headline(article.title) }}</h1>
+        <p class="standfirst">{{ article.summary }}</p>
+        <nav class="article-jumps" aria-label="文章快捷导航">
+          {{ reading_info(article) }}
+          {% if article.questions %}<a href="#quiz-root">{{ article.questions|length }} 题自测 ↓</a>{% endif %}
+          <a href="#sources">参考资料 ↓</a>
+        </nav>
+      </div>
+      <img class="cover" src="{{ covers[article.article_id] }}" alt="" width="1440" height="960">
     </div>
   </header>
 
@@ -77,25 +39,33 @@
           <span class="rail-meter-label">已读</span>
           <span class="rail-meter-value num" id="reading-percent">0%</span>
         </div>
+        <nav class="rail-jumps" aria-label="读后导航">
+          {% if article.concepts %}<a href="#concepts">核心概念</a>{% endif %}
+          <a href="#quiz-root">读后自测</a><a href="#sources">参考资料</a>
+        </nav>
         <a class="rail-top" href="#main"><span aria-hidden="true">↑</span> 回到页首</a>
       </div>
     </aside>
 
     <div class="article-main">
-      {% if article.learning_objectives %}
-      <section class="objectives" aria-labelledby="objectives-heading">
-        <h2 id="objectives-heading" class="block-title">阅读目标 <span class="block-title-en" lang="en">What you will learn</span></h2>
-        <ol class="objectives-list">
-          {% for obj in article.learning_objectives %}
-          <li>{{ obj }}</li>
-          {% endfor %}
-        </ol>
-      </section>
-      {% endif %}
-
       <div class="article-body" id="article-body">
         {{ article.body_html|safe }}
       </div>
+
+      <details class="objectives">
+        <summary>阅读目标与编写信息</summary>
+        {% if article.learning_objectives %}
+        <ol class="objectives-list">
+          {% for obj in article.learning_objectives %}<li>{{ obj }}</li>{% endfor %}
+        </ol>
+        {% endif %}
+        <p>{{ article.mode_label }} · {{ article.keywords|join(' / ') }}</p>
+        {% if article.credits %}
+        <p>{% if article.credits.author %}<span>作者 {{ article.credits.author }}</span>{% endif %}
+        {% if article.credits.editors %}<span>编辑 {{ article.credits.editors|join('、') }}</span>{% endif %}
+        {% if article.credits.planners %}<span>策划 {{ article.credits.planners|join('、') }}</span>{% endif %}</p>
+        {% endif %}
+      </details>
 
       {% if article.concepts %}
       <section class="article-section" id="concepts" aria-labelledby="concepts-heading">
@@ -105,46 +75,18 @@
           <li>
             <a class="concept-link" href="{{ site.root }}/knowledge/#concept-{{ c.concept_id }}">
               <span class="concept-name">{{ c.name }}</span>
-              <span class="concept-id num">{{ c.concept_id }}</span>
               <span class="concept-go" aria-hidden="true">↗</span>
             </a>
           </li>
           {% endfor %}
         </ul>
-        <p class="section-note">概念编号与理论条目统一定义在<a href="{{ site.root }}/knowledge/">历史知识索引</a>中。</p>
+        <p class="section-note">在<a href="{{ site.root }}/knowledge/">知识索引</a>中查看相关概念和出处。</p>
       </section>
       {% endif %}
 
-      <section class="article-section sources" id="sources" aria-labelledby="sources-heading">
-        <h2 id="sources-heading" class="block-title">参考资料 <span class="block-title-en" lang="en">References</span></h2>
-        <p class="section-note">正文中的上标编号指向这里；基础来源用于铺垫，证据来源用于支撑具体论断。外部链接均在新窗口打开。</p>
-
-        {% if article.sources_foundational %}
-        <h3 class="sources-group-title">基础来源 <span class="sources-group-note">教材 · 课程 · 百科</span></h3>
-        <ol class="sources-list">
-          {% for src in article.sources_foundational %}
-          {{ source_item(src, src.number) }}
-          {% endfor %}
-        </ol>
-        {% endif %}
-
-        {% if article.sources_evidence %}
-        <h3 class="sources-group-title">证据来源 <span class="sources-group-note">论文 · 实验 · 报告</span></h3>
-        <ol class="sources-list">
-          {% for src in article.sources_evidence %}
-          {{ source_item(src, src.number) }}
-          {% endfor %}
-        </ol>
-        {% endif %}
-
-        {% if not article.sources_foundational and not article.sources_evidence %}
-        <p class="empty-state">这篇文章没有附列外部来源。</p>
-        {% endif %}
-      </section>
-
       <section class="article-section quiz-section" id="quiz-root" data-article-id="{{ article.article_id }}" aria-labelledby="quiz-heading">
-        <h2 id="quiz-heading" class="block-title">读后自测 <span class="block-title-en" lang="en">Check your model</span><span class="quiz-mode-tag">探索而非考试</span></h2>
-        <p class="quiz-intro">题目完全自愿作答：每题可以只选答案、只声明“完全不会”，或留空。勾选“拿不准 / 完全不会”不计入掌握度提升。网页内判卷只在本页运行、无需登录、不会上传；点击客观题最后的「查看结果与解析」后，才会在本页显示正确答案与逐项解析。</p>
+        <h2 id="quiz-heading" class="block-title">读后自测 <span class="block-title-en" lang="en">Self-check</span><span class="quiz-mode-tag">自愿作答</span></h2>
+        <p class="quiz-intro">试着用刚读到的原理解决新问题。可以跳过任何一题，做完后在本页查看逐项解析。无需登录，答案不会自动上传。</p>
         <p class="quiz-count" id="quiz-count" aria-live="polite"></p>
 
         <div class="difficulty-ratings" data-role="difficulty-ratings" role="group" aria-labelledby="difficulty-heading">
@@ -194,7 +136,7 @@
         {% if community is defined and community and community.get('enabled') %}
         <div class="community" id="community-feedback" data-community-feedback aria-labelledby="community-heading">
           <h3 class="feedback-title" id="community-heading">提交到我的学习档案 <span class="feedback-title-en" lang="en">Community</span></h3>
-          <p class="feedback-note">这是提交到私有学习档案的可选操作，不等于上面的本页判卷：登录 GitHub 并主动点击提交后，才会把本次 FeedbackSubmission（以及已完整填写的两项难度自评）发送到学习档案，用来调整后续文章的讲解深度与先修桥接。反馈不会改变选题方向；需要本地留存或命令行提交时，可使用下方导出。</p>
+          <p class="feedback-note">仅站主可用。使用 GitHub 登录并主动提交后，作答和完整的难度自评会写入私有学习档案，用于调整后续文章的讲解深度。</p>
           <p class="community-identity" id="community-identity" hidden>
             <span class="community-dot" aria-hidden="true"></span><span>已登录 </span><strong id="community-login"></strong>
           </p>
@@ -210,14 +152,41 @@
 
         <div class="feedback-export" id="feedback-export">
           <h3 class="feedback-title">导出本次作答 <span class="feedback-title-en" lang="en">Local export · 用于提交</span></h3>
-          <p class="feedback-note">导出与上面的本页判卷、在线提交相互独立：只有你主动下载、复制，或登录后点击提交，作答才会离开浏览器。下面导出的 FeedbackSubmission JSON 仅包含已作答或已标记不确定的题目；两项难度自评都填写后，才会一并写入 difficulty_ratings。下载或复制不会上传，随后可在终端提交：</p>
+          <p class="feedback-note">下载或复制 JSON 都不会上传。文件只包含已作答或标记过的题目，两项难度自评都填写后才会包含 difficulty_ratings。安装引擎后，可在终端提交这份文件。</p>
           <div class="export-actions">
             <button type="button" class="button" id="export-feedback">下载反馈 JSON</button>
             <button type="button" class="button button-quiet" id="copy-feedback">复制反馈 JSON</button>
           </div>
           <p id="export-status" class="export-status" role="status" aria-live="polite"></p>
-          <p class="terminal-hint"><span class="terminal-prompt" aria-hidden="true">$</span> python -m cognitive_engine feedback submit --file &lt;下载的文件路径&gt;</p>
+          <p class="terminal-hint"><span class="terminal-prompt" aria-hidden="true">$</span> cognitive-engine feedback submit --file &lt;下载的文件路径&gt;</p>
         </div>
+      </section>
+
+      <section class="article-section sources" id="sources" aria-labelledby="sources-heading">
+        <h2 id="sources-heading" class="block-title">参考资料 <span class="block-title-en" lang="en">References</span></h2>
+        <p class="section-note">正文中的上标编号指向这里；基础来源用于铺垫，证据来源用于支撑具体论断。外部链接均在新窗口打开。</p>
+
+        {% if article.sources_foundational %}
+        <h3 class="sources-group-title">基础来源 <span class="sources-group-note">教材 · 课程 · 百科</span></h3>
+        <ol class="sources-list">
+          {% for src in article.sources_foundational %}
+          {{ source_item(src, src.number) }}
+          {% endfor %}
+        </ol>
+        {% endif %}
+
+        {% if article.sources_evidence %}
+        <h3 class="sources-group-title">证据来源 <span class="sources-group-note">论文 · 实验 · 报告</span></h3>
+        <ol class="sources-list">
+          {% for src in article.sources_evidence %}
+          {{ source_item(src, src.number) }}
+          {% endfor %}
+        </ol>
+        {% endif %}
+
+        {% if not article.sources_foundational and not article.sources_evidence %}
+        <p class="empty-state">这篇文章没有附列外部来源。</p>
+        {% endif %}
       </section>
 
       <footer class="article-foot">

@@ -92,18 +92,18 @@
 </svg>
 {%- endmacro %}
 
-{% macro article_card(article, site, taxonomy_names, number=1) -%}
+{% macro article_card(article, site, taxonomy_names, covers) -%}
 <article class="entry" data-article-card
          data-search="{{ article.title }} {{ article.summary }} {{ article.keywords|join(' ') }}"
          data-disciplines="{{ article.discipline_ids|join(' ') }}">
-  <span class="entry-no num" aria-hidden="true">{{ "%02d"|format(number) }}</span>
+  <img class="entry-cover" src="{{ covers[article.article_id] }}" alt="" width="1440" height="960" loading="lazy">
   <div class="entry-body">
-    <h3 class="entry-title"><a class="entry-link" href="{{ article.url }}">{{ article.title }}</a></h3>
+    <h3 class="entry-title"><a class="entry-link" href="{{ article.url }}">{{ article.title|headline_quotes }}</a></h3>
     <p class="entry-summary">{{ article.summary }}</p>
     <p class="entry-meta">
       <time datetime="{{ article.publish_date }}">{{ article.publish_date|replace('-', '.') }}</time>
       <span class="meta-sep" aria-hidden="true">·</span>
-      <span>{{ article.mode_label }}</span>
+      <span>约 {{ article.minutes }} 分钟</span>
       {% for did in article.discipline_ids %}
       <a class="tag" href="{{ site.root }}/disciplines/{{ did }}/">{{ taxonomy_names.get(did, did) }}</a>
       {% endfor %}
@@ -175,7 +175,7 @@
       <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unreadable" data-role="confidence"><span>完全不会：读不懂</span></label>
       <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unsolvable" data-role="confidence"><span>完全不会：解不出</span></label>
     </div>
-    <p class="confidence-hint">勾选“拿不准 / 完全不会”时，本题不计入掌握度提升，已选选项会被清空。</p>
+    <p class="confidence-hint">拿不准时可以保留答案。选择“完全不会”会清空本题选项。</p>
   </div>
 
   <p class="quiz-item-check" data-role="item-result" hidden></p>
@@ -218,4 +218,20 @@
     {% endif %}
   </div>
 </li>
+{%- endmacro %}
+
+{% macro headline(title) -%}
+{%- set main, sep, sub = (title|headline_quotes).partition('——') -%}
+{%- if main|length >= 6 and sub|length >= 4 -%}
+{{ main }}<span class="subtitle"><span class="sr-only">{{ sep }}</span>{{ sub }}</span>
+{%- else -%}
+{{ title|headline_quotes }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro reading_info(a) -%}
+<span class="reading-info">
+  <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></svg>
+  约 {{ a.minutes }} 分钟
+</span>
 {%- endmacro %}

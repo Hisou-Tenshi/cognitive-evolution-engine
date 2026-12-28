@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,6 +60,61 @@ RELATION_LABELS = {
 _LETTERS = "ABCDE"
 
 
+# Frozen edition of the art collection. File system ordering must not affect past issues.
+_COVERS = (
+    "airship",
+    "arch",
+    "aurora",
+    "bamboo",
+    "beacon",
+    "blossom",
+    "city",
+    "cosmos",
+    "dunes",
+    "eclipse",
+    "falls",
+    "grove",
+    "islands",
+    "lavender",
+    "marsh",
+    "meadow",
+    "mill",
+    "pagoda",
+    "rocket",
+    "summit",
+    "tide",
+    "train",
+    "volcano",
+    "whale",
+)
+
+
+def _issue_covers(article_ids: list[str]) -> dict[str, str]:
+    """Replay a deterministic draw without replacement, oldest issue first.
+
+    Appending tomorrow's article leaves every previous issue unchanged. Keep the
+    last three covers off the front page's next draw even across cycle boundaries.
+    """
+    chosen: dict[str, str] = {}
+    recent: list[str] = []
+    remaining: list[str] = []
+    for article_id in article_ids:
+        if not remaining:
+            remaining = list(_COVERS)
+        pool = [name for name in remaining if name not in recent]
+        seed = int(hashlib.sha256(article_id.encode()).hexdigest(), 16)
+        name = pool[seed % len(pool)]
+        remaining.remove(name)
+        chosen[article_id] = name
+        recent = [*recent[-2:], name]
+    return chosen
+
+
+def _reading_minutes(article: Article) -> int:
+    text = re.sub(r"\[\^src_[^\]]+\]|\[\[visual:[^\]]+\]\]|\s+", "", article.body_markdown)
+    return max(1, round(len(text) / 380))
+
+
 @dataclass
 class SiteBuildResult:
     output_dir: Path
@@ -89,6 +145,7 @@ class SiteRenderer:
             trim_blocks=True,
             lstrip_blocks=True,
         )
+        self.env.filters["headline_quotes"] = lambda title: re.sub(r'"([^"]+)"', r"“\1”", title)
         self.discipline_names: dict[str, str] = {
             d.discipline_id: d.name_zh for d in taxonomy.file.disciplines
         }
@@ -151,8 +208,10 @@ class SiteRenderer:
             "article_id": article.article_id,
             "title": article.title,
             "summary": article.summary,
+            "minutes": _reading_minutes(article),
             "publish_date": article.publish_date,
             "url": self._article_url(article),
+            "question_count": len(article.questions),
             "discipline_ids": list(article.discipline_ids),
             "keywords": list(article.keywords),
             "mode_label": MODE_LABELS.get(
@@ -246,6 +305,7 @@ class SiteRenderer:
             "article_id": article.article_id,
             "title": article.title,
             "summary": article.summary,
+            "minutes": _reading_minutes(article),
             "publish_date": article.publish_date,
             "published_at": article.published_at,
             "mode_label": MODE_LABELS.get(
@@ -317,7 +377,6 @@ class SiteRenderer:
     ) -> dict[str, Any]:
         did = discipline.discipline_id
         related = [a for a in articles if did in a.discipline_ids]
-        cross = [a for a in related if len(a.discipline_ids) > 1]
         sub_counts = coverage.subdiscipline_counts
         subs = [
             {
@@ -359,7 +418,6 @@ class SiteRenderer:
             "subdisciplines": subs,
             "pending_review_count": sum(1 for sub in subs if sub["is_new"]),
             "articles": [self._card_view(a) for a in reversed(related)],
-            "cross_articles": [self._card_view(a) for a in reversed(cross)],
         }
 
     # ------------------------------------------------------------------ render
@@ -409,7 +467,13 @@ class SiteRenderer:
             "generated_at": now_iso,
             "issue_date": articles[-1].publish_date if articles else None,
         }
+        cover_names = _issue_covers([a.article_id for a in articles])
+        cover_assets = {
+            name: self._asset_url(f"img/horizons/{name}.webp")
+            for name in sorted(set(cover_names.values()))
+        }
         base_ctx: dict[str, Any] = {
+            "covers": {aid: cover_assets[name] for aid, name in cover_names.items()},
             "site": site_ctx,
             "taxonomy_names": self.discipline_names,
             "sub_names": self.sub_names,
@@ -432,7 +496,7 @@ class SiteRenderer:
         disciplines_meta = self._disciplines_meta(coverage)
         cards_desc = [self._card_view(a) for a in reversed(articles)]
         latest = cards_desc[0] if cards_desc else None
-        recent = cards_desc[:6]
+        recent = cards_desc[1:4]
 
         _write(
             "index.html",
@@ -519,6 +583,7 @@ class SiteRenderer:
                         "label": RELATION_LABELS.get(
                             rel.relation_type.value, rel.relation_type.value
                         ),
+                        "target_id": target.concept_id if target else None,
                         "target_name": target.name if target else rel.target_concept_id,
                     }
                 )

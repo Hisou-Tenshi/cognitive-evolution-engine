@@ -7,8 +7,8 @@
 <header class="page-head">
   <div class="wrap">
     <p class="kicker"><span class="kicker-mark" aria-hidden="true"></span>知识索引 <span lang="en">/ Index of knowledge</span></p>
-    <h1 class="page-title">概念、理论与关键词，<br class="br-wide">各有出处。</h1>
-    <p class="page-lede">这里汇总公开文章沉淀下来的核心概念与理论条目。每个条目都带有稳定编号，正文与题目通过编号引用；点击“见于”可以回到它出现过的文章。</p>
+    <h1 class="page-title">知识索引</h1>
+    <p class="page-lede">从概念、理论或关键词出发，沿着「见于」回到原文。</p>
     <nav class="index-jump" aria-label="知识索引分区">
       <a href="#concepts"><span class="jump-no num" aria-hidden="true">01</span><span class="jump-label">核心概念</span><span class="jump-count num">{{ "%02d"|format(concepts|length) }}</span></a>
       <a href="#theories"><span class="jump-no num" aria-hidden="true">02</span><span class="jump-label">理论</span><span class="jump-count num">{{ "%02d"|format(theories|length) }}</span></a>
@@ -18,7 +18,12 @@
 </header>
 
 <div class="wrap page-body">
-  <p class="section-note">共沉淀 <span class="num">{{ concepts|length }}</span> 个核心概念、<span class="num">{{ theories|length }}</span> 条理论与 <span class="num">{{ keywords|length }}</span> 个关键词。索引随公开文章持续生长，不记录个人学习状态。</p>
+  <div id="index-search" hidden>
+    <label class="filter-field" for="index-query">
+      <input id="index-query" type="search" aria-label="搜索知识索引" placeholder="搜索概念、别名、理论或相关文章…" autocomplete="off">
+    </label>
+    <span role="status" id="index-count"></span>
+  </div>
 
   <section class="section section-tight" id="concepts" aria-labelledby="concepts-heading">
     <div class="section-bar">
@@ -32,7 +37,7 @@
         <div class="knowledge-head">
           <span class="knowledge-index num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
           <h3 class="knowledge-name">{{ c.name }}</h3>
-          <span class="id-code">{{ c.concept_id }}</span>
+          <a class="permalink" href="#concept-{{ c.concept_id }}" aria-label="{{ c.name }}的固定链接">#</a>
         </div>
         {% if c.description %}<p class="knowledge-desc">{{ c.description }}</p>{% endif %}
         {% if c.aliases %}<p class="knowledge-meta"><span class="knowledge-label">别名</span>{{ c.aliases|join('、') }}</p>{% endif %}
@@ -43,7 +48,7 @@
         <p class="knowledge-links"><span class="knowledge-label">见于</span>{% for a in c.article_links %}<a href="{{ a.url }}">{{ a.title }}</a>{% if not loop.last %}<span class="link-sep" aria-hidden="true">·</span>{% endif %}{% endfor %}</p>
         {% endif %}
         {% if c.relations %}
-        <p class="knowledge-links"><span class="knowledge-label">关联</span>{% for r in c.relations %}<span class="relation"><span class="relation-label">{{ r.label }}</span> {{ r.target_name }}</span>{% if not loop.last %}<span class="link-sep" aria-hidden="true">·</span>{% endif %}{% endfor %}</p>
+        <p class="knowledge-links"><span class="knowledge-label">关联</span>{% for r in c.relations %}<span class="relation"><span class="relation-label">{{ r.label }}</span> {% if r.target_id %}<a href="#concept-{{ r.target_id }}">{{ r.target_name }}</a>{% else %}{{ r.target_name }}{% endif %}</span>{% if not loop.last %}<span class="link-sep" aria-hidden="true">·</span>{% endif %}{% endfor %}</p>
         {% endif %}
       </li>
       {% endfor %}
@@ -65,7 +70,7 @@
         <div class="knowledge-head">
           <span class="knowledge-index num" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
           <h3 class="knowledge-name">{{ t.name }}</h3>
-          <span class="id-code">{{ t.theory_id }}</span>
+          <a class="permalink" href="#theory-{{ t.theory_id }}" aria-label="{{ t.name }}的固定链接">#</a>
         </div>
         {% if t.description %}<p class="knowledge-desc">{{ t.description }}</p>{% endif %}
         {% if t.discipline_names %}

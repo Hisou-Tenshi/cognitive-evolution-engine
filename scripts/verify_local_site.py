@@ -45,9 +45,10 @@ def main() -> int:
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    base = f"http://127.0.0.1:{port}{args.base_path.rstrip('/')}"
+    # The local server mounts site_dir at /, even for a Pages project subpath.
+    base = f"http://127.0.0.1:{port}"
     try:
-        with httpx.Client(timeout=10.0) as client:
+        with httpx.Client(timeout=10.0, trust_env=False) as client:
             index = client.get(f"{base}/")
             assert index.status_code == 200 and 'name="viewport"' in index.text
             pages = [

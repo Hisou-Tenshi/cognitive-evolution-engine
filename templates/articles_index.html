@@ -9,8 +9,8 @@
 <header class="page-head">
   <div class="wrap">
     <p class="kicker">文章档案 <span lang="en">/ Archive</span><span class="kicker-dot" aria-hidden="true">·</span>共 {{ total_articles }} 篇</p>
-    <h1 class="page-title">已经写下的解释，<br class="br-wide">按年份重新翻开。</h1>
-    <p class="page-lede">档案按发布时间倒序编排。每一行是一篇文章的入口；可以用关键词、学科或两者组合来缩小范围。</p>
+    <h1 class="page-title">文章档案</h1>
+    <p class="page-lede">按日期翻阅，或用关键词和学科找一篇感兴趣的文章。</p>
   </div>
 </header>
 
@@ -34,7 +34,7 @@
       <span class="filter-count" id="filter-count" role="status" aria-live="polite">共 {{ total_articles }} 篇</span>
     </div>
   </div>
-  <p class="section-note">筛选只发生在你的浏览器里，不会发起网络请求。停用脚本时，仍可完整浏览全部篇目。</p>
+  <noscript><p class="section-note">启用脚本后可筛选下方篇目。</p></noscript>
 
   {% if year_groups %}
     {% for group in year_groups %}
@@ -46,7 +46,7 @@
       </div>
       <div class="entry-list">
         {% for a in group.articles %}
-        {{ article_card(a, site, taxonomy_names, loop.index) }}
+        {{ article_card(a, site, taxonomy_names, covers) }}
         {% endfor %}
       </div>
     </section>

@@ -163,7 +163,7 @@ research:
     - "www.britannica.com"
 
 site:
-  title: "Cognitive Evolution Engine"
+  title: "Horizons · 每日博物"
   domain: "hisoutenshi.uk"
   base_url: "https://hisoutenshi.uk/horizons/"
   base_path: "/horizons"
