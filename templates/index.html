@@ -23,17 +23,35 @@
       <p class="front-lead">每天，向一个值得理解的问题多走一步。</p>
       <p class="front-note">用解释型中文长文，讲清原理、机制与因果。阅读与反馈完全自愿——答错不会“记仇”，它只告诉我们，下一篇该从哪里讲起。</p>
     </div>
-    <svg class="hero-emblem" viewBox="0 0 240 180" aria-hidden="true" focusable="false">
+    <svg class="hero-emblem" viewBox="0 0 260 146" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="hero-etch" width="4" height="4" patternUnits="userSpaceOnUse">
+          <path d="M-1 5L5 -1" stroke="currentColor" stroke-width=".9"/>
+        </pattern>
+      </defs>
       <g fill="none" stroke="currentColor">
-        <path d="M14 162A106 106 0 0 1 226 162" stroke-width="1.2" opacity=".65"/>
-        <path d="M32 162A88 88 0 0 1 208 162" stroke-width="0.9" opacity=".3" stroke-dasharray="3 5"/>
-        <path d="M176 147L187.6 143.9 M170.2 133L180.6 127 M161 121L169.5 112.5 M149 111.8L155 101.4 M135 106L138.1 94.4 M105 106L101.9 94.4 M91 111.8L85 101.4 M79 121L70.5 112.5 M69.8 133L59.4 127 M64 147L52.4 143.9" stroke="var(--accent)" stroke-width="1.2" opacity=".8"/>
-        <path d="M226 162L237 162 M211.8 109L221.3 103.5 M173 70.2L178.5 60.7 M120 56L120 45 M67 70.2L61.5 60.7 M28.2 109L18.7 103.5 M14 162L3 162" stroke-width="1.3" opacity=".7"/>
-        <path d="M226.4 143.2L232.3 142.2 M221.5 125.1L227.1 123 M202.7 92.6L207.3 88.7 M189.4 79.3L193.3 74.7 M156.9 60.5L159 54.9 M138.8 55.6L139.8 49.7 M101.2 55.6L100.2 49.7 M83.1 60.5L81 54.9 M50.6 79.3L46.7 74.7 M37.3 92.6L32.7 88.7 M18.5 125.1L12.9 123 M13.6 143.2L7.7 142.2" stroke-width="1" opacity=".45"/>
+        <path d="M32 111A98 98 0 0 1 228 111" stroke-width="1.2"/>
+        <path d="M49 111A81 81 0 0 1 211 111" stroke-dasharray="2 4" opacity=".55"/>
+        <g transform="translate(130 111)">
+          {% for angle in range(15, 180, 15) -%}
+          <path transform="rotate(-{{ angle }})" d="M98 0H{{ 108 if angle % 45 == 0 else 103 }}"/>
+          {% endfor -%}
+          <path d="M0 -98V-57" stroke-dasharray="2 4" opacity=".5"/>
+          <path d="M-44 0A44 44 0 0 1 44 0" stroke="var(--accent)"/>
+          {% for angle in range(20, 180, 10) -%}
+          <path transform="rotate(-{{ angle }})" d="M48 0H{{ 60 if angle % 30 == 0 else 54 }}" stroke="var(--accent)"/>
+          {% endfor -%}
+        </g>
       </g>
-      <path d="M80 162A40 40 0 0 1 160 162Z" class="plate-sun"/>
-      <path d="M70 162A50 50 0 0 1 170 162" fill="none" stroke="var(--accent)" stroke-width="1" opacity=".5"/>
-      <path d="M4 162H236" stroke="currentColor" stroke-width="2.2"/>
+      <path fill="currentColor" transform="translate(16 2)" d="M48 64q6 -1 9 3 2 -6 10 -6-7 3-10 9-3-4-9-6M66 54q4 -1 6 2 2-4 6-4-5 3-6 7-2-3-6-5"/>
+      <path class="plate-sun" d="M92 111a38 38 0 0 1 76 0Z"/>
+      <path stroke="var(--paper)" d="M93 105h74M94 100h72M96 94h68"/>
+      <path fill="var(--paper)" stroke="currentColor" d="M4 111V83l18 5 15-4 25 9 10-1 26 11 23 8Zm252 0V79l-22 9-9-3-11 6-17-4-24 12-7-1-27 13Z"/>
+      <path fill="url(#hero-etch)" d="M4 83l18 5 15-4 25 9 10-1 26 11 23 8H4ZM256 79l-22 9-9-3-11 6-17-4-24 12-7-1-27 13h117Z"/>
+      <path fill="currentColor" d="M4 88l19 10 10-2 16 7 9-1 29 9H4Zm252-3-28 13-13 1-16 8-29 4h86Z"/>
+      <path stroke="currentColor" stroke-width="1.8" d="M3 111H257"/>
+      <path stroke="currentColor" opacity=".5" d="M5 116h79m-58 5h42m-22 5h49m81-10h78m-59 5h28m-61 5h36m-119 5h24m49 1h17"/>
+      <path stroke="var(--accent)" stroke-width="2" d="M94 116h72m-62 5h42m5 0h7m-47 5h37m-41 5h28m-17 5h23m-17 5h9"/>
     </svg>
     <div class="tick-rule" aria-hidden="true"></div>
   </div>
@@ -60,7 +78,12 @@
     </div>
     <figure class="plate lead-plate">
       {% include "_horizon_plate.html" %}
-      <figcaption class="plate-caption"><span class="plate-caption-no">图版 01</span><div class="plate-caption-body"><p class="plate-caption-title">站得越高，地平线退得越远。</p><p class="plate-caption-text">红日升处是此刻的理解边界，朱红虚线指向尚未观测的方向；每天读懂一个问题，就是把脚下的立足点抬高一点。</p></div></figcaption>
+      <figcaption class="plate-caption">
+        <div class="plate-caption-body">
+          <p class="plate-caption-title">竖起一米高的杆，正午的影子有多长？</p>
+          <p class="plate-caption-text">红日从两山之间升起。朱红虚线与地平线的夹角，表示上海正午的太阳高度角。<span class="js-shadow">春分时，直杆在水平地面上的影子约长 0.61 米。</span></p>
+        </div>
+      </figcaption>
     </figure>
   </div>
 </section>

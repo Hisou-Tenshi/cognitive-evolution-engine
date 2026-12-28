@@ -120,7 +120,7 @@
       <dl class="rail-facts">
         <div><dt>文章</dt><dd><a href="{{ site.root }}/articles/">按年份翻阅档案</a></dd></div>
         <div><dt>学科</dt><dd><a href="{{ site.root }}/disciplines/">查看学科地图</a></dd></div>
-        <div><dt>更新</dt><dd>{% if site.generated_at %}每日一刊 · {{ site.generated_at[:10] }}{% else %}每日一刊{% endif %}</dd></div>
+        <div><dt>更新</dt><dd>每日一刊{% if site.issue_date %} · 最新一期 <time datetime="{{ site.issue_date }}">{{ site.issue_date }}</time>{% endif %}</dd></div>
         <div><dt>技术</dt><dd>静态页面 · 本地字体 · 本地 KaTeX</dd></div>
       </dl>
       <a class="sec-more" href="{{ site.root }}/articles/">从文章档案开始读 <span aria-hidden="true">→</span></a>

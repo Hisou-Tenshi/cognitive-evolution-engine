@@ -407,6 +407,7 @@ class SiteRenderer:
             "root": self.root,
             "base_path": self.settings.site.base_path,
             "generated_at": now_iso,
+            "issue_date": articles[-1].publish_date if articles else None,
         }
         base_ctx: dict[str, Any] = {
             "site": site_ctx,

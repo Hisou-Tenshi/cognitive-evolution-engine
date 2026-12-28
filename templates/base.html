@@ -42,7 +42,9 @@
       </div>
       <p class="masthead-note">
         <span class="masthead-edition">每日一刊</span>
-        {% if site.generated_at %}<span class="masthead-date"><time datetime="{{ site.generated_at }}">{{ site.generated_at[:10]|replace('-', '.') }}</time></span>{% endif %}
+        {% if site.issue_date %}
+        <span class="masthead-date" title="最新一期的发布日期"><time datetime="{{ site.issue_date }}">{{ site.issue_date|replace('-', '.') }}</time></span>
+        {% endif %}
       </p>
     </div>
   </header>

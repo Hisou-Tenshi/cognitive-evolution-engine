@@ -273,11 +273,15 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     # Each glyph has a grid cell, in traditional column reading order.
     seal = index_html.split('class="hero-seal"', 1)[1].split("</p>", 1)[0]
     assert re.findall(r"<span>(.)</span>", seal) == list("探索日新")
-    # Plate 01 carries its observatory title and editorial caption copy.
-    assert "地平观测图" in index_html and "正午高度角" in index_html
+    # The masthead follows the latest issue even on an older article or a rebuild.
+    for page in site_dir.rglob("*.html"):
+        header = page.read_text("utf-8").split("</header>", 1)[0]
+        assert '<time datetime="2026-12-22">2026.12.22</time>' in header
+    assert "日出与正午" in index_html and "正午太阳高度角" in index_html
     assert 'data-solar-plate="shanghai"' in index_html and "js-solar-line" in index_html
     assert ">N</text>" in index_html and ">S</text>" in index_html
-    assert "站得越高，地平线退得越远。" in index_html
+    assert "图版 01" not in index_html and "FIG. 01" not in index_html
+    assert 'class="js-shadow"' in index_html
     assert "solarNoonAltitude" in js
     # Chapter numbers stay consecutive even when optional sections are omitted.
     sec_nos = re.findall(r'class="sec-no num"[^>]*>(\d+)</span>', index_html)
@@ -307,6 +311,7 @@ def test_empty_public_data_builds_gracefully(
     assert result.article_count == 0
     index_html = (out / "index.html").read_text("utf-8")
     assert "还没有已发布文章" in index_html
+    assert 'class="masthead-date"' not in index_html
     assert (out / "disciplines/index.html").is_file()
     assert (out / "knowledge/index.html").is_file()
     assert check_site_links(out, base_path=settings.site.base_path) == []
