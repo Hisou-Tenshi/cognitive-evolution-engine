@@ -173,6 +173,15 @@ class SiteRenderer:
         digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:8]
         return f"{self._url('/static/' + relative_path.lstrip('/'))}?v={digest}"
 
+    def _site_origin(self) -> str:
+        if self.settings.site.base_url:
+            parts = urlsplit(self.settings.site.base_url)
+            if parts.scheme in ("http", "https") and parts.netloc:
+                return f"{parts.scheme}://{parts.netloc}"
+        if self.settings.site.domain:
+            return f"https://{self.settings.site.domain}"
+        return ""
+
     def _community_context(self) -> dict[str, Any]:
         """OAuth / feedback relay contract consumed by the optional community script.
 
@@ -181,18 +190,11 @@ class SiteRenderer:
         from the Pages origin; no API key or GitHub token is ever rendered into the HTML.
         """
         api_base = self.settings.site.feedback_api_base.rstrip("/")
-        origin = ""
-        if self.settings.site.base_url:
-            parts = urlsplit(self.settings.site.base_url)
-            if parts.scheme and parts.netloc:
-                origin = f"{parts.scheme}://{parts.netloc}"
-        elif self.settings.site.domain:
-            origin = f"https://{self.settings.site.domain}"
         return {
             "enabled": bool(api_base),
             "api_base": api_base,
             "oauth_login_url": f"{api_base}/api/auth/login" if api_base else "",
-            "site_origin": origin,
+            "site_origin": self._site_origin(),
         }
 
     def _article_url(self, article: Article) -> str:
@@ -456,6 +458,8 @@ class SiteRenderer:
             articles, self.taxonomy, recent_window=self.settings.runtime.recent_window
         )
         now_iso = utc_now_iso()
+        origin = self._site_origin()
+        logo_png = self._asset_url("img/share-logo.png")
         site_ctx = {
             "title": self.settings.site.title,
             "description": (
@@ -463,6 +467,8 @@ class SiteRenderer:
                 "反馈自愿、难度自适应，选题与难度严格分离。"
             ),
             "root": self.root,
+            "logo_png": logo_png,
+            "share_image": f"{origin}{logo_png}" if origin else "",
             "base_path": self.settings.site.base_path,
             "generated_at": now_iso,
             "issue_date": articles[-1].publish_date if articles else None,
@@ -485,8 +491,14 @@ class SiteRenderer:
         def _write(rel_path: str, template: str, ctx: dict[str, Any]) -> None:
             target = out / rel_path
             target.parent.mkdir(parents=True, exist_ok=True)
+            page_url = (
+                origin + self._url(rel_path.removesuffix("index.html"))
+                if origin and rel_path.endswith("index.html")
+                else ""
+            )
             target.write_text(
-                self.env.get_template(template).render(**base_ctx, **ctx), encoding="utf-8"
+                self.env.get_template(template).render(**base_ctx, **ctx, page_url=page_url),
+                encoding="utf-8",
             )
             pages.append(rel_path)
 

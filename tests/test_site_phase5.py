@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 import threading
+from hashlib import sha256
+from html import unescape
 from pathlib import Path
 
 import httpx
@@ -328,6 +330,50 @@ def test_empty_public_data_builds_gracefully(
     assert (out / "disciplines/index.html").is_file()
     assert (out / "knowledge/index.html").is_file()
     assert check_site_links(out, base_path=settings.site.base_path) == []
+
+
+def test_share_previews_use_site_logo_and_page_description(
+    settings: Settings, taxonomy: Taxonomy, public_repo_dir: Path, tmp_path: Path
+):
+    settings.site.base_url = "https://preview.example/horizons/"
+    settings.site.base_path = "/horizons"
+    data_dir = seed_site_public(public_repo_dir, settings)
+    article_id = "20261222-second-article"
+    article_file = data_dir / "articles" / f"{article_id}.json"
+    article = json.loads(article_file.read_text("utf-8"))
+    article["summary"] += ' 含有 "引号" 与 < & >。'
+    article_file.write_text(json.dumps(article, ensure_ascii=False), "utf-8")
+    site_dir = tmp_path / "share-site"
+    result = SiteRenderer(settings, taxonomy).render(data_dir, site_dir)
+
+    png = (site_dir / "static/img/share-logo.png").read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")) == (512, 512)
+    logo_url = f"/horizons/static/img/share-logo.png?v={sha256(png).hexdigest()[:8]}"
+
+    for path in result.pages:
+        html = (site_dir / path).read_text("utf-8")
+        assert f'rel="apple-touch-icon" href="{logo_url}"' in html
+        tags = {
+            key: unescape(value)
+            for key, value in re.findall(
+                r'<meta (?:name|property)="([^"]+)" content="([^"]*)">', html
+            )
+        }
+        if path == "404.html":
+            assert "og:image" not in tags
+            continue
+        assert tags["og:url"] == f"https://preview.example/horizons/{path.removesuffix('index.html')}"
+        assert tags["og:image"] == f"https://preview.example{logo_url}"
+        assert tags["twitter:card"] == "summary"
+        assert tags["og:description"] == tags["description"]
+        if path == "index.html":
+            assert tags["og:type"] == "website"
+            assert tags["og:description"].startswith("每天一篇博物科普")
+        elif path == f"articles/{article_id}/index.html":
+            assert tags["og:type"] == "article"
+            assert tags["og:title"].startswith(article["title"])
+            assert tags["og:description"] == article["summary"]
 
 
 def test_buffer_emerging_renders_pending_unlisted_tags(

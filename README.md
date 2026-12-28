@@ -218,6 +218,8 @@ cognitive-engine run \
   --private-state-dir ../cee-local-state
 ```
 
+Horizons 的分享卡片沿用各页描述，文章页自动使用文章摘要。全站共用一张 512 × 512 的分享图 `static/img/share-logo.png`，由 `static/favicon.svg` 的标志加纸色方底导出。更换标志时请同步更新这两个文件。
+
 ---
 
 ## 配置模型与密钥
