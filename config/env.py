@@ -27,6 +27,7 @@ SECRET_ENV_NAMES: frozenset[str] = frozenset(
     {
         LLM_API_KEY_ENV,
         "LLM_SECONDARY_API_KEY",
+        "EXPLORER_SECONDARY_API_KEY",
         "DEEPSEEK_OFFICIAL_API_KEY",
         EMBEDDING_API_KEY_ENV,
         TAVILY_API_KEY_ENV,
@@ -108,6 +109,7 @@ ENV_OVERRIDES: dict[str, tuple[str, str]] = {
 STAGE_ENV_PREFIXES: dict[str, str] = {
     "secondary_fallback": "LLM_SECONDARY",
     "explorer": "EXPLORER",
+    "explorer_secondary": "EXPLORER_SECONDARY",
     "planner": "PLANNER",
     "zpd": "ZPD",
     "researcher": "RESEARCHER",

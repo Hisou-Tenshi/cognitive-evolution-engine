@@ -415,6 +415,64 @@ def test_secondary_stops_chain_on_success_or_budget(config_dir: Path, stop_on_bu
     assert seen == ["base", "backup"]
 
 
+def test_explorer_secondary_slot_precedes_base_llm(config_dir: Path):
+    settings = load_settings(
+        config_dir=config_dir,
+        environ={
+            "LLM_BASE_URL": "https://base.example/v1",
+            "LLM_MODEL": "base-model",
+            "LLM_API_KEY": "base-key",
+            "EXPLORER_BASE_URL": "https://exp1.example/v1",
+            "EXPLORER_MODEL": "exp1-model",
+            "EXPLORER_API_KEY": "exp1-key",
+            "EXPLORER_SECONDARY_BASE_URL": "https://exp2.example/v1",
+            "EXPLORER_SECONDARY_MODEL": "exp2-model",
+            "EXPLORER_SECONDARY_API_KEY": "exp2-key",
+            "LLM_SECONDARY_BASE_URL": "https://glob2.example/v1",
+            "LLM_SECONDARY_MODEL": "glob2-model",
+            "LLM_SECONDARY_API_KEY": "glob2-key",
+            "DEEPSEEK_OFFICIAL_API_KEY": "official-key",
+            "LLM_STREAM": "false",
+        },
+    )
+    budget = BudgetGuard(BudgetLimits.from_settings(settings))
+    expected_chain = ["exp1-model", "exp2-model", "base-model", "glob2-model", "deepseek-v4-pro"]
+
+    def run_until(success_model: str) -> list[str]:
+        seen: list[str] = []
+
+        def factory(cfg, stage_key):
+            seen.append(cfg.model)
+            if cfg.model == success_model:
+                return ScriptedMockLLM(lambda *args: make_hints().model_dump(mode="json"))
+            return ScriptedMockLLM(lambda *args: RetryableError("unavailable"))
+
+        agent = ExplorerAgent(
+            settings,
+            budget,
+            taxonomy=Taxonomy(load_disciplines()),
+            client_factory=factory,
+        )
+        agent.propose_exploration_hints(
+            coverage=compute_coverage([], agent.taxonomy), recent_articles=[]
+        )
+        return seen
+
+    assert run_until("exp1-model") == ["exp1-model"]
+    assert run_until("exp2-model") == ["exp1-model", "exp2-model"]
+    assert run_until("deepseek-v4-pro") == expected_chain
+
+    # Other roles never inherit EXPLORER_SECONDARY_*.
+    ag = ExplorerAgent(
+        settings,
+        budget,
+        taxonomy=Taxonomy(load_disciplines()),
+        client_factory=lambda c, s: ScriptedMockLLM([]),
+    )
+    planner_cfg = settings.resolve_stage_llm("value_assess")
+    assert "exp2-model" not in [c.model for c in ag._ordered_candidates(planner_cfg, "value_assess")]
+
+
 def test_provider_retry_budget_is_single_layer_then_falls_back(config_dir: Path):
     settings = _retry_fallback_settings(config_dir, max_retries=2)
     budget_guard = BudgetGuard(BudgetLimits.from_settings(settings), settings.llm.pricing)

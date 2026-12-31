@@ -11,7 +11,8 @@ Budget & accounting contract (critical):
   ``stage_overrides[stage_key]`` -> role-level fallback -> default llm config).
 
 Universal fallback:
-- Stage -> base (if enabled) -> secondary -> optional emergency role -> official DeepSeek.
+- Stage -> role secondary (e.g. EXPLORER_SECONDARY_*) -> base (if enabled) -> global secondary
+  -> optional emergency role -> official DeepSeek.
   Skip unconfigured routes and reserve the official credential for the last position.
 - Unset stage overrides already resolve to the base ``llm`` config.
 - Misconfigured stage overrides (``ConfigError`` while resolving, e.g. missing ``api_key_env``)
@@ -35,7 +36,12 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from cognitive_engine.core.budget import BudgetGuard
-from cognitive_engine.core.config import LLMSettings, Settings, _default_repo_root
+from cognitive_engine.core.config import (
+    STAGE_ROLE_FALLBACKS,
+    LLMSettings,
+    Settings,
+    _default_repo_root,
+)
 from cognitive_engine.core.context import context_to_json
 from cognitive_engine.core.errors import (
     BudgetExceededError,
@@ -295,9 +301,18 @@ class AgentStage:
         )
         raise final_error from last_error
 
-    def _ordered_candidates(self, primary: LLMSettings) -> list[LLMSettings]:
+    def _ordered_candidates(
+        self, primary: LLMSettings, stage_key: str | None = None
+    ) -> list[LLMSettings]:
         llm = self.settings.llm
         routes = [primary]
+        role_key = STAGE_ROLE_FALLBACKS.get(stage_key, stage_key) if stage_key else None
+        role_secondary = f"{role_key}_secondary" if role_key else ""
+        if role_secondary and role_secondary in llm.stage_overrides:
+            try:
+                routes.append(self.settings.resolve_stage_llm(role_secondary))
+            except ConfigError:
+                logger.warning("Skipping misconfigured fallback role=%s", role_secondary)
         if llm.fallback_to_default:
             routes.append(self._default_llm_cfg())
         roles = []
@@ -384,7 +399,7 @@ class AgentStage:
                 except (KeyError, ValidationError, SchemaValidationError, ValueError):
                     logger.warning("agent checkpoint rejected stage=%s", stage_key)
 
-        candidates = self._ordered_candidates(primary_cfg)
+        candidates = self._ordered_candidates(primary_cfg, stage_key)
         start_reason = cfg_fallback_reason
         start_from_cfg = None if cfg_fallback_reason else primary_cfg
         if candidates[0] is not primary_cfg:

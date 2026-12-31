@@ -236,10 +236,10 @@ Horizons 的分享卡片沿用各页描述，文章页自动使用文章摘要�
 线路回退顺序：
 
 ```
-阶段专属覆盖 → 基础 llm 配置 → LLM_SECONDARY_* → 可选应急角色（LLM_EMERGENCY_FALLBACK_ROLE）→ DEEPSEEK_OFFICIAL_API_KEY
+阶段专属覆盖 → 角色专属第二顺位（如 EXPLORER_SECONDARY_*）→ 基础 llm 配置 → LLM_SECONDARY_* → 可选应急角色（LLM_EMERGENCY_FALLBACK_ROLE）→ DEEPSEEK_OFFICIAL_API_KEY
 ```
 
-- **按 Agent 覆盖**：7 个前缀 `EXPLORER_`、`PLANNER_`、`ZPD_`、`RESEARCHER_`、`WRITER_`、`REVIEWER_`、`KNOWLEDGE_UPDATER_` 各自支持 `_PROVIDER`、`_BASE_URL`、`_MODEL`、`_API_KEY`、`_TEMPERATURE`、`_MAX_OUTPUT_TOKENS`。例如 `WRITER_MODEL` 只改 Writer 的模型。
+- **按 Agent 覆盖**：7 个前缀 `EXPLORER_`、`PLANNER_`、`ZPD_`、`RESEARCHER_`、`WRITER_`、`REVIEWER_`、`KNOWLEDGE_UPDATER_` 各自支持 `_PROVIDER`、`_BASE_URL`、`_MODEL`、`_API_KEY`、`_TEMPERATURE`、`_MAX_OUTPUT_TOKENS`。例如 `WRITER_MODEL` 只改 Writer 的模型。Explorer 额外支持 `EXPLORER_SECONDARY_*`（需独立 `EXPLORER_SECONDARY_API_KEY`），作为紧随 `EXPLORER_*` 之后的专属第二顺位。
 - **按调用点覆盖**：在 `settings.yaml` 的 `llm.stage_overrides` 中按 11 个细粒度调用键配置，例如 `explorer_hints`、`explorer_candidates`、`value_assess`、`dedup_judge`、`learning_plan`、`zpd`、`research_plan`、`research_synthesize`、`writer`、`reviewer`、`knowledge_updater`。
 - **跨主机 Key 保护**：覆盖 `base_url` 导致请求发往不同 host 时，必须同时指定该角色自己的 `api_key_env`，默认 LLM Key 不会被发到另一家网关。
 

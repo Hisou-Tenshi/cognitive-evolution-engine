@@ -998,10 +998,11 @@ Phase 4 已实现全部 7 个 Agent（`src/cognitive_engine/agents/`），对应
 
 **全阶段 LLM 兜底顺序**
 
-1. 优先使用阶段或角色专属配置。没有覆盖时直接使用基础 `llm`。默认开启 `LLM_FALLBACK_TO_DEFAULT`，专属配置解析失败或运行失败时回退到基础 `llm`。
-2. 基础配置失败后尝试 `LLM_SECONDARY_API_KEY`。仅填 key 时沿用基础地址和模型，也可通过 `LLM_SECONDARY_BASE_URL` 和 `LLM_SECONDARY_MODEL` 单独指定。key 留空则跳过。
-3. 如设置了 `LLM_EMERGENCY_FALLBACK_ROLE`，再尝试对应角色。本地默认未设置，daily-run 默认选择 `planner`。
-4. 最后尝试 `DEEPSEEK_OFFICIAL_API_KEY`，只请求 [DeepSeek 官方 API](https://api-docs.deepseek.com/)，默认模型为 `deepseek-v4-pro`，可用 `DEEPSEEK_OFFICIAL_MODEL` 覆盖。官 key 留空则跳过。
+1. 优先使用阶段或角色专属配置。若该角色配置了 `EXPLORER_SECONDARY_*`（目前仅 `explorer_secondary` 角色层），紧随该角色专属配置之后优先尝试；key 留空则跳过。
+2. 随后回退到基础 `llm`。默认开启 `LLM_FALLBACK_TO_DEFAULT`，专属配置解析失败或运行失败时回退到基础 `llm`。
+3. 基础配置失败后尝试 `LLM_SECONDARY_API_KEY`。仅填 key 时沿用基础地址和模型，也可通过 `LLM_SECONDARY_BASE_URL` 和 `LLM_SECONDARY_MODEL` 单独指定。key 留空则跳过。
+4. 如设置了 `LLM_EMERGENCY_FALLBACK_ROLE`，再尝试对应角色。本地默认未设置，daily-run 默认选择 `planner`。
+5. 最后尝试 `DEEPSEEK_OFFICIAL_API_KEY`，只请求 [DeepSeek 官方 API](https://api-docs.deepseek.com/)，默认模型为 `deepseek-v4-pro`，可用 `DEEPSEEK_OFFICIAL_MODEL` 覆盖。官 key 留空则跳过。
 
 相同供应商、地址、模型和 key 的线路只保留一次，同模型的不同 key 可独立接替。若其他线路也配置了官 key，则移除这些线路，仅保留最后的官方直连。每层单独执行有界重试，成功立即返回。切换原因记录在 `AgentStage.fallback_log` 中，日志不记录 key。所有尝试共享阶段和全局预算，遇到 `BudgetExceededError` 立即停止。
 

@@ -611,7 +611,9 @@ def _apply_stage_env_overrides(
 
     for role, prefix in prefixes.items():
         # A partial secondary config must never implicitly reuse the base credential.
-        if role == "secondary_fallback" and not env_map.get(f"{prefix}_API_KEY", "").strip():
+        if role in {"secondary_fallback", "explorer_secondary"} and not env_map.get(
+            f"{prefix}_API_KEY", ""
+        ).strip():
             continue
         parsed: dict[str, Any] = {}
         for suffix, (field_name, caster_name) in fields.items():
