@@ -825,7 +825,6 @@
         "$ref": "#/$defs/Question"
       },
       "maxItems": 8,
-      "minItems": 4,
       "title": "Questions",
       "type": "array"
     },
@@ -917,7 +916,6 @@
     "concept_ids",
     "exploration_mode",
     "sources",
-    "questions",
     "teaching_spec",
     "learning_objectives",
     "html_path",

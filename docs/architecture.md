@@ -1,5 +1,7 @@
 # Cognitive Evolution Engine — 架构设计文档（修订稿 v1.2）
 
+> 反馈机制已更新。下文的出题、判卷与题目审校描述仅作历史记录。现行版本见[读后问卷与学习者画像](../README.md#读后问卷与学习者画像)及 [v2 提交格式](../schemas/survey_submission.schema.json)。
+
 > 状态：已确认并分阶段实现中（Phase 0~3 已完成，Phase 4 待授权）
 > 适用 Python 版本：3.13（锁定 `>=3.13,<3.14`）
 > 许可证：AGPL-3.0（公开仓库）

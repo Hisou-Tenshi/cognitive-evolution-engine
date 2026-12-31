@@ -1,7 +1,7 @@
 """Private learner-profile normalization, calibration and safe prompt projection.
 
-Raw curated self-report lives in ``profile/learner_profile.json``. Only the small normalized
-``profile/learner_context.json`` is read by the engine. Topic selection never sees it.
+Raw curated self-report lives in ``profile/learner_profile.json``. The engine loads the normalized
+``profile/learner_context.json`` and private surveys. Topic selection never sees it.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import Any
 
 from cognitive_engine.core.config import assert_private_state_outside_public
 from cognitive_engine.core.errors import SchemaValidationError
+from cognitive_engine.feedback.survey import load_surveys, survey_summary
 from cognitive_engine.schemas.feedback import DifficultyRatings
 from cognitive_engine.schemas.learner import (
     CalibrationBucket,
@@ -61,6 +62,9 @@ class LearnerDifficultyHints:
     language: float | None = None
     samples: int = 0
     scope: str = "none"
+    understanding: float | None = None
+    depth: float | None = None
+    familiarity: float | None = None
 
 
 def normalize_learner_source(
@@ -158,12 +162,19 @@ def load_learner_context(
     if public_repo_root is not None:
         root = assert_private_state_outside_public(root, public_repo_root)
     path = _context_path(root)
-    if not path.is_file():
-        return None
     try:
-        return LearnerContext.model_validate(read_json(path))
-    except Exception as exc:  # noqa: BLE001 - normalize all validation failures
-        raise SchemaValidationError(f"Invalid learner_context.json: {exc}") from exc
+        surveys = load_surveys(root)
+        if not path.is_file() and not surveys:
+            return None
+        context = (
+            LearnerContext.model_validate(read_json(path))
+            if path.is_file()
+            else empty_learner_context()
+        )
+        context._surveys = surveys
+        return context
+    except Exception:  # noqa: BLE001 - normalize all validation failures
+        raise SchemaValidationError("Invalid private learner context or survey") from None
 
 
 def write_learner_context(private_state_dir: str | Path, context: LearnerContext) -> Path:
@@ -173,9 +184,7 @@ def write_learner_context(private_state_dir: str | Path, context: LearnerContext
     return path
 
 
-def _update_axis(
-    axis: DifficultyAxis | None, value: int, *, step: float
-) -> DifficultyAxis:
+def _update_axis(axis: DifficultyAxis | None, value: int, *, step: float) -> DifficultyAxis:
     if axis is None:
         mean = float(value)
         count = 1
@@ -219,9 +228,7 @@ def update_difficulty_calibration(
         # Multi-disciplinary articles inform each attached category more gently.
         step = alpha * max(0.25, min(1.0, float(weight)))
         previous = by_discipline.get(discipline_id, CalibrationBucket())
-        by_discipline[discipline_id] = _update_bucket(
-            previous, ratings, step=step, now_iso=ts
-        )
+        by_discipline[discipline_id] = _update_bucket(previous, ratings, step=step, now_iso=ts)
     return context.model_copy(
         update={
             "updated_at": ts,
@@ -248,10 +255,23 @@ def difficulty_hints_for(
     """Prefer discipline-specific aggregate(s); fall back to overall self-rating."""
     if context is None:
         return LearnerDifficultyHints()
+    ids = list(dict.fromkeys(discipline_ids))
+    summary = survey_summary(context, ids)
+    if summary and summary["scope"] == "discipline":
+        scores = summary["scores"]
+        return LearnerDifficultyHints(
+            knowledge=scores["knowledge"],
+            language=scores["language"],
+            samples=summary["samples"],
+            scope=summary["scope"],
+            understanding=scores["understanding"],
+            depth=scores["depth"],
+            familiarity=summary["familiarity"].get(ids[0], {}).get("mean") if ids else None,
+        )
     cal = context.difficulty_calibration
     buckets = [
         cal.by_discipline[d]
-        for d in dict.fromkeys(discipline_ids)
+        for d in ids
         if d in cal.by_discipline and cal.by_discipline[d].sample_count > 0
     ]
     scope = "discipline" if buckets else "overall"
@@ -292,8 +312,7 @@ def learner_prompt_context(
         for p in context.prior_knowledge
         if p.confidence != "low"
         and (
-            disciplines.intersection(p.disciplines)
-            or subdisciplines.intersection(p.subdisciplines)
+            disciplines.intersection(p.disciplines) or subdisciplines.intersection(p.subdisciplines)
         )
     ]
     anchors = [
@@ -303,6 +322,7 @@ def learner_prompt_context(
     ]
     hints = difficulty_hints_for(context, disciplines)
     return {
+        "reading_survey": survey_summary(context, disciplines),
         "output_language": context.output_language,
         "learning_guidance": [p.guidance for p in context.learning_preferences],
         "relevant_prior_knowledge": prior if include_prior else [],
@@ -319,4 +339,3 @@ def learner_prompt_context(
             ),
         },
     }
-

@@ -1,35 +1,13 @@
 {
   "$defs": {
-    "QuestionAlignment": {
-      "additionalProperties": false,
-      "properties": {
-        "aligned": {
-          "title": "Aligned",
-          "type": "boolean"
-        },
-        "comment": {
-          "default": "",
-          "maxLength": 200,
-          "title": "Comment",
-          "type": "string"
-        },
-        "question_id": {
-          "pattern": "^q[1-8]$",
-          "title": "Question Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "question_id",
-        "aligned"
-      ],
-      "title": "QuestionAlignment",
-      "type": "object"
-    },
     "ReviewChecks": {
       "additionalProperties": false,
       "description": "12 binary review checks; True = check passes.",
       "properties": {
+        "article_covers_objectives": {
+          "title": "Article Covers Objectives",
+          "type": "boolean"
+        },
         "boundary_conditions_included": {
           "title": "Boundary Conditions Included",
           "type": "boolean"
@@ -70,10 +48,6 @@
           "title": "Not Literature Review",
           "type": "boolean"
         },
-        "questions_aligned_with_objectives": {
-          "title": "Questions Aligned With Objectives",
-          "type": "boolean"
-        },
         "sources_real_and_cited": {
           "title": "Sources Real And Cited",
           "type": "boolean"
@@ -91,7 +65,7 @@
         "explains_principles",
         "not_literature_review",
         "sources_real_and_cited",
-        "questions_aligned_with_objectives"
+        "article_covers_objectives"
       ],
       "title": "ReviewChecks",
       "type": "object"
@@ -167,13 +141,6 @@
       ],
       "title": "Literature Review Tendency",
       "type": "string"
-    },
-    "questions_alignment": {
-      "items": {
-        "$ref": "#/$defs/QuestionAlignment"
-      },
-      "title": "Questions Alignment",
-      "type": "array"
     },
     "summary": {
       "maxLength": 500,

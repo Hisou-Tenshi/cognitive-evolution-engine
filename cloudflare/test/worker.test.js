@@ -1656,3 +1656,27 @@ test('http: non-Error exceptions still produce a safe JSON 500 through handleFet
   assert.match(JSON.stringify(logs.error), /unhandled_error/);
   assert.ok(!logs.error.join('\n').includes(DISPATCH_TOKEN));
 });
+
+test('survey v2 forwards only validated ratings and exclusive multiselects', async (t) => {
+  const calls = installFetch(t, () => new Response(null, {status: 204}));
+  const cookie = await ownerCookie();
+  const {article_id, exported_at} = validSubmission();
+  const survey = {familiarity: {medicine_health: 2, math_natural_sciences: 4},
+    knowledge: 4, language: 2, understanding: 5, gain: 4, depth: 5, curiosity: 3,
+    issues: ['none'], changes: ['principles', 'transfer']};
+  const data = {article_id, exported_at, format_version: 2, survey};
+  const submit = (body) => worker.fetch(apiRequest('/api/feedback', {
+    method: 'POST', origin: SITE_A, cookie, body,
+  }), env);
+  assert.equal((await submit(data)).status, 202);
+  assert.deepEqual(JSON.parse(calls[0].body).client_payload.submission, data);
+  for (const bad of [{knowledge: true}, {gain: 6}, {depth: 0}, {understanding: '2'},
+    {familiarity: {}}, {familiarity: {a1: 0}}, {issues: ['none', 'limits']},
+    {changes: ['none', 'facts']}, {changes: ['facts', 'facts']}, {issues: ['anything']},
+    {curiosity: null}, {score: 2}, {changes: []}]) {
+    assert.equal((await submit({...data, survey: {...survey, ...bad}})).status, 422);
+  }
+  assert.equal((await submit({...data, exported_at: '2026-12-31T00:00:00'})).status, 422);
+  assert.equal((await submit({...data, responses: []})).status, 422);
+  assert.equal(calls.length, 1);
+});

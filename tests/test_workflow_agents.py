@@ -48,11 +48,10 @@ from cognitive_engine.core.errors import (
     RetryableError,
     SchemaValidationError,
 )
-from cognitive_engine.knowledge.question_plan import generate_question_plan
 from cognitive_engine.knowledge.zpd import ProfileSignals
 from cognitive_engine.providers.mock import ScriptedMockLLM
 from cognitive_engine.providers.openai_compatible import OpenAICompatibleLLMProvider
-from cognitive_engine.publishing.gates import build_final_questions, check_draft_hard_gates
+from cognitive_engine.publishing.gates import check_draft_hard_gates
 from cognitive_engine.research.pipeline import ResearchCollector
 from cognitive_engine.research.search import (
     CrossrefSearchProvider,
@@ -1660,44 +1659,31 @@ def test_tavily_and_deepseek_search_providers_and_chain(config_dir: Path):
 
 
 # ------------------------------------------- Hard gates / review / updater rules
-def test_hard_gates_and_option_finalization(settings: Settings):
-    qp = generate_question_plan("20261224T000000Z-abc123", settings.assessment)
+def test_article_gates_without_questions(settings: Settings):
     sources = ["src_0123456789ab", "src_0123456789ac"]
-    good = make_draft(qp, sources, target_chars=2600)
+    good = make_draft(sources, target_chars=2600)
     assert (
         check_draft_hard_gates(
             good,
-            qp,
-            article_id="20261224-topic",
-            learning_objectives=make_learning_plan().learning_objectives,
             allowed_source_ids=sources,
             review_settings=settings.review,
-            assessment_settings=settings.assessment,
         )
         == []
     )
 
-    short = make_draft(qp, sources, target_chars=800)
+    short = make_draft(sources, target_chars=800)
     issues = check_draft_hard_gates(
         short,
-        qp,
-        article_id="20261224-topic",
-        learning_objectives=make_learning_plan().learning_objectives,
         allowed_source_ids=sources,
         review_settings=settings.review,
-        assessment_settings=settings.assessment,
     )
     assert any("article_length_gate" in i for i in issues)
 
-    bad_cite = make_draft(qp, sources, citations=False)
+    bad_cite = make_draft(sources, citations=False)
     no_cite_issues = check_draft_hard_gates(
         bad_cite,
-        qp,
-        article_id="20261224-topic",
-        learning_objectives=make_learning_plan().learning_objectives,
         allowed_source_ids=sources,
         review_settings=settings.review,
-        assessment_settings=settings.assessment,
     )
     assert any("citation_gate" in i for i in no_cite_issues)
     bad_cite = bad_cite.model_copy(
@@ -1705,41 +1691,23 @@ def test_hard_gates_and_option_finalization(settings: Settings):
     )
     issues2 = check_draft_hard_gates(
         bad_cite,
-        qp,
-        article_id="20261224-topic",
-        learning_objectives=make_learning_plan().learning_objectives,
         allowed_source_ids=sources,
         review_settings=settings.review,
-        assessment_settings=settings.assessment,
         forbidden_substrings=["/private/secret/path"],
     )
     assert any("source_whitelist_gate" in i for i in issues2)
 
-    # Finalized questions must pass all invariants and cover 3 dimensions.
-    fqs = build_final_questions(
-        good,
-        qp,
-        article_id="20261224-topic",
-        learning_objectives=make_learning_plan().learning_objectives,
-    )
-    assert [q.question_id for q in fqs] == [q.question_id for q in qp]
-    assert all(len({o.option_id for o in q.options}) == len(q.options) for q in fqs)
-
-
 def test_review_overrides_all_hard_conditions():
-    qids = [f"q{i}" for i in range(1, 7)]
-    clean = make_review_report("pass", qids)
-    assert enforce_review_overrides(clean, qids).verdict == "pass"
+    clean = make_review_report("pass")
+    assert enforce_review_overrides(clean).verdict == "pass"
 
     cases = [
-        make_review_report("pass", qids, failed_check="no_factual_errors"),
-        make_review_report("pass", qids, critical=True),
-        make_review_report("pass", qids, lit_tendency="strong"),
-        make_review_report("pass", qids, misaligned_qids=["q3"]),
-        make_review_report("pass", qids, omit_question=True),
+        make_review_report("pass", failed_check="no_factual_errors"),
+        make_review_report("pass", critical=True),
+        make_review_report("pass", lit_tendency="strong"),
     ]
     for c in cases:
-        out = enforce_review_overrides(c, qids)
+        out = enforce_review_overrides(c)
         assert out.verdict == "revise"
         assert out.code_override_reason
 

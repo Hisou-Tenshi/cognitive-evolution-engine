@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "SurveyAnswers": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "enum": [
+              "facts",
+              "principles",
+              "correction",
+              "connections",
+              "perspective",
+              "explain",
+              "transfer",
+              "boundaries",
+              "none"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Changes",
+          "type": "array"
+        },
+        "curiosity": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Curiosity",
+          "type": "integer"
+        },
+        "depth": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "familiarity": {
+          "maxProperties": 4,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{1,63}$": {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "title": "Familiarity",
+          "type": "object"
+        },
+        "gain": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Gain",
+          "type": "integer"
+        },
+        "issues": {
+          "items": {
+            "enum": [
+              "missing_basics",
+              "too_basic",
+              "logic",
+              "mechanism",
+              "limits",
+              "jargon",
+              "obscure",
+              "casual",
+              "repetition",
+              "structure",
+              "long",
+              "short",
+              "focus",
+              "example",
+              "visual",
+              "analogy",
+              "novelty",
+              "vague",
+              "duplicate",
+              "accuracy",
+              "evidence",
+              "overclaim",
+              "none"
+            ],
+            "type": "string"
+          },
+          "maxItems": 22,
+          "minItems": 1,
+          "title": "Issues",
+          "type": "array"
+        },
+        "knowledge": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Knowledge",
+          "type": "integer"
+        },
+        "language": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Language",
+          "type": "integer"
+        },
+        "understanding": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Understanding",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "familiarity",
+        "knowledge",
+        "language",
+        "understanding",
+        "gain",
+        "depth",
+        "curiosity",
+        "issues",
+        "changes"
+      ],
+      "title": "SurveyAnswers",
+      "type": "object"
+    }
+  },
+  "$id": "https://cognitive-evolution-engine.local/schemas/survey_record.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "article_id": {
+      "pattern": "^\\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Article Id",
+      "type": "string"
+    },
+    "feedback_id": {
+      "pattern": "^fb_[0-9a-f]{16}$",
+      "title": "Feedback Id",
+      "type": "string"
+    },
+    "received_at": {
+      "title": "Received At",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "web_export",
+        "cli"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "survey": {
+      "$ref": "#/$defs/SurveyAnswers"
+    },
+    "weights": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{1,63}$": {
+          "type": "number"
+        }
+      },
+      "title": "Weights",
+      "type": "object"
+    }
+  },
+  "required": [
+    "feedback_id",
+    "article_id",
+    "received_at",
+    "source",
+    "weights",
+    "survey"
+  ],
+  "title": "SurveyRecord",
+  "type": "object"
+}

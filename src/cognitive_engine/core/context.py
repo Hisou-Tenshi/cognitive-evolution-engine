@@ -18,7 +18,7 @@ from typing import Any
 from cognitive_engine.core.config import ResearchSettings, Settings
 from cognitive_engine.feedback.learner_profile import learner_prompt_context
 from cognitive_engine.knowledge.zpd import ProfileSignals
-from cognitive_engine.schemas.article import Article, ArticleSummary, QuestionPlanItem
+from cognitive_engine.schemas.article import Article, ArticleSummary
 from cognitive_engine.schemas.difficulty import TeachingSpec, ZPDReport
 from cognitive_engine.schemas.exploration import RecallPacket, TopicCandidate
 from cognitive_engine.schemas.knowledge import Concept, Theory
@@ -425,7 +425,6 @@ class ContextAssembler:
         article_id: str,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         current_draft: DraftArticle | None = None,
@@ -454,7 +453,6 @@ class ContextAssembler:
             "core_thesis": learning_plan.core_thesis,
             "core_questions": list(learning_plan.core_questions),
             "teaching_spec": _teaching_spec_dict(teaching_spec),
-            "question_plan": [q.model_dump(mode="json") for q in question_plan],
             "article_id_for_references": article_id,
             "length_bounds_chars": {
                 "min": self.settings.review.min_article_chars,
@@ -496,7 +494,6 @@ class ContextAssembler:
         *,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         code_gate_issues: Sequence[str] = (),
@@ -506,7 +503,6 @@ class ContextAssembler:
             "learning_objectives": list(learning_plan.learning_objectives),
             "core_thesis": learning_plan.core_thesis,
             "teaching_spec": _teaching_spec_dict(teaching_spec),
-            "question_plan": [q.model_dump(mode="json") for q in question_plan],
             "draft": draft.model_dump(mode="json"),
             "code_gate_issues": list(code_gate_issues),
             "dossier_summary": {
@@ -594,8 +590,3 @@ class ContextAssembler:
                 for t in theories
             ],
         }
-
-    # ----------------------------------------------------------------- Helpers
-    @staticmethod
-    def question_plan_summary(plan: Sequence[QuestionPlanItem]) -> list[dict[str, Any]]:
-        return [q.model_dump(mode="json") for q in plan]

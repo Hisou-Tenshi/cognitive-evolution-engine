@@ -13,6 +13,8 @@
  * this Worker. The optional tab-bound fallback is limited to identity and feedback.
  */
 
+import surveySpec from '../../src/cognitive_engine/schemas/survey.json' with { type: 'json' };
+
 const SERVICE_NAME = 'cee-horizons-feedback';
 const USER_AGENT = 'cee-horizons-feedback-worker (+https://github.com/Hisou-Tenshi/cognitive-evolution-engine)';
 const GITHUB_API = 'https://api.github.com';
@@ -659,6 +661,42 @@ const SAFE_ARTICLE_ID_RE = /^[A-Za-z0-9._-]+$/;
 const QUESTION_ID_RE = /^q[1-8]$/;
 const OPTION_ID_RE = /^o[1-5]$/;
 const CONFIDENCE_STATES = new Set(['sure', 'guessing', 'unknown_unreadable', 'unknown_unsolvable']);
+const SURVEY_TOP_LEVEL_KEYS = new Set(['format_version', 'article_id', 'exported_at', 'survey']);
+const SURVEY_SCORES = Object.keys(surveySpec.scales).filter(k => k !== 'familiarity');
+const SURVEY_GROUPS = {
+  issues: new Set(Object.values(surveySpec.issues).flatMap(Object.keys)),
+  changes: new Set(Object.keys(surveySpec.changes)),
+};
+
+function validateSurvey(survey, add) {
+  const validScore = n => Number.isInteger(n) && n >= 1 && n <= 5;
+  if (!isPlainObject(survey)) return add('survey', 'expected object');
+  const allowed = new Set(['familiarity', ...SURVEY_SCORES, ...Object.keys(SURVEY_GROUPS)]);
+  for (const key of Object.keys(survey)) {
+    if (!allowed.has(key)) add('survey.' + key, 'unexpected property');
+  }
+  const domains = survey.familiarity;
+  if (!isPlainObject(domains) || !Object.keys(domains).length || Object.keys(domains).length > 4 ||
+      Object.entries(domains).some(([k, n]) => !/^[a-z][a-z0-9_]{1,63}$/.test(k) || !validScore(n))) {
+    add('survey.familiarity', 'expected 1 to 4 discipline scores');
+  }
+  const out = {familiarity: domains};
+  for (const key of SURVEY_SCORES) {
+    if (!validScore(survey[key])) add('survey.' + key, 'expected a score from 1 to 5');
+    out[key] = survey[key];
+  }
+  for (const [key, choices] of Object.entries(SURVEY_GROUPS)) {
+    const group = survey[key];
+    if (!Array.isArray(group) || !group.length || new Set(group).size !== group.length ||
+        group.some(x => x === 'none' ? group.length !== 1 : !choices.has(x))) {
+      add('survey.' + key, 'expected distinct choices or none alone');
+    } else {
+      out[key] = [...group];
+    }
+  }
+  return out;
+}
+
 const FEEDBACK_TOP_LEVEL_KEYS = new Set(['format_version', 'article_id', 'exported_at', 'responses', 'difficulty_ratings']);
 const RATING_FIELDS = ['knowledge_difficulty', 'language_difficulty'];
 const FEEDBACK_RESPONSE_KEYS = new Set(['question_id', 'confidence_state', 'selected_option_ids']);
@@ -680,12 +718,13 @@ function isCalendarDate(year, month, day) {
   return day >= 1 && day <= daysInMonth(year, month);
 }
 
-function isValidExportedAt(value) {
+function isValidExportedAt(value, requireZone = false) {
   const match = ISO_EXPORTED_AT_RE.exec(value);
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
+  if (requireZone && !match[8]) return false;
   if (!isCalendarDate(year, month, day)) return false;
   if (match[4] !== undefined) {
     const hour = Number(match[4]);
@@ -717,13 +756,15 @@ export function validateFeedbackSubmission(input) {
   if (!isPlainObject(input)) {
     return { ok: false, issues: [{ path: '', message: 'submission must be a JSON object' }] };
   }
+  const v2 = input.format_version === 2;
+  const keys = v2 ? SURVEY_TOP_LEVEL_KEYS : FEEDBACK_TOP_LEVEL_KEYS;
   for (const key of Object.keys(input)) {
-    if (!FEEDBACK_TOP_LEVEL_KEYS.has(key)) add(key, 'unexpected property');
+    if (!keys.has(key)) add(key, 'unexpected property');
   }
 
   const out = { format_version: 1, article_id: '', exported_at: '', responses: [] };
 
-  if (hasOwn(input, 'format_version')) {
+  if (!v2 && hasOwn(input, 'format_version')) {
     if (input.format_version !== 1) add('format_version', 'must be 1');
   }
 
@@ -744,13 +785,20 @@ export function validateFeedbackSubmission(input) {
     add('exported_at', 'must be an ISO-8601 datetime string');
   } else {
     const exportedAt = input.exported_at.trim();
-    if (exportedAt.length > 64 || !isValidExportedAt(exportedAt)) {
+    if (exportedAt.length > 64 || !isValidExportedAt(exportedAt, v2)) {
       add('exported_at', 'must be an ISO-8601 datetime string');
     } else {
       out.exported_at = exportedAt;
     }
   }
 
+  if (v2) {
+    const survey = validateSurvey(input.survey, add);
+    if (issues.length) return {ok: false, issues};
+    return {ok: true, value: {
+      format_version: 2, article_id: out.article_id, exported_at: out.exported_at, survey,
+    }};
+  }
   if (hasOwn(input, 'difficulty_ratings') && input.difficulty_ratings !== null) {
     const ratings = input.difficulty_ratings;
     if (!isPlainObject(ratings)) {

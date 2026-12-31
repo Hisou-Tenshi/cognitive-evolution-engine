@@ -87,7 +87,7 @@ jobs:
           print("Validated submission envelope for", submission["article_id"])
           PY
 
-      - name: Validate, grade, update profile store
+      - name: Validate and save private feedback
         id: submit
         run: |
           set -euo pipefail

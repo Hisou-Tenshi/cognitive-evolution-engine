@@ -2,7 +2,7 @@
 
 每天一篇博物科普，外加一套随读者反馈持续校准的学习闭环。
 
-Cognitive Evolution Engine（CEE）驱动线上科普站 **[Horizons](https://hisoutenshi.uk/horizons/)**。它用 7 个 LLM Agent 在固定 DAG、确定性代码规则与预算上限下协作，完成选题、查重、难度评估、检索研究、写作、审校、知识库更新与静态站发布；读者做完文章附带的客观题并提交反馈后，私有学习者画像随之更新，影响下一天的教学深度与讲解方式。
+Cognitive Evolution Engine（CEE）驱动线上科普站 **[Horizons](https://hisoutenshi.uk/horizons/)**。它用 7 个 LLM Agent 在固定 DAG、确定性代码规则与预算上限下协作，完成选题、查重、难度评估、检索研究、写作、审校、知识库更新与静态站发布；站主提交读后问卷后，反馈会影响后续文章的教学深度与讲解方式。
 
 - **线上站点**：<https://hisoutenshi.uk/horizons/>（Cloudflare Cron 每日北京时间 04:00 触发）
 - **运行环境**：Python `>=3.13,<3.14`
@@ -20,7 +20,7 @@ Horizons 上已经由正式管线发表的文章，可以直接看风格与排�
 
 - [写作定位：博物科普](#写作定位博物科普)
 - [系统如何运转](#系统如何运转)
-- [客观反馈与学习者画像](#客观反馈与学习者画像)
+- [读后问卷与学习者画像](#读后问卷与学习者画像)
 - [代码、公开产物与私有状态](#代码公开产物与私有状态)
 - [线上自动化](#线上自动化)
 - [快速开始](#快速开始)
@@ -39,7 +39,7 @@ CEE 写的是**博物科普**：事物和现象本身是主角，读者是聪明
 - **从具体的东西开场**：一件器物、一种反常现象、一个小谜题，沿着 `causal_chain_sketch` 给出的因果链一步步讲到机制与来龙去脉。
 - **讲故事的秩序，避开文献综述腔**：正文按 `背景—方法—结果—讨论` 之外的叙事结构组织，不堆样本量、实验分组、统计指标或作者年份；资料来源以 `[^src_...]` 脚注落在对应事实后面。
 - **严谨体现在讲对因果**：不跳步、不夸大，把已知和未知分清楚。Reviewer 设有「严禁防御性措辞与防御性审稿」规则，修改直接落在原句上，不靠叠免责声明凑稳妥。
-- **题目考理解与迁移**：自测题围绕机制理解和举一反三设计，而不是考实验数字记忆；正确答案之外，每个选项都预生成 `note`、`misconception` 与解析。
+- **读后反馈**用固定问卷记录理解、收获、好奇心与希望改进的地方。
 - **长度与修订**：目标正文 2200～12000 字符（`config/settings.yaml` 可调）。Writer 的修订采用外科手术式最小改动；证据与教学建议冲突时以证据为准，并可同步提交 `revised_teaching_spec` / `revised_learning_plan` 修正案。
 
 提示词集中在 [`config/prompts/`](config/prompts/)，其中 [writer.md](config/prompts/writer.md) 与 [reviewer.md](config/prompts/reviewer.md) 最能代表当前的成稿标准。
@@ -69,11 +69,11 @@ CEE 写的是**博物科普**：事物和现象本身是主角，读者是聪明
 | Planner | 价值评估、语义判重、生成学习计划（LearningPlan） |
 | ZPD Assessor | 结合学习者上下文评估最近发展区，产出教学规格（TeachingSpec） |
 | Researcher | 制定检索计划、综合核验后的证据库 |
-| Writer | 撰写正文、图解、自测题与预生成解析，按审稿意见最小修订 |
-| Reviewer | 按 12 项检查审稿，关注因果链、博物叙事、证据与题目对齐 |
+| Writer | 撰写正文与图解，按审稿意见最小修订 |
+| Reviewer | 按 12 项检查审稿，关注因果链、博物叙事、证据与学习目标覆盖 |
 | Knowledge Updater | 提炼概念、理论与关键词，更新知识库与探索覆盖 |
 
-模型负责语言与语义判断；打分公式 `S(c)`、分类标签合法性、Schema 校验、向量索引、选题覆盖统计、检索配额、客观题判分、画像更新、预算计费、HTML 渲染与 Git 提交全部由 Python 代码执行。LLM 只产出结构化 JSON，由代码校验后落盘。
+模型负责语言与语义判断；打分公式 `S(c)`、分类标签合法性、Schema 校验、向量索引、选题覆盖统计、检索配额、问卷汇总、画像更新、预算计费、HTML 渲染与 Git 提交全部由 Python 代码执行。LLM 只产出结构化 JSON，由代码校验后落盘。
 
 ### 每日十阶段 DAG
 
@@ -88,29 +88,30 @@ explore → candidates → score → dedup → zpd → select_plan → research 
 3. **ZPD 与学习计划（`zpd` / `select_plan`）**：ZPD Assessor 只产出「怎么教」的 `TeachingSpec`，参与难度与讲法设计，不参与选题打分。`select_plan` 锁定当日选题与计划。
 4. **研究（`research`）**：固定三步——LLM 生成检索计划 → 代码执行检索、抓页与来源核验 → LLM 综合证据库。默认使用 Tavily 网页搜索与 OpenAlex / Crossref 学术检索；每轮上限 8 次查询 / 15 次抓页，全程累计上限 24 / 45；最终保留至多 12 个来源，至少核验 4 个（基础来源 ≥1、证据来源 ≥1）。
 5. **写作与审校（`write_review`）**：
-   - Writer 初稿先过代码硬门禁 `check_draft_hard_gates`，通过后交给 Reviewer 做 12 项检查；`literature_review_tendency=strong`、critical issue、硬门禁未过或题目不对齐会由代码直接判为 `revise`。
+   - Writer 初稿先过代码硬门禁 `check_draft_hard_gates`，通过后交给 Reviewer 做 12 项检查；`literature_review_tendency=strong`、critical issue、硬门禁未过会由代码直接判为 `revise`。
    - 需要修订时，若存在 critical/major 内容问题或明确的计划冲突（纯代码硬门禁除外），先运行一次紧凑的 `PlanAmendment` 重校准并持久化 `selection_plan.json`，再交给 Writer 修订。
    - `max_revision_rounds` 当前默认为 **3**：前几次修订后回到 Reviewer 复审；达到上限的最后一次修订稿直接接受为 `draft_final.json`。
 6. **知识更新与发布（`knowledge_update` / `publish`）**：Knowledge Updater 更新概念、理论与关键词；发布阶段完成 Commons 配图、数据硬门禁、内部链接检查、隐私扫描、原子目录替换与静态站渲染。
 
 ### 上下文隔离与向量记忆
 
-- 选题、价值评估、判重和研究的输入来自公开知识状态与文章历史；只有 ZPD Assessor 和 Writer 会读取由 `scripts/derive_learner_context.py` 从私有画像裁剪出的 `learner_context.json`。
+- 探索、价值评估和判重仅使用公开知识状态与文章历史。ZPD Assessor 和 Writer 可见精简画像与问卷汇总。Planner 制定学习计划时可见问卷汇总，Reviewer 只接收改进重点，Researcher 只接收核验提示。
 - 向量层以 `data/embeddings/embeddings.sqlite` 为持久事实源（保存 L2 归一化 float32 BLOB 与元数据），用 FAISS `IndexIDMap2(IndexFlatIP)` 做精确余弦 Top-K 检索。索引分 `article_title`、`article_summary`、`concept_description`、`topic_description` 四个命名空间，带模型/维度指纹校验，FAISS 文件异常时可从 SQLite 重建。
 - **有界预算与断点恢复**：默认全局预算为 140 次 LLM 调用、4,000,000 tokens、$2 成本上限。每个阶段产物都是 checkpoint；`--resume` / `--from-stage` 续跑时沿用已记录的预算消耗与 `revision_count`。
 
 ---
 
-## 客观反馈与学习者画像
+## 读后问卷与学习者画像
 
-每篇文章附带目标 6 题的自测题（代码校验范围 4～8 题，默认多选题概率 0.35）。
+所有文章使用同一份[九项问卷](src/cognitive_engine/schemas/survey.json)。问卷自愿填写，完整后可复制、下载或提交。草稿留在本机。在线提交限站主，Cloudflare Worker 验证身份和格式后派发 `feedback-submitted`，GitHub Actions 再核对文章与领域，将问卷写入私有仓的 `feedback/surveys/<article_id>.json`。同篇修改后重交会替换旧记录，重复提交相同内容只计一次。
 
-- **答题零门槛**：选项在前端用 Fisher–Yates 随机打乱，作答后本地判卷并展开预生成的解析，不需要登录，也不产生额外 LLM 调用。
-- **四态置信度**：每题除了选项，还可勾选「拿不准（大概推断）」或「完全不会」，对应四态 `confidence_state` 权重矩阵——猜对和真正掌握对画像的影响分开计算。
-- **难度双轴自评**：文章开头可给「知识点难度」和「语言难度」各打 1～5 分，两个分数都填好后随反馈一起提交，用于 EWMA 校准后续难度判断。
-- **反馈链路**：
-  - 页面本地判卷 → 读者主动提交 → Cloudflare Worker 校验 GitHub OAuth 会话（当前仅开放给 Owner `Hisou-Tenshi`）→ 发送 `repository_dispatch: feedback-submitted` → `.github/workflows/feedback.yml` 再次校验触发者与 payload 身份 → 在 runner 内判分、更新私有画像与 EWMA → 推送私有状态仓。
-  - 本地也可以用 `cognitive-engine feedback submit --file answer.json` 直接判分、更新本地私有画像并查看复习建议，用 `feedback list` / `feedback review` 查询记录与预生成讲解。
+1. **阅读前熟悉度**按文章涉及的每个一级学科分别填写。
+2. **知识难度、语言难度、理解程度、认知增量、期望深度、好奇心**各用五级量表。理解困难但仍想深入时，先补前提与中间步骤。理解良好且想深入时，增加推导。语言晦涩时，优先改善措辞。
+3. **改进项与认知变化**可多选，各自的「没有」选项与同组其他项互斥。事实存疑、证据不足或推论过度会提示研究环节加强查证。若多次只记住了事实，写作时会强调机制和迁移例子。
+
+生成时取最近 30 篇相关问卷，每篇按重叠领域的学科权重之和计入一次，熟悉度按领域单独汇总。跨领域反复出现的改进项也会用于其他领域。没有相关问卷时沿用旧难度校准。自评不换算为客观成绩，也不改变候选排序或学科配额。
+
+本地导入可用 `cognitive-engine feedback submit --file survey.json`。旧文章数据和历史成绩保留，仍支持导入 v1 答卷与查看旧题解析。新文章不生成试题。
 
 ---
 
@@ -122,7 +123,7 @@ CEE 把代码、公开内容与私有学习状态放在三个清晰的位置：
 | --- | --- |
 | 代码仓 `Hisou-Tenshi/cognitive-evolution-engine` | Python 源码、Prompt、配置、JSON Schema（33 个）、测试。仓库内的 `data/` 是干净的初始种子数据。 |
 | Pages 仓 `Hisou-Tenshi/Hisou-Tenshi.github.io` 的 `horizons/` 子路径 | 正式发布的公开文章、知识库、探索记录、向量库与静态 HTML/CSS/JS。 |
-| 私有状态仓 `Hisou-Tenshi/cognitive-evolution-engine-state` | `feedback/`（作答、难度自评、学习者画像）与 `runtime/`（Context、阶段 checkpoint、运行日志、dry-run 预览）。本地私有文件权限为 `0600`。 |
+| 私有状态仓 `Hisou-Tenshi/cognitive-evolution-engine-state` | `feedback/`（问卷、历史作答、学习者画像）与 `runtime/`（Context、阶段 checkpoint、运行日志、dry-run 预览）。本地私有文件权限为 `0600`。 |
 
 隐私边界由代码和目录隔离共同落实：
 
@@ -226,7 +227,7 @@ Horizons 的分享卡片沿用各页描述，文章页自动使用文章摘要�
 
 配置文件与优先级：
 
-1. `config/settings.yaml`：模型、Embedding、预算、审稿轮数、研究配额、题目数量与站点路径等默认值。
+1. `config/settings.yaml`：模型、Embedding、预算、审稿轮数、研究配额与站点路径等默认值。
 2. `.env` 或进程环境变量：覆盖 `settings.yaml`，优先级为 **进程环境变量 > `.env` > `settings.yaml`**。
 
 ### LLM 路由与回退
@@ -269,9 +270,9 @@ Horizons 的分享卡片沿用各页描述，文章页自动使用文章摘要�
 | `cognitive-engine run --target-date YYYY-MM-DD` | 指定目标日期运行 |
 | `cognitive-engine build-site [--public-data-dir DIR] [--output-dir DIR]` | 从公开 JSON 数据渲染静态站（默认 `data/` → `site/`），执行数据门禁与链接检查 |
 | `cognitive-engine serve [--site-dir DIR] [--port 8000]` | 在 `127.0.0.1` 只读预览静态站 |
-| `cognitive-engine feedback submit --file answer.json [--source cli\|web_export]` | 本地判分、更新私有画像并显示讲解 |
+| `cognitive-engine feedback submit --file answer.json [--source cli\|web_export]` | 保存问卷或导入旧版答卷 |
 | `cognitive-engine feedback list` | 列出已保存的反馈记录 ID |
-| `cognitive-engine feedback review --article-id ARTICLE_ID` | 查看某篇文章预生成的答题讲解 |
+| `cognitive-engine feedback review --article-id ARTICLE_ID` | 查看旧文章预生成的答题讲解 |
 
 ---
 
@@ -290,7 +291,7 @@ Horizons 的分享卡片沿用各页描述，文章页自动使用文章摘要�
 ├── src/cognitive_engine/
 │   ├── agents/                # 7 个 Agent 实现
 │   ├── core/                  # 十阶段 DAG、预算、重试、断点恢复与 PrivacyGuard
-│   ├── feedback/              # 客观判分、置信度权重、画像更新与讲解组装
+│   ├── feedback/              # 问卷汇总、画像更新与旧答卷处理
 │   ├── knowledge/             # 文章、概念、理论与关键词存储
 │   ├── providers/             # OpenAI-compatible LLM、Embedding 与离线 Mock Provider
 │   ├── publishing/            # Jinja2 静态渲染、nh3 消毒、发布门禁与原子提交
@@ -309,7 +310,7 @@ Horizons 的分享卡片沿用各页描述，文章页自动使用文章摘要�
 - [`docs/architecture.md`](docs/architecture.md)：架构设计原则与详细机制（包含各 Phase 的演进记录，个别阶段状态描述反映当时进度）。
 - [`docs/data-schemas-draft.md`](docs/data-schemas-draft.md)：数据实体与字段契约。
 - [`cloudflare/README.md`](cloudflare/README.md)：Worker 的 OAuth、Cookie、API 与部署说明。
-- 静态站前端体验：纸墨与朱砂配色的 Horizons 视觉、离线可用的本地 KaTeX 公式、内容指纹静态资源、公开题面本地判卷与答案解析。
+- 静态站前端体验：纸墨与朱砂配色的 Horizons 视觉、离线可用的本地 KaTeX 公式、内容指纹静态资源、读后问卷与本地草稿。
 
 ---
 

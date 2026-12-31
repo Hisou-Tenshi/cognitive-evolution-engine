@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import headline, reading_info, quiz_item, source_item %}
+{% from "_macros.html" import headline, reading_info, source_item %}
 {% block title %}{{ article.title }} · {{ site.title }}{% endblock %}
 {% block description %}{{ article.summary }}{% endblock %}
 {% block body_class %}page page-article{% endblock %}
@@ -20,7 +20,7 @@
         <p class="standfirst">{{ article.summary }}</p>
         <nav class="article-jumps" aria-label="文章快捷导航">
           {{ reading_info(article) }}
-          {% if article.questions %}<a href="#quiz-root">{{ article.questions|length }} 题自测 ↓</a>{% endif %}
+          <a href="#survey-root">读后反馈 ↓</a>
           <a href="#sources">参考资料 ↓</a>
         </nav>
       </div>
@@ -41,7 +41,7 @@
         </div>
         <nav class="rail-jumps" aria-label="读后导航">
           {% if article.concepts %}<a href="#concepts">核心概念</a>{% endif %}
-          <a href="#quiz-root">读后自测</a><a href="#sources">参考资料</a>
+          <a href="#survey-root">读后反馈</a><a href="#sources">参考资料</a>
         </nav>
         <a class="rail-top" href="#main"><span aria-hidden="true">↑</span> 回到页首</a>
       </div>
@@ -84,59 +84,12 @@
       </section>
       {% endif %}
 
-      <section class="article-section quiz-section" id="quiz-root" data-article-id="{{ article.article_id }}" aria-labelledby="quiz-heading">
-        <h2 id="quiz-heading" class="block-title">读后自测 <span class="block-title-en" lang="en">Self-check</span><span class="quiz-mode-tag">自愿作答</span></h2>
-        <p class="quiz-intro">试着用刚读到的原理解决新问题。可以跳过任何一题，做完后在本页查看逐项解析。无需登录，答案不会自动上传。</p>
-        <p class="quiz-count" id="quiz-count" aria-live="polite"></p>
-
-        <div class="difficulty-ratings" data-role="difficulty-ratings" role="group" aria-labelledby="difficulty-heading">
-          <h3 class="difficulty-heading" id="difficulty-heading">开始前，先给两个刻度 <span class="difficulty-heading-en" lang="en">Before you start</span></h3>
-          <p class="difficulty-hint">1 = 最容易，5 = 最难。这两项只用于调整后续文章的讲解深度与先修桥接，不参与本页判卷；两项都选后，才会随下方反馈一起提交。</p>
-          <fieldset class="rating-question" data-rating="knowledge">
-            <legend>本文章的选题知识点难度如何？</legend>
-            <div class="rating-scale">
-              <label class="rating-option"><input type="radio" name="difficulty-knowledge" value="1" data-role="difficulty-rating" data-dimension="knowledge" data-label="早就学过"><span class="rating-label"><span class="rating-num">1</span>早就学过</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-knowledge" value="2" data-role="difficulty-rating" data-dimension="knowledge" data-label="有一定基础"><span class="rating-label"><span class="rating-num">2</span>有一定基础</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-knowledge" value="3" data-role="difficulty-rating" data-dimension="knowledge" data-label="似懂非懂"><span class="rating-label"><span class="rating-num">3</span>似懂非懂</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-knowledge" value="4" data-role="difficulty-rating" data-dimension="knowledge" data-label="背景较少"><span class="rating-label"><span class="rating-num">4</span>背景较少</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-knowledge" value="5" data-role="difficulty-rating" data-dimension="knowledge" data-label="难如天书"><span class="rating-label"><span class="rating-num">5</span>难如天书</span></label>
-            </div>
-          </fieldset>
-          <fieldset class="rating-question" data-rating="language">
-            <legend>本文章的讲解语言难度如何？</legend>
-            <div class="rating-scale">
-              <label class="rating-option"><input type="radio" name="difficulty-language" value="1" data-role="difficulty-rating" data-dimension="language" data-label="非常轻松"><span class="rating-label"><span class="rating-num">1</span>非常轻松</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-language" value="2" data-role="difficulty-rating" data-dimension="language" data-label="比较流畅"><span class="rating-label"><span class="rating-num">2</span>比较流畅</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-language" value="3" data-role="difficulty-rating" data-dimension="language" data-label="难度适中"><span class="rating-label"><span class="rating-num">3</span>难度适中</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-language" value="4" data-role="difficulty-rating" data-dimension="language" data-label="比较吃力"><span class="rating-label"><span class="rating-num">4</span>比较吃力</span></label>
-              <label class="rating-option"><input type="radio" name="difficulty-language" value="5" data-role="difficulty-rating" data-dimension="language" data-label="晦涩难读"><span class="rating-label"><span class="rating-num">5</span>晦涩难读</span></label>
-            </div>
-          </fieldset>
-          <p class="difficulty-status" id="difficulty-status" role="status" aria-live="polite">尚未填写（可跳过）。</p>
-        </div>
-
-        <div class="quiz-objective-heading">
-          <h3 class="block-title">客观题 <span class="block-title-en" lang="en">Objective check</span></h3>
-          <p class="difficulty-hint">单选题与多选题都会出现；选项在每次打开页面时由本页脚本随机打乱，题面、字母与下方解析顺序保持一致。</p>
-        </div>
-
-        {% for q in article.questions %}
-        {{ quiz_item(q, article.article_id) }}
-        {% else %}
-        <p class="empty-state">这篇文章没有附自测题。</p>
-        {% endfor %}
-
-        <div class="quiz-check" aria-labelledby="quiz-check-heading">
-          <h3 class="feedback-title" id="quiz-check-heading">查看结果与解析 <span class="feedback-title-en" lang="en">Local check · 仅本页</span></h3>
-          <p class="quiz-check-note">这一步仅在本页判卷：任何人都可以点，不需要 GitHub 登录，也不会提交或写入任何仓库。点击后展开正确答案与逐项解析；修改答案或把握程度后，结果会重新隐藏，直到再次查看。</p>
-          <button type="button" class="button" id="check-answers">查看结果与解析（仅本页）</button>
-          <p class="check-result" id="check-result" role="status" aria-live="polite"></p>
-        </div>
-
+      <section class="article-section survey" id="survey-root" data-article-id="{{ article.article_id }}" aria-labelledby="survey-heading">
+        {% include "_survey.html" %}
         {% if community is defined and community and community.get('enabled') %}
         <div class="community" id="community-feedback" data-community-feedback aria-labelledby="community-heading">
           <h3 class="feedback-title" id="community-heading">提交到我的学习档案 <span class="feedback-title-en" lang="en">Community</span></h3>
-          <p class="feedback-note">仅站主可用。使用 GitHub 登录并主动提交后，作答和完整的难度自评会写入私有学习档案，用于调整后续文章的讲解深度。</p>
+          <p class="feedback-note">仅站主可用。使用 GitHub 登录并主动提交后，问卷会写入私有学习档案。再次提交会替换这篇文章的上一次反馈。</p>
           <p class="community-identity" id="community-identity" hidden>
             <span class="community-dot" aria-hidden="true"></span><span>已登录 </span><strong id="community-login"></strong>
           </p>
@@ -145,14 +98,14 @@
             <a class="button button-quiet" id="community-signin" href="{{ community.get('oauth_login_url', '') }}" hidden>使用 GitHub 登录</a>
           </div>
           <p id="community-status" class="export-status" role="status" aria-live="polite">正在确认登录状态…</p>
-          <p class="community-privacy">页面脚本不读取、不保存任何登录令牌：登录状态由学习档案服务通过浏览器 Cookie 维护。</p>
-          <noscript><p class="feedback-note">登录与提交需要启用 JavaScript；本地导出同样依赖脚本，但文章、公式与解析在停用脚本时仍可完整阅读。</p></noscript>
+          <p class="community-privacy">登录状态通过 Cookie 或当前标签页的临时凭据维护。</p>
+          <noscript><p class="feedback-note">登录与提交需要启用 JavaScript；本地导出同样依赖脚本，但文章和公式在停用脚本时仍可完整阅读。</p></noscript>
         </div>
         {% endif %}
 
         <div class="feedback-export" id="feedback-export">
-          <h3 class="feedback-title">导出本次作答 <span class="feedback-title-en" lang="en">Local export · 用于提交</span></h3>
-          <p class="feedback-note">下载或复制 JSON 都不会上传。文件只包含已作答或标记过的题目，两项难度自评都填写后才会包含 difficulty_ratings。安装引擎后，可在终端提交这份文件。</p>
+          <h3 class="feedback-title">导出问卷 <span class="feedback-title-en" lang="en">Local export · 用于提交</span></h3>
+          <p class="feedback-note">下载或复制 JSON 都不会上传。文件包含文章编号、导出时间和问卷选项。安装引擎后，可在终端提交这份文件。</p>
           <div class="export-actions">
             <button type="button" class="button" id="export-feedback">下载反馈 JSON</button>
             <button type="button" class="button button-quiet" id="copy-feedback">复制反馈 JSON</button>

@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"- Applied as new signal: `{bool(applied) if applied is not None else 'unknown'}`"
             )
             print(
-                "- Responses and grading details remain in the private state repository and are "
+                "- Feedback details remain in the private state repository and are "
                 "not echoed in logs."
             )
     return 0

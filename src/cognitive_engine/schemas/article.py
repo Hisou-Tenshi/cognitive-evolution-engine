@@ -186,7 +186,7 @@ class Article(StrictModel):
     sources: list[Source] = Field(min_length=1)
     foundational_source_ids: list[str] = Field(default_factory=list)
     evidence_source_ids: list[str] = Field(default_factory=list)
-    questions: list[Question] = Field(min_length=4, max_length=8)
+    questions: list[Question] = Field(default_factory=list, max_length=8)
     teaching_spec: TeachingSpec
     learning_objectives: list[str] = Field(min_length=3, max_length=5)
     credits: ArticleCredits = Field(default_factory=ArticleCredits)
@@ -259,6 +259,8 @@ class Article(StrictModel):
             if cited not in src_by_id:
                 raise ValueError(f"body_markdown cites unknown source_id: {cited}")
 
+        if self.questions and len(self.questions) < 4:
+            raise ValueError("Legacy quizzes require at least four questions")
         q_ids = [q.question_id for q in self.questions]
         expected_q_ids = {f"q{i}" for i in range(1, len(self.questions) + 1)}
         if len(q_ids) != len(set(q_ids)) or set(q_ids) != expected_q_ids:
@@ -269,7 +271,7 @@ class Article(StrictModel):
             AbilityDimension.MECHANISM,
             AbilityDimension.TRANSFER,
         }
-        if dims != expected_dims:
+        if self.questions and dims != expected_dims:
             raise ValueError("questions must cover concept, mechanism and transfer dimensions")
         for q in self.questions:
             if q.objective_index >= len(self.learning_objectives):

@@ -141,7 +141,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=8000)
 
     # --------------------------------------------------------------- feedback
-    p_fb = sub.add_parser("feedback", help="Objective feedback workflow (local private state)")
+    p_fb = sub.add_parser("feedback", help="Reading surveys and legacy feedback")
     fb_sub = p_fb.add_subparsers(dest="feedback_command", required=True)
 
     def _add_fb_common(p: argparse.ArgumentParser) -> None:
@@ -151,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--private-state-dir", type=Path, default=None)
 
     p_fb_submit = fb_sub.add_parser(
-        "submit", help="Validate, grade, update profile and show review"
+        "submit", help="Save a reading survey or grade an archived quiz"
     )
     _add_fb_common(p_fb_submit)
     p_fb_submit.add_argument("--file", type=Path, required=True)
@@ -193,7 +193,7 @@ def _cmd_validate(args: argparse.Namespace, guard: PrivacyGuard) -> int:
             "private_state_dir_configured": bool(settings.private_state.dir),
             "max_total_llm_calls": settings.budgets.max_total_llm_calls,
             "max_revision_rounds": settings.review.max_revision_rounds,
-            "assessment_target_count": settings.assessment.target_count,
+            "survey_item_count": 9,
             "web_search_provider": settings.research.web_search_provider,
             "deepseek_search_enabled": settings.research.deepseek_search_enabled,
         },
@@ -335,10 +335,15 @@ def _cmd_serve(args: argparse.Namespace, guard: PrivacyGuard) -> int:
 
 
 def _cmd_feedback(args: argparse.Namespace, guard: PrivacyGuard) -> int:
+    from pydantic import ValidationError
+
+    from cognitive_engine.core.errors import SchemaValidationError
     from cognitive_engine.feedback.explain import build_pre_generated_review
     from cognitive_engine.feedback.store import FeedbackStore
+    from cognitive_engine.feedback.survey import load_surveys
     from cognitive_engine.knowledge.articles import ArticleStore
     from cognitive_engine.schemas.feedback import FeedbackSubmission
+    from cognitive_engine.schemas.survey import SurveySubmission
     from cognitive_engine.utils.jsonio import read_json
 
     settings = load_settings(config_dir=args.config_dir)
@@ -352,7 +357,7 @@ def _cmd_feedback(args: argparse.Namespace, guard: PrivacyGuard) -> int:
     store = FeedbackStore(private_dir, public_root)
 
     if args.feedback_command == "list":
-        ids = store.list_record_ids()
+        ids = store.list_record_ids() + [r.feedback_id for r in load_surveys(store.base_dir)]
         _print_json({"ok": True, "count": len(ids), "feedback_ids": ids}, guard)
         return 0
 
@@ -371,7 +376,30 @@ def _cmd_feedback(args: argparse.Namespace, guard: PrivacyGuard) -> int:
         return 0
 
     # submit
-    submission = FeedbackSubmission.model_validate(read_json(args.file))
+    raw = read_json(args.file)
+    if isinstance(raw, dict) and raw.get("format_version") == 2:
+        try:
+            survey = SurveySubmission.model_validate(raw)
+        except ValidationError:
+            raise SchemaValidationError("Invalid reading survey format or choices") from None
+        saved, changed = store.submit_survey(
+            survey, art_store.load_article(survey.article_id), source=args.source
+        )
+        _print_json(
+            {
+                "ok": True,
+                "feedback_id": saved.feedback_id,
+                "article_id": saved.article_id,
+                "applied_new": changed,
+                "format_version": 2,
+            },
+            guard,
+        )
+        return 0
+    try:
+        submission = FeedbackSubmission.model_validate(raw)
+    except ValidationError:
+        raise SchemaValidationError("Invalid legacy feedback") from None
     article = art_store.load_article(submission.article_id)
     record, applied_new = store.submit(
         submission,

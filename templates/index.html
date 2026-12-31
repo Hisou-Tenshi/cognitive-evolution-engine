@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import headline, reading_info, coverage_bars %}
 {% block title %}Horizons · 每日博物 · 认知演化引擎{% endblock %}
-{% block description %}每天一篇博物科普，追问器物与现象背后的原理。每篇附参考资料与读后自测。{% endblock %}
+{% block description %}每天一篇博物科普，追问器物与现象背后的原理。每篇附参考资料与读后问卷。{% endblock %}
 {% block body_class %}page page-home{% endblock %}
 {% block content %}
 <div class="wrap">
@@ -18,7 +18,7 @@
     <div class="feature-actions">
       <a class="start" href="{{ latest.url }}">开始阅读 <span aria-hidden="true">→</span></a>
       {{ reading_info(latest) }}
-      {% if latest.question_count %}<a class="jump-quiz" href="{{ latest.url }}#quiz-root">{{ latest.question_count }} 题自测</a>{% endif %}
+      <a class="jump-feedback" href="{{ latest.url }}#survey-root">读后反馈</a>
     </div>
   </article>
   {% else %}

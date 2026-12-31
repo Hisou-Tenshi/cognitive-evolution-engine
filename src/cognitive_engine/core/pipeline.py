@@ -55,9 +55,9 @@ from cognitive_engine.feedback.learner_profile import (
     load_learner_context,
 )
 from cognitive_engine.feedback.store import FeedbackStore
+from cognitive_engine.feedback.survey import survey_summary
 from cognitive_engine.knowledge.articles import ArticleStore
 from cognitive_engine.knowledge.graph import related_subgraph
-from cognitive_engine.knowledge.question_plan import generate_question_plan
 from cognitive_engine.knowledge.store import KnowledgeStore
 from cognitive_engine.knowledge.zpd import (
     build_teaching_spec,
@@ -65,7 +65,7 @@ from cognitive_engine.knowledge.zpd import (
 )
 from cognitive_engine.providers.base import EmbeddingProvider
 from cognitive_engine.providers.openai_compatible import OpenAICompatibleEmbeddingProvider
-from cognitive_engine.publishing.gates import build_final_questions, check_draft_hard_gates
+from cognitive_engine.publishing.gates import check_draft_hard_gates
 from cognitive_engine.research.commons import resolve_visuals
 from cognitive_engine.research.types import ResearchMaterials
 from cognitive_engine.retrieval.dedup import apply_dedup_decisions
@@ -75,7 +75,6 @@ from cognitive_engine.schemas.article import (
     Article,
     ArticleCredits,
     ArticleSummary,
-    QuestionPlanItem,
     Topic,
 )
 from cognitive_engine.schemas.base import StrictModel
@@ -93,7 +92,6 @@ from cognitive_engine.schemas.workflow import (
     DraftArticle,
     ExplorationHints,
     LearningPlan,
-    QuestionAlignment,
     ResearchDossier,
     ReviewChecks,
     ReviewIssue,
@@ -1019,11 +1017,7 @@ class DailyPipeline:
             exploration_score=cand.exploration_score or 0.0,
             teaching_spec=ts,
             zpd_report=zpd_report,
-        )
-        qp = generate_question_plan(
-            ctx.run_id,
-            self.settings.assessment,
-            seed=f"{ctx.run_id}:{cand.candidate_id}",
+            survey=survey_summary(ctx.learner_context, cand.discipline_ids),
         )
         public_ids = ctx.art_store.list_article_ids_on_disk()
         article_id = make_article_id(
@@ -1033,7 +1027,6 @@ class DailyPipeline:
         doc = {
             "candidate": cand.model_dump(mode="json"),
             "learning_plan": lp.model_dump(mode="json"),
-            "question_plan": [q.model_dump(mode="json") for q in qp],
             "teaching_spec": ts.model_dump(mode="json"),
             "zpd_report": zpd_report.model_dump(mode="json") if zpd_report else None,
             "article_id": article_id,
@@ -1060,7 +1053,10 @@ class DailyPipeline:
             doc = self._load_plan_doc(ctx.run_id)
             cand = TopicCandidate.model_validate(doc["candidate"])
             lp = LearningPlan.model_validate(doc["learning_plan"])
-            rp = ctx.researcher.plan_research(cand, lp)
+            focus = survey_summary(ctx.learner_context, cand.discipline_ids).get(
+                "teaching_focus", []
+            )
+            rp = ctx.researcher.plan_research(cand, lp, focus=focus)
             materials = ctx.researcher.collect_materials(rp)
             self._save_json_artifact(ctx.run_id, "research_plan.json", rp, paths)
             self._save_json_artifact(ctx.run_id, "research_materials.json", materials, paths)
@@ -1105,9 +1101,6 @@ class DailyPipeline:
                 )
                 for i in issues[:10]
             ],
-            questions_alignment=[
-                QuestionAlignment(question_id=f"q{i}", aligned=True) for i in range(1, 9)
-            ],
             summary="纯代码硬门禁未通过，不消耗 Reviewer LLM 调用直接退回修订。",
             code_override_reason="code_hard_gate_failed",
         )
@@ -1149,7 +1142,6 @@ class DailyPipeline:
         candidate: TopicCandidate,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         current_draft: DraftArticle,
@@ -1174,7 +1166,6 @@ class DailyPipeline:
             article_id=doc["article_id"],
             learning_plan=learning_plan,
             teaching_spec=teaching_spec,
-            question_plan=question_plan,
             dossier=dossier,
             allowed_sources=allowed_sources,
             current_draft=current_draft,
@@ -1192,7 +1183,6 @@ class DailyPipeline:
         cand = TopicCandidate.model_validate(doc["candidate"])
         lp = LearningPlan.model_validate(doc["learning_plan"])
         ts = TeachingSpec.model_validate(doc["teaching_spec"])
-        qp = [QuestionPlanItem.model_validate(d) for d in doc["question_plan"]]
         article_id = doc["article_id"]
         dossier = ResearchDossier.model_validate(
             self.run_store.load_artifact(ctx.run_id, "research_dossier.json")
@@ -1227,7 +1217,6 @@ class DailyPipeline:
                 article_id=article_id,
                 learning_plan=lp,
                 teaching_spec=ts,
-                question_plan=qp,
                 dossier=dossier,
                 allowed_sources=allowed_sources,
                 learner_context=ctx.learner_context,
@@ -1251,7 +1240,6 @@ class DailyPipeline:
                 candidate=cand,
                 learning_plan=lp,
                 teaching_spec=ts,
-                question_plan=qp,
                 dossier=dossier,
                 allowed_sources=allowed_sources,
                 current_draft=draft,
@@ -1265,7 +1253,6 @@ class DailyPipeline:
                 article_id=article_id,
                 learning_plan=lp,
                 teaching_spec=ts,
-                question_plan=qp,
                 dossier=dossier,
                 allowed_sources=allowed_sources,
                 current_draft=draft,
@@ -1278,12 +1265,8 @@ class DailyPipeline:
             self._save_json_artifact(ctx.run_id, "draft_current.json", draft, paths)
             hard_issues = check_draft_hard_gates(
                 draft,
-                qp,
-                article_id=article_id,
-                learning_objectives=lp.learning_objectives,
                 allowed_source_ids=allowed_ids,
                 review_settings=self.settings.review,
-                assessment_settings=self.settings.assessment,
                 forbidden_substrings=forbidden,
             )
             if hard_issues:
@@ -1293,9 +1276,11 @@ class DailyPipeline:
                     draft,
                     learning_plan=lp,
                     teaching_spec=ts,
-                    question_plan=qp,
                     dossier=dossier,
                     allowed_sources=allowed_sources,
+                    focus=survey_summary(ctx.learner_context, cand.discipline_ids).get(
+                        "teaching_focus", []
+                    ),
                     review_round=self.run_store.load_run(ctx.run_id).revision_count + 1,
                     max_review_rounds=self.settings.review.max_revision_rounds,
                 )
@@ -1312,7 +1297,6 @@ class DailyPipeline:
                     candidate=cand,
                     learning_plan=lp,
                     teaching_spec=ts,
-                    question_plan=qp,
                     dossier=dossier,
                     allowed_sources=allowed_sources,
                     current_draft=draft,
@@ -1326,7 +1310,6 @@ class DailyPipeline:
                     article_id=article_id,
                     learning_plan=lp,
                     teaching_spec=ts,
-                    question_plan=qp,
                     dossier=dossier,
                     allowed_sources=allowed_sources,
                     current_draft=draft,
@@ -1383,7 +1366,6 @@ class DailyPipeline:
         draft: DraftArticle,
         lp: LearningPlan,
         ts: TeachingSpec,
-        questions: list[Any],
         article_id: str,
         concept_ids: list[str],
         theory_ids: list[str],
@@ -1438,7 +1420,6 @@ class DailyPipeline:
             sources=sources,
             foundational_source_ids=f_ids,
             evidence_source_ids=e_ids,
-            questions=questions,
             teaching_spec=ts,
             learning_objectives=list(lp.learning_objectives),
             credits=self._remember_article_credits(ctx),
@@ -1458,7 +1439,6 @@ class DailyPipeline:
         ts = TeachingSpec.model_validate(doc["teaching_spec"])
         from cognitive_engine.research.types import ResearchMaterials
 
-        qp = [QuestionPlanItem.model_validate(d) for d in doc["question_plan"]]
         draft = DraftArticle.model_validate(
             self.run_store.load_artifact(ctx.run_id, "draft_final.json")
         )
@@ -1466,13 +1446,6 @@ class DailyPipeline:
             self.run_store.load_artifact(ctx.run_id, "research_materials.json")
         )
         article_id = doc["article_id"]
-        questions = build_final_questions(
-            draft,
-            qp,
-            article_id=article_id,
-            learning_objectives=lp.learning_objectives,
-        )
-
         prov_cids = list(
             dict.fromkeys(
                 make_concept_id(normalize_keyword(n)) for n in draft.core_concept_names[:20]
@@ -1489,7 +1462,6 @@ class DailyPipeline:
             draft=draft,
             lp=lp,
             ts=ts,
-            questions=questions,
             article_id=article_id,
             concept_ids=prov_cids,
             theory_ids=[],

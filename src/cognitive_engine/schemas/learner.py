@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from cognitive_engine.schemas.base import StrictModel
+from cognitive_engine.schemas.survey import SurveyRecord
 
 SHA256_RE = r"^[0-9a-f]{64}$"
 TAG_RE = r"^[a-z][a-z0-9_]{1,63}$"
@@ -62,6 +63,7 @@ class InterestAnchor(StrictModel):
 class LearnerContext(StrictModel):
     """One normalized JSON file; static qualitative context + dynamic calibration."""
 
+    _surveys: list[SurveyRecord] = PrivateAttr(default_factory=list)
     schema_version: Literal[1] = 1
     profile_kind: Literal["normalized_learner_context"] = "normalized_learner_context"
     is_system_inference: Literal[False] = False

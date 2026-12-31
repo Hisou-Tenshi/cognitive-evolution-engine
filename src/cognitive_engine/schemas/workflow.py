@@ -11,7 +11,6 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from cognitive_engine.schemas.article import DraftQuestion
 from cognitive_engine.schemas.base import StrictModel
 from cognitive_engine.schemas.common import ExplorationMode
 from cognitive_engine.schemas.difficulty import TeachingSpec
@@ -294,19 +293,18 @@ class ResearchDossier(StrictModel):
 
 
 class DraftArticle(StrictModel):
-    """Writer draft output before code hard gates, option normalization and shuffling."""
+    """Writer draft output before article validation."""
 
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=80, max_length=400)
     visuals: list[DraftVisual] = Field(default_factory=list, max_length=4)
     body_markdown: str = Field(min_length=200, max_length=40000)
     core_concept_names: list[str] = Field(min_length=1, max_length=12)
-    questions: list[DraftQuestion] = Field(min_length=4, max_length=8)
     revised_learning_plan: LearningPlan | None = Field(
         default=None,
         description=(
             "仅当研究证据表明原学习计划的论点/目标/问题需要修正时，输出完整替换案；"
-            "否则省略。不得借此改变题目数量、题型或维度。"
+            "否则省略。"
         ),
     )
     revised_teaching_spec: TeachingSpec | None = Field(
@@ -334,7 +332,7 @@ class ReviewChecks(StrictModel):
     explains_principles: bool
     not_literature_review: bool
     sources_real_and_cited: bool
-    questions_aligned_with_objectives: bool
+    article_covers_objectives: bool
 
 
 class ReviewIssue(StrictModel):
@@ -344,12 +342,6 @@ class ReviewIssue(StrictModel):
     suggestion: str = Field(default="", max_length=300)
 
 
-class QuestionAlignment(StrictModel):
-    question_id: str = Field(pattern=r"^q[1-8]$")
-    aligned: bool
-    comment: str = Field(default="", max_length=200)
-
-
 class ReviewReport(StrictModel):
     """Reviewer output after code override enforcement."""
 
@@ -357,6 +349,5 @@ class ReviewReport(StrictModel):
     checks: ReviewChecks
     literature_review_tendency: Literal["none", "weak", "medium", "strong"]
     issues: list[ReviewIssue] = Field(default_factory=list, max_length=15)
-    questions_alignment: list[QuestionAlignment] = Field(default_factory=list)
     summary: str = Field(min_length=2, max_length=500)
     code_override_reason: str = Field(default="", max_length=300)

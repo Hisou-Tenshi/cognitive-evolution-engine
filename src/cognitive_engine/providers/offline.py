@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from cognitive_engine.providers.mock import ScriptedMockLLM
-from cognitive_engine.schemas.article import DraftOption, DraftQuestion, QuestionPlanItem
+from cognitive_engine.schemas.article import DraftOption, DraftQuestion
 from cognitive_engine.schemas.common import (
     AbilityDimension,
     ConfidenceBand,
@@ -46,7 +46,6 @@ from cognitive_engine.schemas.workflow import (
     ExplorationDirection,
     ExplorationHints,
     LearningPlan,
-    QuestionAlignment,
     RawCandidateItem,
     ResearchDossier,
     ResearchPlan,
@@ -357,7 +356,6 @@ def make_draft_question(
 
 
 def make_draft(
-    question_plan: Sequence[QuestionPlanItem],
     source_ids: Sequence[str],
     *,
     target_chars: int = 2600,
@@ -387,16 +385,6 @@ def make_draft(
         body += filler
     body = body[: min(target_chars, 11000)]
 
-    qs: list[DraftQuestion] = []
-    for i, item in enumerate(question_plan):
-        dq = make_draft_question(
-            item.question_id, item.question_type, item.dimension, objective_index=i % 3
-        )
-        dq.options = [
-            opt.model_copy(update={"text": f"{item.question_id}-{idx} {opt.text}"})
-            for idx, opt in enumerate(dq.options, start=1)
-        ]
-        qs.append(dq)
     summary = (
         "本文系统解释非平衡涨落棘轮如何把随机热运动转化为定向输运，推导速率不对称与驱动力频率的关系，"
         "说明细致平衡破缺的能量来源，并澄清永动机误解与适用边界条件。"
@@ -408,19 +396,15 @@ def make_draft(
         summary=summary[:380],
         body_markdown=body,
         core_concept_names=["布朗运动", "细致平衡", "势能棘轮"],
-        questions=qs,
     )
 
 
 def make_review_report(
     verdict: str = "pass",
-    question_ids: Sequence[str] = ("q1", "q2", "q3", "q4", "q5", "q6"),
     *,
     failed_check: str | None = None,
     critical: bool = False,
     lit_tendency: str = "none",
-    misaligned_qids: Sequence[str] = (),
-    omit_question: bool = False,
 ) -> ReviewReport:
     checks = {k: True for k in ReviewChecks.model_fields}
     if failed_check:
@@ -435,22 +419,11 @@ def make_review_report(
                 suggestion="重写第三节推导",
             )
         )
-    bad_q = set(misaligned_qids)
-    align = [
-        QuestionAlignment(
-            question_id=qid,
-            aligned=qid not in bad_q,
-            comment="ok" if qid not in bad_q else "题型与目标不符",
-        )
-        for qid in question_ids
-        if not (omit_question and qid == question_ids[0])
-    ]
     return ReviewReport(
         verdict=verdict,  # type: ignore[arg-type]
         checks=ReviewChecks(**checks),
         literature_review_tendency=lit_tendency,  # type: ignore[arg-type]
         issues=issues,
-        questions_alignment=align,
         summary="Mock review report summary with sufficient detail.",
     )
 
@@ -703,19 +676,17 @@ class OfflineMockRouter:
             sids = [s["source_id"] for s in p["verified_sources"]]
             return make_dossier(sids)
         if stage == "writer":
-            qp = [QuestionPlanItem.model_validate(d) for d in p["question_plan"]]
             sids = [s["source_id"] for s in p["allowed_sources"]]
             chars = 800 if n <= self.writer_bad_first else 2700
-            return make_draft(qp, sids, target_chars=chars, marker=f"v{n}")
+            return make_draft(sids, target_chars=chars, marker=f"v{n}")
         if stage == "reviewer":
-            qids = [q["question_id"] for q in p["question_plan"]]
             if self.review_mode == "always_revise":
-                return make_review_report("pass", qids, failed_check="no_factual_errors")
+                return make_review_report("pass", failed_check="no_factual_errors")
             if self.review_mode == "two_revise":
                 if n <= 2:
-                    return make_review_report("revise", qids, misaligned_qids=["q1"])
-                return make_review_report("pass", qids)
-            return make_review_report("pass", qids)
+                    return make_review_report("revise", failed_check="article_covers_objectives")
+                return make_review_report("pass")
+            return make_review_report("pass")
         if stage == "knowledge_updater":
             return make_knowledge_delta()
         raise AssertionError(f"Unexpected LLM stage {stage}")

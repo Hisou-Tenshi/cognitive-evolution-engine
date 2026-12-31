@@ -156,7 +156,9 @@ def validate_public_data_gates(
             elif aid not in theories.theories[tid].article_ids:
                 issues.append(f"{aid}: theory {tid} reverse article_ids missing {aid}")
 
-        # Objective question gates.
+        # Archived quizzes remain readable. New articles use the fixed survey.
+        if not art.questions:
+            continue
         if not (a_cfg.min_count <= len(art.questions) <= a_cfg.max_count):
             issues.append(
                 f"{aid}: question count {len(art.questions)} outside "

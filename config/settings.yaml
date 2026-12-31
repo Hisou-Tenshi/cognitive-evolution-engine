@@ -103,6 +103,7 @@ candidates:
 planner:
   max_replan: 1
 
+# Legacy quiz settings for archived articles and v1 submissions.
 assessment:
   min_count: 4
   max_count: 8

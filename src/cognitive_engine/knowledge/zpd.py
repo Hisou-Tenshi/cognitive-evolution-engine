@@ -129,7 +129,27 @@ def build_teaching_spec(
     if learner_hints is not None and learner_hints.samples > 0:
         knowledge = learner_hints.knowledge
         language = learner_hints.language
-        if knowledge is not None:
+        if learner_hints.depth is not None:
+            # Self-reported challenge and requested depth are independent axes.
+            depth = learner_hints.depth
+            understood = learner_hints.understanding or 3
+            familiar = learner_hints.familiarity or 3
+            if (
+                understood <= 2.5
+                or familiar <= 2
+                or (knowledge and knowledge >= 4 and understood < 4)
+            ):
+                prereq_depth = min(prereq_depth, 2)
+                concept_intro_rate = min(concept_intro_rate, 3)
+            elif familiar >= 4 and understood >= 4:
+                prereq_depth = max(prereq_depth, 3)
+            if depth >= 3.5 and understood >= 3.5:
+                derivation_depth = min(5, derivation_depth + 1)
+            elif depth <= 2.5:
+                derivation_depth = max(1, derivation_depth - 1)
+            if language and language >= LANGUAGE_HARD_THRESHOLD:
+                plain_emphasis = True
+        elif knowledge is not None:
             if knowledge >= KNOWLEDGE_VERY_HARD_THRESHOLD:
                 concept_intro_rate = min(concept_intro_rate, 2)
                 prereq_depth = 1  # 1 = most detailed prerequisite explanation
@@ -143,7 +163,7 @@ def build_teaching_spec(
             elif knowledge <= KNOWLEDGE_EASY_THRESHOLD:
                 concept_intro_rate = min(5, max(concept_intro_rate, 3))
                 prereq_depth = max(prereq_depth, 3)
-        if language is not None:
+        if learner_hints.depth is None and language is not None:
             if language >= LANGUAGE_VERY_HARD_THRESHOLD:
                 plain_emphasis = True
                 concept_intro_rate = min(concept_intro_rate, 2)

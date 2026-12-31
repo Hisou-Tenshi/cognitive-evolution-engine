@@ -10,7 +10,6 @@ from cognitive_engine.agents.base import AgentStage, ClientFactory
 from cognitive_engine.core.budget import BudgetGuard
 from cognitive_engine.core.config import Settings
 from cognitive_engine.core.context import ContextAssembler
-from cognitive_engine.schemas.article import QuestionPlanItem
 from cognitive_engine.schemas.difficulty import TeachingSpec
 from cognitive_engine.schemas.exploration import TopicCandidate
 from cognitive_engine.schemas.learner import LearnerContext
@@ -23,7 +22,7 @@ from cognitive_engine.schemas.workflow import (
 )
 
 INSTRUCTION_WRITE = (
-    "请撰写一篇中文博物科普及配套客观题，输出 DraftArticle，"
+    "请撰写一篇中文博物科普，不出题或生成问卷，输出 DraftArticle，"
     "让聪明、好奇但不是同行的读者弄懂一件事物或现象。"
     "开场对象从学习计划中选：围绕 core_thesis 指向的谜，"
     "从 core_questions 首个问题所落的具体对象或反常现象写起，"
@@ -33,22 +32,16 @@ INSTRUCTION_WRITE = (
     "数字只在能改变理解时才写，并换成可感的尺度。"
     "硬性要求：正文 body_markdown 字数（字符数）必须落在 length_bounds_chars 范围内；"
     "正文中用 [^src_xxxxxxxxxxxx] 格式引用 allowed_sources 中真实存在的 source_id（严禁编造）；"
-    "每道题目 question_id、question_type、dimension 必须与 question_plan 完全一致；"
-    "single_choice 恰好 4 个选项且 1 个正确，multiple_choice 4~5 个选项且正确数在 2~选项数-1；"
-    "正确项 misconception 必须为 null，每个干扰项必须写非空 misconception；每个选项 note 4~300 字；"
-    "explanation 20~500 字且写清机制原理；objective_index 必须在 0..len(learning_objectives)-1 内。"
-    "题目考机制的理解与迁移，包括解释为什么、用到新情境、识破误解；不考实验数值、样本量、统计指标或谁在哪年发现。"
     "难度与表达严格按 TeachingSpec 六维、intuition_anchors、misconceptions_to_preempt、"
     "prerequisites_to_bridge 和 plain_language_emphasis 执行。严禁写成文献综述或低配论文。"
     "如果 dossier 或 allowed_sources 显示原 learning_plan 的 core_thesis / learning_objectives /"
     " core_questions 预设了证据未闭合的因果链，或教学规格本身与证据边界冲突，不要照抄："
     "请在 revised_learning_plan 输出完整的修正案，并在 revised_teaching_spec（如需要）输出"
-    "完整的教学规格修正案，让标题、摘要、正文、核心概念、学习目标与全部题解一致；"
+    "完整的教学规格修正案，让标题、摘要、正文、核心概念、学习目标一致；"
     "若 teaching_spec 的锚点、误区、先修提示把尚未证实的机制、内部过程或预测当成定论，"
     "或把相关性、排除单一替代因素、个别实验误当成因果或普遍证明，"
     "不要为了满足它而写入不实内容：以证据边界为准，修订时必须用 revised_teaching_spec"
-    "删除该误导项或改成证据允许的表述，并同步正文与题目；锚点是教学建议，不是必须保留的事实。"
-    "题号/题型/维度仍须遵守 question_plan，objective_index 可按修正后的学习目标调整。"
+    "删除该误导项或改成证据允许的表述，并同步正文；锚点是教学建议，不是必须保留的事实。"
     "没有需要就省略。"
 )
 INSTRUCTION_REVISE = (
@@ -64,18 +57,18 @@ INSTRUCTION_REVISE = (
     "或超出已核验来源，证据边界优先于 teaching_spec："
     "不要照抄、强行保留或为了守住它而含糊其辞，也不要换成另一个同样没有依据的机制；"
     "必须在 revised_teaching_spec 给出完整修正案（删去误导项或改成证据允许的表述），"
-    "并让正文与全部题解按修正后的规格保持一致。Anchor 是教学建议，不是必须逐条照搬的证明义务。"
+    "并让正文按修正后的规格保持一致。Anchor 是教学建议，不是必须逐条照搬的证明义务。"
     "所有修改必须联动标题、核心论点、摘要、学习目标、"
-    "选择题选项与答案、逐项解析和总结，不得只在文末加免责声明而留下前后矛盾。"
+    "总结，不得只在文末加免责声明而留下前后矛盾。"
     "不要新增没有 allowed_sources 摘录直接支撑的机制或预测。仍然必须满足全部字数、引用白名单、"
-    "question_plan 一致性、选项与 misconception 规则以及 TeachingSpec 要求。"
+    "TeachingSpec 要求。"
     "提交前做两遍自检：第一遍把 review_report.issues 每条与改后文本逐项对应，确认全部真正解决；"
-    "第二遍核对正文、题面、答案、选项注释与解析是否互相一致，且仍覆盖全部学习目标和先修桥接，"
+    "第二遍核对正文、摘要与结论是否互相一致，且仍覆盖全部学习目标和先修桥接，"
     "没有因为修订而变短、变泛、丢掉已通过的要点或引入新的绝对化说法。"
     "特别地，如果 review_report 指出原 learning_plan 的 core_thesis、learning_objectives、"
     "core_questions 或教学规格本身把假说写成定论或超出证据，必须在本次修订输出完整的"
     " revised_learning_plan / revised_teaching_spec 修正案（不是另写一份不相关的计划），"
-    "并同步调整标题、摘要、正文、核心概念、全部题目的选项/答案/解析与 objective_index；"
+    "并同步调整标题、摘要、正文、核心概念；"
     "审查会以修订后的计划与规格检查整篇草稿。重新写一个证据所能承担的论点是被允许且必要的，"
     "不要为了保留旧标题或旧论点而只加限定词。即使报告没有直接点名规格，只要你为了让步"
     "而无法继续遵守某条锚点、误区或先修提示，也必须提交 revised_teaching_spec 删除或修正它。"
@@ -104,8 +97,8 @@ INSTRUCTION_RECALIBRATE_PLAN = (
     "（目标 60~110 字符）；只写一个学习结果，不要把审稿意见整段或多项解释挤进同一条。"
     "core_questions 每条 5~150 字符，causal_chain_sketch 不超过 500 字符；"
     "输出前逐条数长度，超长的改短，重复的合并或替换。"
-    "遵守 LearningPlan、TeachingSpec 的全部长度、数量、唯一性与枚举约束；不要改变候选主题标签、"
-    "question_plan 的题型/维度，也不要输出 Markdown 或解释文字。"
+    "遵守 LearningPlan、TeachingSpec 的全部长度、数量、唯一性与枚举约束；不要改变候选主题标签，"
+    "也不要输出 Markdown 或解释文字。"
 )
 
 
@@ -135,7 +128,6 @@ class WriterAgent(AgentStage):
         article_id: str,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         learner_context: LearnerContext | None = None,
@@ -145,7 +137,6 @@ class WriterAgent(AgentStage):
             article_id=article_id,
             learning_plan=learning_plan,
             teaching_spec=teaching_spec,
-            question_plan=question_plan,
             dossier=dossier,
             allowed_sources=allowed_sources,
             learner_context=learner_context,
@@ -159,7 +150,6 @@ class WriterAgent(AgentStage):
         article_id: str,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         current_draft: DraftArticle,
@@ -171,7 +161,6 @@ class WriterAgent(AgentStage):
             article_id=article_id,
             learning_plan=learning_plan,
             teaching_spec=teaching_spec,
-            question_plan=question_plan,
             dossier=dossier,
             allowed_sources=allowed_sources,
             current_draft=current_draft,
@@ -187,7 +176,6 @@ class WriterAgent(AgentStage):
         article_id: str,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         current_draft: DraftArticle,
@@ -204,7 +192,6 @@ class WriterAgent(AgentStage):
             article_id=article_id,
             learning_plan=learning_plan,
             teaching_spec=teaching_spec,
-            question_plan=question_plan,
             dossier=dossier,
             allowed_sources=allowed_sources,
             current_draft=current_draft,

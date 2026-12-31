@@ -1,0 +1,46 @@
+{% macro scale(key, labels) -%}
+<div class="survey-scale">
+  {% for label in labels %}
+  <label><input type="radio" name="{{ key }}" value="{{ loop.index }}"><span><b>{{ loop.index }}</b>{{ label }}</span></label>
+  {% endfor %}
+</div>
+{%- endmacro %}
+{% macro choice(key, value, label) -%}
+<label><input type="checkbox" name="{{ key }}" value="{{ value }}"><span>{{ label }}</span></label>
+{%- endmacro %}
+<h2 class="block-title" id="survey-heading">读后反馈 <span class="block-title-en" lang="en">Reading notes</span></h2>
+<p class="section-note">自愿填写，没有标准答案。草稿留在本机，只有主动提交才会发送。</p>
+<form id="reading-survey" autocomplete="off">
+  {% for key, row in article.survey.scales.items() %}
+  <fieldset class="survey-item">
+    <legend><b>0{{ loop.index }}</b>{{ row[0] }}</legend>
+    {% if key == 'familiarity' %}
+    {% for d in article.discipline_tags %}
+    <fieldset class="survey-domain"><legend>{{ d.name }}</legend>{{ scale("domain-" ~ d.id, row[1:]) }}</fieldset>
+    {% endfor %}
+    {% else %}
+    {{ scale(key, row[1:]) }}
+    {% endif %}
+  </fieldset>
+  {% endfor %}
+  <fieldset class="survey-item survey-multi">
+    <legend><b>08</b>这篇文章有哪些值得改进的地方？<small>多选</small></legend>
+    {{ choice('issues', 'none', '没有特别需要指出的问题') }}
+    {% for group, choices in article.survey.issues.items() %}
+    <div class="survey-group"><strong>{{ group }}</strong><div>
+      {% for value, label in choices.items() %}{{ choice('issues', value, label) }}{% endfor %}
+    </div></div>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="survey-item survey-multi">
+    <legend><b>09</b>读完后，你的认识发生了哪些变化？<small>多选</small></legend>
+    <div class="survey-changes">
+      {% for value, label in article.survey.changes.items() %}{{ choice('changes', value, label) }}{% endfor %}
+      {{ choice('changes', 'none', '没有明显的认知变化') }}
+    </div>
+  </fieldset>
+  <div class="survey-end">
+    <span id="survey-status" role="status"></span>
+    <button type="reset">清空本机草稿</button>
+  </div>
+</form>

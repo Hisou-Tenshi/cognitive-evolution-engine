@@ -63,8 +63,13 @@ class ResearcherAgent(AgentStage):
         self._search_providers = search_providers
         self._http_client = http_client
 
-    def plan_research(self, candidate: TopicCandidate, learning_plan: LearningPlan) -> ResearchPlan:
+    def plan_research(
+        self, candidate: TopicCandidate, learning_plan: LearningPlan, *, focus: Sequence[str] = ()
+    ) -> ResearchPlan:
         payload = self.context.research_plan_context(candidate, learning_plan)
+
+        if any(x in focus for x in ("事实存疑", "证据不足", "推论过度")):
+            payload["verification_focus"] = "优先交叉核验核心事实、数值、因果证据及推论边界。"
 
         def _clean(plan: BaseModel) -> ResearchPlan:
             assert isinstance(plan, ResearchPlan)

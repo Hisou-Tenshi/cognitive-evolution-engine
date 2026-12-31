@@ -15,7 +15,6 @@ from tests.workflow_helpers import (
 from cognitive_engine.agents.reviewer import INSTRUCTION_REVIEW, ReviewerAgent
 from cognitive_engine.core.budget import BudgetGuard, BudgetLimits
 from cognitive_engine.core.config import Settings
-from cognitive_engine.knowledge.question_plan import generate_question_plan
 from cognitive_engine.providers.mock import ScriptedMockLLM
 
 
@@ -35,7 +34,7 @@ def test_reviewer_prompt_has_explicit_no_defensive_hard_constraint(repo_root: Pa
     ):
         assert pattern in reviewer
     # Own output fields covered, not just writer suggestions.
-    for field in ("`summary`", "`description`", "`suggestion`", "`questions_alignment.comment`"):
+    for field in ("`summary`", "`description`", "`suggestion`"):
         assert field in reviewer
 
 
@@ -59,12 +58,10 @@ def test_reviewer_instruction_and_assembled_system_prompt(
     assert "严禁任何防御性措辞" in INSTRUCTION_REVIEW
     assert "严禁提出任何要求正文增加防御性表达的建议" in INSTRUCTION_REVIEW
 
-    question_plan = generate_question_plan("no-defensive-test", settings.assessment, count=6)
     source_ids = ["src_000000000001", "src_000000000002"]
     dossier = make_dossier(source_ids)
-    draft = make_draft(question_plan, source_ids)
-    qids = [q.question_id for q in question_plan]
-    report = make_review_report("pass", qids)
+    draft = make_draft(source_ids)
+    report = make_review_report("pass")
     allowed_sources = [
         {
             "source_id": sid,
@@ -91,7 +88,6 @@ def test_reviewer_instruction_and_assembled_system_prompt(
         draft,
         learning_plan=make_learning_plan(),
         teaching_spec=make_teaching_spec(),
-        question_plan=question_plan,
         dossier=dossier,
         allowed_sources=allowed_sources,
         review_round=1,

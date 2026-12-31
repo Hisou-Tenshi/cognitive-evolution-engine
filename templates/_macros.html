@@ -147,56 +147,6 @@
 <p class="coverage-key"><span class="key-swatch" aria-hidden="true"></span> 横条长度为长期等效篇数（以当前最大值为满格）。目标长期占比见每行数字。</p>
 {%- endmacro %}
 
-{% macro quiz_item(q, article_id) -%}
-<fieldset class="quiz-item" data-question-id="{{ q.question_id }}">
-  <legend class="quiz-legend">
-    <span class="quiz-number">第 {{ q.number }} 题</span>
-    <span class="quiz-type">{{ q.type_label }}</span>
-    <span class="quiz-dim">{{ q.dimension_label }}</span>
-  </legend>
-
-  <p class="quiz-question">{{ q.question }}</p>
-
-  <div class="quiz-options">
-    {% for opt in q.options %}
-    <label class="quiz-option">
-      <input type="{{ 'checkbox' if q.is_multiple else 'radio' }}" name="answer-{{ q.question_id }}" value="{{ opt.option_id }}" data-role="option" data-correct="{{ 'true' if opt.is_correct else 'false' }}">
-      <span class="quiz-option-key" aria-hidden="true">{{ opt.letter }}</span>
-      <span class="quiz-option-text">{{ opt.text }}</span>
-    </label>
-    {% endfor %}
-  </div>
-
-  <div class="confidence">
-    <p class="confidence-title" id="confidence-title-{{ q.question_id }}">这道题，你的把握程度</p>
-    <div class="confidence-options" role="radiogroup" aria-labelledby="confidence-title-{{ q.question_id }}">
-      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="sure" data-role="confidence" checked><span>正常作答</span></label>
-      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="guessing" data-role="confidence"><span>拿不准</span></label>
-      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unreadable" data-role="confidence"><span>完全不会：读不懂</span></label>
-      <label class="confidence-option"><input type="radio" name="confidence-{{ q.question_id }}" value="unknown_unsolvable" data-role="confidence"><span>完全不会：解不出</span></label>
-    </div>
-    <p class="confidence-hint">拿不准时可以保留答案。选择“完全不会”会清空本题选项。</p>
-  </div>
-
-  <p class="quiz-item-check" data-role="item-result" hidden></p>
-
-  <div class="answer-analysis" data-role="analysis" hidden>
-    <div class="analysis-body">
-      <p class="correct-answer">正确答案：<span data-role="correct-letters">{{ q.correct_letters|join('、') }}</span></p>
-      <ul class="option-note-list">
-        {% for opt in q.options %}
-        <li class="option-note{% if opt.is_correct %} is-correct{% endif %}{% if opt.misconception %} is-misconception{% endif %}" data-option-id="{{ opt.option_id }}" data-correct="{{ 'true' if opt.is_correct else 'false' }}">
-          <span class="option-note-key" data-role="note-letter">{{ opt.letter }}.</span>
-          <span class="option-note-text">{{ opt.note }}{% if opt.is_correct %} <strong>（正确）</strong>{% endif %}{% if opt.misconception %} <span class="misconception">常见误区：{{ opt.misconception }}</span>{% endif %}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      <p class="analysis-explain"><strong>整题解析：</strong>{{ q.explanation }}</p>
-    </div>
-  </div>
-</fieldset>
-{%- endmacro %}
-
 {% macro source_item(src, index) -%}
 <li class="source-item" id="source-{{ src.source_id }}">
   <span class="source-num num" aria-hidden="true">[{{ index }}]</span>

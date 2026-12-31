@@ -144,7 +144,27 @@ Checks, in order: method (`405`) → `Origin` present (`403 origin_required`) an
 by reading the stream, regardless of `Content-Length`) → valid JSON (`400 invalid_json`) → schema
 (`422 validation_failed` with `issues`).
 
-Request body must match `FeedbackSubmission` from `src/cognitive_engine/schemas/feedback.py`
+Current pages send a [v2 survey](../schemas/survey_submission.schema.json). The Worker and
+Python package share [the same choices](../src/cognitive_engine/schemas/survey.json).
+Each rating is an integer from 1 to 5. Include one familiarity rating per article discipline.
+The ingestion workflow verifies the exact set against the public article. Each multiselect
+must be nonempty and unique, with `none` allowed only by itself. Include a timezone.
+
+```json
+{
+  "format_version": 2,
+  "article_id": "20261231-rumen-seaweed-methane-inhibition",
+  "exported_at": "2026-12-31T08:30:00Z",
+  "survey": {
+    "familiarity": {"agriculture_food_veterinary": 2, "math_natural_sciences": 4},
+    "knowledge": 4, "language": 3, "understanding": 4,
+    "gain": 4, "depth": 5, "curiosity": 5,
+    "issues": ["none"], "changes": ["principles", "connections"]
+  }
+}
+```
+
+Archived quiz submissions still use `FeedbackSubmission` from `src/cognitive_engine/schemas/feedback.py`
 (`extra="forbid"`, whitespace-stripped):
 
 ```jsonc

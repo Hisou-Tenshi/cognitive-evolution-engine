@@ -30,7 +30,8 @@ from cognitive_engine.schemas.feedback import (
     FeedbackRecord,
     FeedbackSubmission,
 )
-from cognitive_engine.utils.jsonio import atomic_write_json, read_json
+from cognitive_engine.schemas.survey import SurveyRecord, SurveySubmission
+from cognitive_engine.utils.jsonio import atomic_write_json, hash_object, read_json
 from cognitive_engine.utils.locking import FileLock
 from cognitive_engine.utils.time import utc_now_iso
 
@@ -78,6 +79,39 @@ class FeedbackStore:
         if not self.records_dir.is_dir():
             return []
         return sorted(p.stem for p in self.records_dir.glob("*.json") if _FB_ID_RE.match(p.stem))
+
+    def submit_survey(
+        self,
+        submission: SurveySubmission,
+        article: Article,
+        *,
+        source: Literal["web_export", "cli"] = "web_export",
+    ) -> tuple[SurveyRecord, bool]:
+        if submission.article_id != article.article_id or set(submission.survey.familiarity) != set(
+            article.discipline_ids
+        ):
+            raise SchemaValidationError("Survey must cover exactly the article's disciplines")
+        content = submission.model_dump(mode="json", exclude={"exported_at"})
+        feedback_id = "fb_" + hash_object(content)[:16]
+        path = self.feedback_dir / "surveys" / f"{article.article_id}.json"
+        with FileLock(self.lock_path):
+            if path.is_file():
+                previous = SurveyRecord.model_validate(read_json(path))
+                if (
+                    previous.feedback_id == feedback_id
+                    and previous.weights == article.discipline_weights
+                ):
+                    return previous, False
+            record = SurveyRecord(
+                feedback_id=feedback_id,
+                article_id=article.article_id,
+                received_at=utc_now_iso(),
+                weights=article.discipline_weights,
+                survey=submission.survey,
+                source=source,
+            )
+            atomic_write_json(path, record, private=True)
+            return record, True
 
     def submit(
         self,

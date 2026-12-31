@@ -73,7 +73,7 @@ def main() -> int:
                 rel = link[len(args.base_path.rstrip("/")) :] if args.base_path else link
                 resp = client.get(f"{base}{rel}")
                 print(f"文章详情: {resp.status_code} {rel}")
-                assert resp.status_code == 200 and 'id="quiz-root"' in resp.text
+                assert resp.status_code == 200 and 'id="survey-root"' in resp.text
             for asset in [
                 "/static/css/style.css",
                 "/static/js/site.js",

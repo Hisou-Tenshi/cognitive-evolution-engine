@@ -21,6 +21,7 @@ from cognitive_engine.publishing.markdown_render import (
     render_visuals,
 )
 from cognitive_engine.schemas.article import Article
+from cognitive_engine.schemas.survey import SURVEY
 from cognitive_engine.selection.coverage import compute_coverage
 from cognitive_engine.selection.taxonomy import Taxonomy
 from cognitive_engine.utils.time import utc_now_iso
@@ -30,11 +31,6 @@ MODE_LABELS = {
     "adjacent": "邻近拓展",
     "interdisciplinary": "跨学科",
     "frontier": "前沿探索",
-}
-DIMENSION_LABELS = {
-    "concept": "概念理解",
-    "mechanism": "机制理解",
-    "transfer": "迁移应用",
 }
 SOURCE_KIND_LABELS = {
     "textbook_course": "教材/课程",
@@ -213,7 +209,6 @@ class SiteRenderer:
             "minutes": _reading_minutes(article),
             "publish_date": article.publish_date,
             "url": self._article_url(article),
-            "question_count": len(article.questions),
             "discipline_ids": list(article.discipline_ids),
             "keywords": list(article.keywords),
             "mode_label": MODE_LABELS.get(
@@ -238,34 +233,6 @@ class SiteRenderer:
             "verified_doi": bool(src.verified_doi),
             "url_reachable": bool(src.url_reachable),
             "used_for": src.used_for,
-        }
-
-    def _question_view(self, q: Any) -> dict[str, Any]:
-        correct_ids = set(q.correct_option_ids)
-        options: list[dict[str, Any]] = []
-        for idx, opt in enumerate(q.options):
-            options.append(
-                {
-                    "option_id": opt.option_id,
-                    "letter": _LETTERS[idx] if idx < len(_LETTERS) else str(idx + 1),
-                    "text": opt.text,
-                    "is_correct": opt.option_id in correct_ids,
-                    "note": opt.note,
-                    "misconception": opt.misconception,
-                }
-            )
-        is_multiple = q.question_type.value == "multiple_choice"
-        return {
-            "question_id": q.question_id,
-            "number": int(q.question_id[1:]) if q.question_id[1:].isdigit() else 0,
-            "is_multiple": is_multiple,
-            "type_label": "多选题（全部选对得分）" if is_multiple else "单选题",
-            "dimension_label": DIMENSION_LABELS.get(q.dimension.value, q.dimension.value),
-            "question": q.question,
-            "options": options,
-            "correct_letters": [o["letter"] for o in options if o["is_correct"]],
-            "correct_texts": [o["text"] for o in options if o["is_correct"]],
-            "explanation": q.explanation,
         }
 
     def _article_detail_view(
@@ -323,7 +290,7 @@ class SiteRenderer:
             "concepts": concept_views,
             "sources_foundational": foundational,
             "sources_evidence": evidence,
-            "questions": [self._question_view(q) for q in article.questions],
+            "survey": SURVEY,
             "prev_article": (
                 {
                     "title": prev_article.title,

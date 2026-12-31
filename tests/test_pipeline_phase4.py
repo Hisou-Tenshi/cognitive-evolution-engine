@@ -40,7 +40,6 @@ from cognitive_engine.feedback.store import FeedbackStore
 from cognitive_engine.knowledge.articles import ArticleStore
 from cognitive_engine.knowledge.store import KnowledgeStore
 from cognitive_engine.providers.mock import HashingMockEmbedding, ScriptedMockLLM
-from cognitive_engine.schemas.article import QuestionPlanItem
 from cognitive_engine.schemas.common import (
     DAILY_STAGE_NAMES,
     DedupCategory,
@@ -192,20 +191,19 @@ class MockRouter:
             sids = [s["source_id"] for s in p["verified_sources"]]
             return make_dossier(sids)
         if stage == "writer":
-            qp = [QuestionPlanItem.model_validate(d) for d in p["question_plan"]]
+            assert "question_plan" not in p
             sids = [s["source_id"] for s in p["allowed_sources"]]
             chars = 800 if n <= self.writer_bad_first else 2700
-            return make_draft(qp, sids, target_chars=chars, marker=f"v{n}")
+            return make_draft(sids, target_chars=chars, marker=f"v{n}")
         if stage == "reviewer":
-            qids = [q["question_id"] for q in p["question_plan"]]
             if self.review_mode == "always_revise":
                 # Claim pass, but failed check forces code override to revise.
-                return make_review_report("pass", qids, failed_check="no_factual_errors")
+                return make_review_report("pass", failed_check="no_factual_errors")
             if self.review_mode == "two_revise":
                 if n <= 2:
-                    return make_review_report("revise", qids, misaligned_qids=["q1"])
-                return make_review_report("pass", qids)
-            return make_review_report("pass", qids)
+                    return make_review_report("revise", failed_check="article_covers_objectives")
+                return make_review_report("pass")
+            return make_review_report("pass")
         if stage == "knowledge_updater":
             return make_knowledge_delta()
         raise AssertionError(f"Unexpected LLM stage {stage}")
@@ -301,6 +299,7 @@ def _assert_run_invariants(public_repo_dir: Path, run_dir: Path, state: dict[str
     regs = ConceptRegistry.model_validate(
         json.loads((run_dir / "artifacts" / "staged_concepts.json").read_text("utf-8"))
     )
+    assert art.questions == []
     assert all(cid in regs.concepts for cid in art.concept_ids)
     assert art.foundational_source_ids and art.evidence_source_ids
     assert set(art.foundational_source_ids).isdisjoint(art.evidence_source_ids)
@@ -468,10 +467,9 @@ def test_hard_gate_and_llm_two_revision_rounds_then_pass(
     def _two_review_handle(call_index, stage, messages, response_model):
         if stage == "reviewer":
             rev_seen["n"] += 1
-            qids = [q["question_id"] for q in user_json(messages)["question_plan"]]
             if rev_seen["n"] == 1:
-                return make_review_report("revise", qids, failed_check="explains_principles")
-            return make_review_report("pass", qids)
+                return make_review_report("revise", failed_check="explains_principles")
+            return make_review_report("pass")
         return orig_handle(call_index, stage, messages, response_model)
 
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
@@ -542,10 +540,9 @@ def test_writer_plan_amendment_reaches_reviewer_and_persists(
             return draft
         if stage == "reviewer":
             seen["reviewer"].append(payload["core_thesis"])
-            qids = [q["question_id"] for q in payload["question_plan"]]
             if len(seen["reviewer"]) == 1:
-                return make_review_report("revise", qids, failed_check="no_factual_errors")
-            return make_review_report("pass", qids)
+                return make_review_report("revise", failed_check="no_factual_errors")
+            return make_review_report("pass")
         return orig_handle(call_index, stage, messages, response_model)
 
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
@@ -592,8 +589,7 @@ def test_forced_plan_recalibration_before_revision_persists_and_reaches_reviewer
             plan = make_learning_plan().model_copy(update={"core_thesis": revised_thesis})
             return PlanAmendment(learning_plan=plan, teaching_spec=make_teaching_spec())
         if stage == "reviewer" and len(seen["reviewer"]) == 1:
-            qids = [q["question_id"] for q in payload["question_plan"]]
-            return make_review_report("revise", qids, failed_check="no_factual_errors")
+            return make_review_report("revise", failed_check="no_factual_errors")
         return orig_handle(call_index, stage, messages, response_model)
 
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
@@ -676,9 +672,8 @@ def test_later_review_conflict_forces_recalibration_after_initial_calibration(
             seen["writer_theses"].append(payload["core_thesis"])
         if stage == "reviewer":
             seen["reviewer_anchors"].append(list(payload["teaching_spec"]["intuition_anchors"]))
-            qids = [q["question_id"] for q in payload["question_plan"]]
             if len(seen["reviewer_anchors"]) <= 2:
-                report = make_review_report("revise", qids)
+                report = make_review_report("revise")
                 issue = ReviewIssue(
                     severity="major",
                     category="临界夜长与计时机制",
@@ -686,7 +681,7 @@ def test_later_review_conflict_forces_recalibration_after_initial_calibration(
                     suggestion="用沙漏只说明如何读响应门槛，并说明内部计时机制仍未获验证。",
                 )
                 return report.model_copy(update={"issues": [issue]})
-            return make_review_report("pass", qids)
+            return make_review_report("pass")
         return orig_handle(call_index, stage, messages, response_model)
 
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
@@ -713,8 +708,7 @@ def test_later_review_conflict_forces_recalibration_after_initial_calibration(
 
 
 def test_plan_conflict_detector_targets_content_review_plan_issues() -> None:
-    qids = ["q1", "q2", "q3", "q4", "q5", "q6"]
-    base = make_review_report("revise", qids)
+    base = make_review_report("revise")
     spec_issue = ReviewIssue(
         severity="minor",
         category="教学提示超出证据",
@@ -761,7 +755,7 @@ def test_plan_conflict_detector_targets_content_review_plan_issues() -> None:
         )
     )
     assert not review_requires_plan_recalibration(
-        make_review_report("pass", qids).model_copy(update={"issues": [spec_issue]})
+        make_review_report("pass").model_copy(update={"issues": [spec_issue]})
     )
 
 
@@ -826,10 +820,9 @@ def test_writer_can_replace_conflicting_teaching_spec_and_reviewer_sees_revision
         if stage == "writer" and seen["reviewer_anchors"]:
             return result.model_copy(update={"revised_teaching_spec": safe_spec})
         if stage == "reviewer":
-            qids = [q["question_id"] for q in payload["question_plan"]]
             if len(seen["reviewer_anchors"]) == 1:
-                return make_review_report("revise", qids, failed_check="no_factual_errors")
-            return make_review_report("pass", qids)
+                return make_review_report("revise", failed_check="no_factual_errors")
+            return make_review_report("pass")
         return result
 
     pipe = make_pipeline(settings, public_repo_dir, private_state_dir, router)
@@ -1234,3 +1227,32 @@ def test_agent_resume_reuses_writer_after_reviewer_failure(
     assert result.status == RunStatus.COMPLETED, result.error_summary
     assert router.history == ["reviewer", "knowledge_updater"]
     assert result.llm_calls == out.llm_calls + 2
+
+
+def test_survey_reaches_teaching_and_review_only(
+    settings, public_repo_dir, private_state_dir, seeded_public
+):
+    from tests.test_reading_survey import DOMAINS, submission
+
+    article = make_article(article_id="20261231-cow", discipline_ids=DOMAINS)
+    record, _ = FeedbackStore(private_state_dir, public_repo_dir).submit_survey(
+        submission(issues=["overclaim"]), article
+    )
+    payloads = {}
+
+    class SurveyRouter(MockRouter):
+        def _handle(self, call_index, stage, messages, response_model):
+            payloads.setdefault(stage, []).append(user_json(messages))
+            return super()._handle(call_index, stage, messages, response_model)
+
+    pipe = make_pipeline(settings, public_repo_dir, private_state_dir, SurveyRouter())
+    assert pipe.run(target_date=DATE, dry_run=True).status == RunStatus.COMPLETED
+    assert record.feedback_id not in json.dumps(payloads)
+    for stage in ("explorer_hints", "explorer_candidates", "value_assess", "dedup_judge"):
+        assert "reading_survey" not in json.dumps(payloads[stage])
+    assert any(p.get("learner_context", {}).get("reading_survey") for p in payloads["zpd"])
+    summary = payloads["learning_plan"][0]["reading_survey"]
+    assert summary["scores"]["curiosity"] == 5
+    assert payloads["writer"][0]["learner_context"]["reading_survey"] == summary
+    assert "推论过度" in payloads["reviewer"][0]["teaching_focus"]
+    assert "推论边界" in payloads["research_plan"][0]["verification_focus"]

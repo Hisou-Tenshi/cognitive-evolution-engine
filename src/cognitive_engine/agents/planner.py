@@ -164,6 +164,7 @@ class PlannerAgent(AgentStage):
         exploration_score: float,
         teaching_spec: TeachingSpec,
         zpd_report: ZPDReport | None,
+        survey: dict | None = None,
     ) -> LearningPlan:
         payload = self.context.learning_plan_context(
             candidate,
@@ -171,6 +172,8 @@ class PlannerAgent(AgentStage):
             teaching_spec=teaching_spec,
             zpd_report=zpd_report,
         )
+        if survey:
+            payload["reading_survey"] = survey
         return self.run_structured(
             "learning_plan",
             "planner",

@@ -37,6 +37,7 @@ from cognitive_engine.schemas.runtime import (
     RunStatePointer,
     StageState,
 )
+from cognitive_engine.schemas.survey import SurveyRecord, SurveySubmission
 from cognitive_engine.schemas.taxonomy import DisciplinesFile
 from cognitive_engine.schemas.workflow import (
     CandidateBatch,
@@ -74,6 +75,8 @@ EXPORTED_MODELS: tuple[tuple[str, type[BaseModel]], ...] = (
     ("embedding_manifest.schema.json", EmbeddingManifest),
     ("recall_packet.schema.json", RecallPacket),
     ("domain_profiles.schema.json", DomainProfileStore),
+    ("survey_submission.schema.json", SurveySubmission),
+    ("survey_record.schema.json", SurveyRecord),
     ("feedback_submission.schema.json", FeedbackSubmission),
     ("feedback_record.schema.json", FeedbackRecord),
     ("learner_context.schema.json", LearnerContext),

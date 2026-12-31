@@ -10,7 +10,6 @@ from cognitive_engine.agents.base import AgentStage, ClientFactory
 from cognitive_engine.core.budget import BudgetGuard
 from cognitive_engine.core.config import Settings
 from cognitive_engine.core.context import ContextAssembler
-from cognitive_engine.schemas.article import QuestionPlanItem
 from cognitive_engine.schemas.difficulty import TeachingSpec
 from cognitive_engine.schemas.workflow import (
     DraftArticle,
@@ -22,11 +21,9 @@ from cognitive_engine.schemas.workflow import (
 INSTRUCTION_REVIEW = (
     "请对草稿做严格审稿并输出 ReviewReport。checks 12 项全部通过才为 true；"
     "literature_review_tendency 评估是否退化为文献综述（strong=罗列观点缺乏机制推导，一票否决）；"
-    "questions_alignment 必须覆盖全部 question_id，aligned 表示该题"
-    "题型与维度符合计划且考察了对应学习目标、干扰项有区分度、预生成解析准确；"
     "任何 critical issue 或任一 check=false 都会导致代码强制 verdict=revise。"
     "请优先给出可操作、具体的修改建议（suggestion）。"
-    "硬约束：严禁任何防御性措辞——summary、issues（description/suggestion）与 comment 直接说清"
+    "硬约束：严禁任何防御性措辞——summary、issues（description/suggestion） 直接说清"
     "问题、证据依据与具体改法，不叠免责声明、不反复让步限定（不用“这并不意味着”“尚不能证明”"
     "“仍需更多研究验证”或连续堆叠“可能/或许/一定程度上”），也不写模棱两可的自我保留；"
     "更严禁提出任何要求正文增加防御性表达的建议（如加限定词、弱化语气、补适用条件/局限性清单、"
@@ -36,15 +33,14 @@ INSTRUCTION_REVIEW = (
 
 
 def enforce_review_overrides(
-    report: ReviewReport, expected_question_ids: Sequence[str]
+    report: ReviewReport
 ) -> ReviewReport:
     """Pure-code hard override of LLM verdict.
 
     Forces ``verdict='revise'`` whenever:
     - any of the 12 ReviewChecks booleans is False, OR
     - any ReviewIssue has severity='critical', OR
-    - literature_review_tendency == 'strong', OR
-    - any expected question_id is missing from questions_alignment or has aligned=False.
+    - literature_review_tendency == 'strong'.
     """
     reasons: list[str] = []
     failed_checks = [k for k, v in report.checks.model_dump(mode="json").items() if not v]
@@ -55,11 +51,6 @@ def enforce_review_overrides(
         reasons.append(f"critical_issues={crit_count}")
     if report.literature_review_tendency == "strong":
         reasons.append("literature_review_tendency=strong")
-    align_map = {qa.question_id: qa.aligned for qa in report.questions_alignment}
-    bad_qids = [qid for qid in expected_question_ids if not align_map.get(qid, False)]
-    if bad_qids:
-        reasons.append("questions_not_aligned=" + ",".join(bad_qids))
-
     if reasons and (report.verdict != "revise" or not report.code_override_reason):
         return report.model_copy(
             update={
@@ -95,10 +86,10 @@ class ReviewerAgent(AgentStage):
         *,
         learning_plan: LearningPlan,
         teaching_spec: TeachingSpec,
-        question_plan: Sequence[QuestionPlanItem],
         dossier: ResearchDossier,
         allowed_sources: Sequence[dict[str, Any]],
         code_gate_issues: Sequence[str] = (),
+        focus: Sequence[str] = (),
         review_round: int | None = None,
         max_review_rounds: int | None = None,
     ) -> ReviewReport:
@@ -106,11 +97,12 @@ class ReviewerAgent(AgentStage):
             draft,
             learning_plan=learning_plan,
             teaching_spec=teaching_spec,
-            question_plan=question_plan,
             dossier=dossier,
             allowed_sources=allowed_sources,
             code_gate_issues=code_gate_issues,
         )
+        if focus:
+            payload["teaching_focus"] = list(focus)
         instruction = INSTRUCTION_REVIEW
         if review_round is not None and max_review_rounds is not None:
             if review_round >= max_review_rounds:
@@ -141,4 +133,4 @@ class ReviewerAgent(AgentStage):
                     "没有仍然存在的实质问题就直接判 pass。"
                 )
         report = self.run_structured("reviewer", "reviewer", instruction, ReviewReport, payload)
-        return enforce_review_overrides(report, [q.question_id for q in question_plan])
+        return enforce_review_overrides(report)
