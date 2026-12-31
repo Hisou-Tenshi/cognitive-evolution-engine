@@ -320,22 +320,25 @@ def learner_prompt_context(
         for a in context.interest_anchors
         if disciplines.intersection(a.disciplines)
     ]
-    hints = difficulty_hints_for(context, disciplines)
-    return {
+    view: dict[str, Any] = {
         "reading_survey": survey_summary(context, disciplines),
         "output_language": context.output_language,
         "learning_guidance": [p.guidance for p in context.learning_preferences],
         "relevant_prior_knowledge": prior if include_prior else [],
         "optional_interest_anchors": anchors,
-        "difficulty_calibration": {
-            "scope": hints.scope,
-            "knowledge_difficulty": hints.knowledge,
-            "language_difficulty": hints.language,
-            "samples": hints.samples,
-            "meaning": (
-                "自评均值，1=很容易/已有基础，5=很难/几无背景；"
-                "knowledge_difficulty 高表示知识点生疏，language_difficulty 高表示语言讲解难懂。"
-                "它只是自评校准而非测评分数。"
-            ),
-        },
     }
+    if "scores" in view["reading_survey"]:
+        return view
+    hints = difficulty_hints_for(context, disciplines)
+    view["difficulty_calibration"] = {
+        "scope": hints.scope,
+        "knowledge_difficulty": hints.knowledge,
+        "language_difficulty": hints.language,
+        "samples": hints.samples,
+        "meaning": (
+            "自评均值，1=很容易/已有基础，5=很难/几无背景；"
+            "knowledge_difficulty 高表示知识点生疏，language_difficulty 高表示语言讲解难懂。"
+            "它只是自评校准而非测评分数。"
+        ),
+    }
+    return view

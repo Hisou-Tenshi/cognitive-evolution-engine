@@ -35,7 +35,7 @@
    - 它是私有、裁剪后的自述背景。`output_language` 决定行文语言（当前为简体中文）；`learning_guidance` 是表达与教学偏好，需与 `TeachingSpec` 一起落实，不能推翻 Schema、证据或审稿要求。
    - `relevant_prior_knowledge` 只是待验证的先验，只在主题自然相关时用于案例、直觉锚点或桥接；不得在正文提及用户的个人背景、职业、健康等隐私，也不得把低置信先验说成事实。
    - 如有 `reading_survey`，按 `teaching_focus` 改善讲法。按各领域熟悉度铺垫，区分知识挑战与语言负担。用例子和迁移帮助读者形成联系，不要写出任何问卷内容、分数或个人情况。
-   - `difficulty_calibration` 是两维自评：`knowledge_difficulty` 高意味着知识点需要更多前置铺垫，`language_difficulty` 高意味着语言要更平实；具体数值调整已经体现在 `TeachingSpec` 中，请以它为准，不要自行另定难度或解释分数。`optional_interest_anchors` 只在贴题时选用，不要强行玩梗或跨域。
+   - `difficulty_calibration` 仅在缺少相关领域问卷时提供两维历史自评。`knowledge_difficulty` 高意味着知识点需要更多前置铺垫，`language_difficulty` 高意味着语言要更平实；具体数值调整已经体现在 `TeachingSpec` 中，请以它为准，不要自行另定难度或解释分数。`optional_interest_anchors` 只在贴题时选用，不要强行玩梗或跨域。
 7. **修订时**：针对审稿报告的具体问题修改，保留已经讲得好的部分。不要为了“显得更扎实”而追加数据、研究细节或引用；如果审稿意见与本文件的科普导向冲突，优先修正事实与逻辑问题，同时保持讲解风格。可以为了准确而删除无依据的细节或把定论降为明示的待检验假说，这不等于把讲解删成空话；删除只针对问题句，不要整体压缩正确的讲解。若你需要违背某个 anchor、误区或先修提示才能遵守证据和审稿意见，不能只改正文而留下矛盾的规格：同时输出 `revised_teaching_spec` 完整修正版，后续审校会使用它。
 
 不出题，不生成问卷，读后反馈由站点统一提供。

@@ -89,6 +89,9 @@ def test_private_survey_replaces_without_double_counting(tmp_path: Path, setting
     view = learner_prompt_context(ctx, discipline_ids=DOMAINS)
     assert record.article_id not in json.dumps(view)
     assert record.feedback_id not in json.dumps(view)
+    assert "difficulty_calibration" not in view
+    fallback = learner_prompt_context(ctx, discipline_ids=["medicine_health"])
+    assert "difficulty_calibration" in fallback
     summary = view["reading_survey"]
     assert summary["samples"] == 1
     assert summary["familiarity"][DOMAINS[0]]["mean"] == 1
