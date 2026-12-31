@@ -1502,16 +1502,21 @@ class DailyPipeline:
 
         delta = ctx.updater.summarize(
             provisional,
+            taxonomy=ctx.taxonomy,
             existing_concepts=list(ctx.concepts.concepts.values()),
             existing_keywords=list(ctx.keywords.keywords.keys()),
             existing_theories=list(ctx.theories.theories.values()),
         )
+        # Keep the scored candidate intact. Archive only additions accepted for publication.
+        reviewed = ctx.taxonomy.extend_article_tags(provisional, delta.additional_subdiscipline_ids)
+        additions = reviewed.subdiscipline_ids[len(provisional.subdiscipline_ids) :]
+        delta = delta.model_copy(update={"additional_subdiscipline_ids": additions})
         if not delta.new_concepts and not delta.concept_mappings and not delta.deepened_concepts:
             # Guarantee non-empty Article.concept_ids in staged graph without extra LLM calls.
             fallback_nc = NewConceptProposal(
                 name=draft.core_concept_names[0][:120],
                 description=(draft.summary[:280] + "。本文核心机制概念，用于知识图谱挂载。")[:500],
-                discipline_ids=list(cand.discipline_ids[:4]),
+                discipline_ids=list(reviewed.discipline_ids),
             )
             delta = delta.model_copy(
                 update={"new_concepts": [fallback_nc, *delta.new_concepts][:10]}
@@ -1522,7 +1527,7 @@ class DailyPipeline:
             concepts=ctx.concepts,
             theories=ctx.theories,
             keywords=ctx.keywords,
-            article=provisional,
+            article=reviewed,
             taxonomy=self.taxonomy,
             now_iso=utc_now_iso(),
         )
@@ -1534,21 +1539,13 @@ class DailyPipeline:
         if not final_cids:
             raise _PipelineAbort("staged_concept_ids_empty_after_knowledge_apply")
 
-        final_article = self._build_article(
-            ctx,
-            cand=cand,
-            draft=draft,
-            lp=lp,
-            ts=ts,
-            questions=questions,
-            article_id=article_id,
-            concept_ids=final_cids,
-            theory_ids=[t for t in archive.applied_theory_ids][:8],
-            sources=rm.sources,
-            f_ids=rm.foundational_source_ids,
-            e_ids=rm.evidence_source_ids,
-            body=body,
-            visuals=visuals,
+        final_article = Article.model_validate(
+            {
+                **reviewed.model_dump(),
+                "concept_ids": final_cids,
+                "theory_ids": archive.applied_theory_ids[:8],
+                "published_at": utc_now_iso(),
+            }
         )
         # Persist ONLY into private run artifacts (never KnowledgeStore/ArticleStore public write).
         self._save_json_artifact(ctx.run_id, "staged_article.json", final_article, paths)

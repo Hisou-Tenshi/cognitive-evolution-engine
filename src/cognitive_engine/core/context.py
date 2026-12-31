@@ -537,6 +537,7 @@ class ContextAssembler:
         candidate_concepts: Iterable[Concept],
         keyword_pairs: Iterable[Any],
         existing_theories: Iterable[Theory],
+        taxonomy: Taxonomy,
     ) -> dict[str, Any]:
         concepts = sorted(candidate_concepts, key=lambda c: c.canonical_name)[
             :MAX_UPDATER_EXISTING_CONCEPTS
@@ -546,12 +547,18 @@ class ContextAssembler:
         body_trimmed = truncate_to_token_budget(article.body_markdown, 16000)
         return {
             "stage_role": "knowledge_updater",
+            "formal_subdisciplines": {
+                d.discipline_id: [s.subdiscipline_id for s in d.subdisciplines]
+                for d in taxonomy.file.disciplines
+                if not d.accepts_unlisted_tags
+            },
             "article": {
                 "article_id": article.article_id,
                 "title": article.title,
                 "summary": article.summary,
                 "body_markdown": body_trimmed,
                 "discipline_ids": list(article.discipline_ids),
+                "subdiscipline_ids": list(article.subdiscipline_ids),
                 "keywords": list(article.keywords),
             },
             "existing_concepts": [

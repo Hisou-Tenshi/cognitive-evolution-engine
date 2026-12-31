@@ -343,6 +343,7 @@
 
 - `QuestionPlanItem`（嵌于出题计划）：`question_id`（`q1`~`q8`）、`question_type`、`dimension`。
 - `DraftOption` / `DraftQuestion`：Writer LLM 输出草稿结构；代码经 `finalize_draft_question` 校验 `question_type`/`dimension` 与 `question_plan` 一致、重写 `option_id` 为 `o1..oN`、按 `article_id:question_id` SHA256 种子确定性乱序 `options`（`option_id` 不变），产出正式 `Question`。
+- `KnowledgeDelta.additional_subdiscipline_ids` 可省略，默认 `[]`。成文复核最多提议 8 个遗漏的固定二级标签，归档时只保留实际追加项。
 - `KnowledgeDelta` 子模型：`NewConceptProposal`（`name`, `description` 30~500 字, `aliases`, `discipline_ids`, `suggested_prerequisite_names`）、`ConceptMapping`（`mentioned_name`, `existing_concept_id`）、`DeepenedConcept`（`concept_id`, `note`）、`TheoryProposal`、`RelationProposal`（`relation_type`（枚举 `ProposalRelationType`）含 `prerequisite_of`，由代码转方向）、`KeywordMergeProposal`（`alias_keyword`, `canonical_keyword`）。`KnowledgeDelta.future_exploration_leads` 长度 2~4，`covered_topic_statement` 30~200 字。
 - `EmbeddingManifest` / `RecallPacket` / `TopicCandidatePool` / `ExplorationState` / `TeachingSpec` / `ZPDReport`：均已在 `schemas/` 目录导出对应 `*.schema.json` 并通过 `Draft202012Validator.check_schema` 与实例校验测试。
 

@@ -391,6 +391,16 @@ def test_non_dry_run_publishes_atomically_and_daily_skip_guard(
             result = super()._handle(call_index, stage, messages, response_model)
             if stage == "writer":
                 return result.model_copy(update={"title": '物理中的"熵"与信息 & 不确定性'})
+            if stage == "knowledge_updater":
+                payload = user_json(messages)
+                assert "subdiscipline_ids" in payload["article"]
+                assert "animal_husbandry" in payload["formal_subdisciplines"][
+                    "agriculture_food_veterinary"
+                ]
+                assert "buffer_emerging" not in payload["formal_subdisciplines"]
+                return result.model_copy(
+                    update={"additional_subdiscipline_ids": ["animal_husbandry", "invalid_id"]}
+                )
             return result
 
     router = QuotedTitleRouter()
@@ -406,6 +416,14 @@ def test_non_dry_run_publishes_atomically_and_daily_skip_guard(
     assert art_store.published_dates() == {"2026-12-20", DATE}
     index_ids = {a.article_id for a in art_store.load_index().articles}
     assert out.selected_article_id in index_ids
+    published = art_store.load_article(out.selected_article_id)
+    assert published.subdiscipline_ids == ["animal_husbandry"]
+    assert published.discipline_ids[-1] == "agriculture_food_veterinary"
+    assert published.topic.primary_discipline_id == published.discipline_ids[0]
+    assert sum(published.discipline_weights.values()) == pytest.approx(1.0)
+    archived = pipe.run_store.load_artifact(out.run_id, "delta_archive.json")
+    assert archived["delta"]["additional_subdiscipline_ids"] == ["animal_husbandry"]
+    assert router.stage_calls["knowledge_updater"] == 1
     site_dir = public_repo_dir / "site"
     homepage = (site_dir / "index.html").read_text(encoding="utf-8")
     assert "物理中的&#34;熵&#34;与信息 &amp; 不确定性" in homepage

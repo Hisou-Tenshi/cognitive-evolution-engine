@@ -31,11 +31,14 @@ from cognitive_engine.utils.time import utc_now_iso
 
 INSTRUCTION_HINTS = (
     "请基于给定的学科覆盖统计、探索模式赤字与近期文章摘要，提出下一批选题的探索方向建议。"
-    "只使用 discipline_coverage 中出现过的 discipline_id；不要重复近期文章标题或主题。"
+    "方向建议的 discipline_id 仅为切入点，angle 可涉及多门学科；"
+    "只使用 discipline_coverage 中的 ID；不要重复近期文章标题或主题。"
 )
 INSTRUCTION_CANDIDATES = (
     "请提出多样化、机制清晰且适合写成长文的主题候选。严格使用受控 discipline_ids；"
-    "interdisciplinary 模式必须给至少 2 个 discipline_ids；slug_hint 用英文小写字母与连字符；"
+    "根据核心机制完整标注 1~4 个一级学科及对应二级标签，区分实质解释和背景提及。"
+    "独立选择探索模式，deepening、adjacent、frontier 均可单选或多选，"
+    "仅 interdisciplinary 必须给至少 2 个 discipline_ids；slug_hint 用英文小写字母与连字符；"
     "keywords 给 3~8 个互不重复的中文或英文关键词；topic_description 不少于 30 字且聚焦机制问题。"
 )
 

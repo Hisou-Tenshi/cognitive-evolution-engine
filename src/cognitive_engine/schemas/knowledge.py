@@ -267,6 +267,7 @@ class KeywordMergeProposal(StrictModel):
 
 
 class KnowledgeDelta(StrictModel):
+    additional_subdiscipline_ids: list[str] = Field(default_factory=list, max_length=8)
     covered_topic_statement: str = Field(min_length=30, max_length=200)
     new_concepts: list[NewConceptProposal] = Field(default_factory=list, max_length=10)
     concept_mappings: list[ConceptMapping] = Field(default_factory=list)

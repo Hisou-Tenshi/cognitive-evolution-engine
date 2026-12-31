@@ -107,6 +107,34 @@ class Taxonomy:
             if mode == ExplorationMode.INTERDISCIPLINARY and len(discipline_ids) < 2:
                 raise ValueError("interdisciplinary mode requires at least 2 discipline_ids")
 
+    def extend_article_tags(self, article: Article, suggestions: list[str]) -> Article:
+        """Append known tags in review order without changing the original topic or mode."""
+        self.validate_article_tags(article)
+        if self.accepts_unlisted_tags(article.discipline_ids[0]):
+            return article
+        disciplines = list(article.discipline_ids)
+        subs = list(article.subdiscipline_ids)
+        for tag in suggestions:
+            if len(subs) >= 8:
+                break
+            if tag in subs or not self.has_subdiscipline(tag):
+                continue
+            parent = self.parent_of(tag)
+            if parent not in disciplines:
+                if len(disciplines) >= 4 or self.accepts_unlisted_tags(parent):
+                    continue
+                disciplines.append(parent)
+            subs.append(tag)
+        if subs == article.subdiscipline_ids:
+            return article
+        changes: dict[str, object] = {"subdiscipline_ids": subs}
+        if disciplines != article.discipline_ids:
+            changes["discipline_ids"] = disciplines
+            changes["discipline_weights"] = self.normalize_discipline_weights(disciplines)
+        updated = Article.model_validate({**article.model_dump(), **changes})
+        self.validate_article_tags(updated)
+        return updated
+
     def normalize_discipline_weights(
         self,
         discipline_ids: list[str] | tuple[str, ...],

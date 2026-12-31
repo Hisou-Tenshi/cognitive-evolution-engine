@@ -40,7 +40,7 @@
         <a class="issue-link" href="{{ a.url }}">
           <img alt="" width="1440" height="960" src="{{ covers[a.article_id] }}" loading="lazy">
           <p class="byline"><time datetime="{{ a.publish_date }}">{{ a.publish_date|replace('-', '.') }}</time>
-            {% if a.discipline_ids %}<span>{{ taxonomy_names.get(a.discipline_ids[0], a.discipline_ids[0]) }}</span>{% endif %}
+            {% for did in a.discipline_ids %}<span>{{ taxonomy_names.get(did, did) }}</span>{% endfor %}
           </p>
           <h3>{{ a.title|headline_quotes }}</h3>
           {{ reading_info(a) }}

@@ -51,7 +51,7 @@ def seed_site_public(public_repo_dir: Path, settings: Settings) -> Path:
         publish_date="2026-12-20",
         title="第一篇测试文章：信息熵与不确定性",
         slug="first-article",
-        discipline_ids=["math_natural_sciences"],
+        discipline_ids=["math_natural_sciences", "engineering_technology_information"],
         keywords=["信息熵", "不确定性", "统计力学"],
     )
     cid1 = make_concept_id("信息熵")
@@ -168,6 +168,8 @@ def test_site_build_all_pages_quiz_and_mobile_reading_invariants(
     assert "第二篇测试文章：酶别构与能量景观" in index_html  # latest first
     assert "第一篇测试文章：信息熵与不确定性" in index_html
     assert "最近文章" in index_html and "学科覆盖概览" in index_html
+    recent = index_html.split('class="past-issues"', 1)[1].split("</ol>", 1)[0]
+    assert "数学与自然科学" in recent and "工程、技术与信息" in recent
     assert 'name="viewport"' in index_html
     assert "articles/20261222-second-article/" in index_html
 

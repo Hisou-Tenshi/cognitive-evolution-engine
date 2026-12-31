@@ -283,3 +283,31 @@ def test_score_candidate_bounds_and_selection_isolation(
                 )
             elif isinstance(node, ast.Name):
                 assert node.id not in forbidden_names
+
+
+def test_review_adds_only_valid_tags_within_limits(taxonomy: Taxonomy) -> None:
+    article = make_article(
+        discipline_ids=["agriculture_food_veterinary"],
+        subdiscipline_ids=["animal_husbandry"],
+        exploration_mode=ExplorationMode.FRONTIER,
+    )
+    assert taxonomy.extend_article_tags(article, []) is article
+    reviewed = taxonomy.extend_article_tags(
+        article, ["biology", "unknown", "biology", "chemistry", "animal_husbandry"]
+    )
+    assert reviewed.topic == article.topic
+    assert reviewed.exploration_mode == ExplorationMode.FRONTIER
+    assert reviewed.subdiscipline_ids == ["animal_husbandry", "biology", "chemistry"]
+    assert reviewed.discipline_weights == {
+        "agriculture_food_veterinary": 0.5,
+        "math_natural_sciences": 0.5,
+    }
+    full = taxonomy.extend_article_tags(
+        reviewed,
+        ["law", "linguistics", "philosophy", "physics", "statistics", "mathematics", "biology"],
+    )
+    assert len(full.discipline_ids) == 4 and len(full.subdiscipline_ids) == 8
+    assert "philosophy" not in full.subdiscipline_ids
+    assert full.subdiscipline_ids[-1] == "mathematics"
+    buffer = make_article(discipline_ids=["buffer_emerging"])
+    assert taxonomy.extend_article_tags(buffer, ["biology"]) is buffer

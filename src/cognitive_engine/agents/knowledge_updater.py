@@ -29,7 +29,8 @@ from cognitive_engine.utils.text import normalize_keyword
 INSTRUCTION_UPDATER = (
     "请总结本文带来的知识增量（KnowledgeDelta）。规则："
     "concept_mappings 与 deepened_concepts 只能使用 existing_concepts 中出现的真实 concept_id；"
-    "new_concepts 的 description 必须 30~500 字且 discipline_ids 使用本文的受控学科 ID；"
+    "按正文核心机制复核学科，additional_subdiscipline_ids 只填遗漏的固定二级标签，无遗漏填 []；"
+    "new_concepts 的 description 必须 30~500 字，discipline_ids 可使用补充后的受控门类；"
     "new_relations 中 A prerequisite_of B 表示 B 依赖 A（A 是 B 的前置），"
     "关系名使用概念名称（mentioned/existing 名称或 new_concepts 名称）且避免自环与环依赖；"
     "keyword_merges 仅从 keyword_merge_candidates 中确认语义等价的合并；"
@@ -223,6 +224,7 @@ class KnowledgeUpdaterAgent(AgentStage):
         self,
         article: Article,
         *,
+        taxonomy: Taxonomy,
         existing_concepts: Iterable[Any] = (),
         existing_keywords: Sequence[str] = (),
         existing_theories: Iterable[Any] = (),
@@ -234,7 +236,7 @@ class KnowledgeUpdaterAgent(AgentStage):
             existing_keywords or [c.canonical_name for c in concepts_list],
         )
         payload = self.context.knowledge_updater_context(
-            article, concepts_list, kw_pairs, existing_theories
+            article, concepts_list, kw_pairs, existing_theories, taxonomy
         )
         return self.run_structured(
             "knowledge_updater",

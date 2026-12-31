@@ -470,7 +470,9 @@ def test_explorer_secondary_slot_precedes_base_llm(config_dir: Path):
         client_factory=lambda c, s: ScriptedMockLLM([]),
     )
     planner_cfg = settings.resolve_stage_llm("value_assess")
-    assert "exp2-model" not in [c.model for c in ag._ordered_candidates(planner_cfg, "value_assess")]
+    assert "exp2-model" not in [
+        c.model for c in ag._ordered_candidates(planner_cfg, "value_assess")
+    ]
 
 
 def test_provider_retry_budget_is_single_layer_then_falls_back(config_dir: Path):
@@ -1833,3 +1835,20 @@ def test_knowledge_delta_sanitize_cycles_unknown_ids_and_apply(
     assert nc.concepts.keys() >= concepts.concepts.keys()
     assert arch.article_id == art.article_id
     assert len(concepts.concepts[c0.concept_id].deepening_notes) == 0
+
+
+@pytest.mark.parametrize("mode", list(ExplorationMode))
+def test_explorer_keeps_multiple_disciplines_in_every_mode(settings, budget, taxonomy, mode):
+    agent = ExplorerAgent(settings, budget, taxonomy=taxonomy)
+    ids = ["agriculture_food_veterinary", "math_natural_sciences"]
+    item = raw_item("牛与甲烷", ids, mode, subdiscipline_ids=["animal_husbandry", "biology"])
+    candidate = agent._to_candidate(
+        item,
+        run_id="20261230T200133Z-10ea99",
+        coverage=compute_coverage([], taxonomy),
+        now_iso="2026-12-30T20:01:33Z",
+    )
+    assert candidate is not None
+    assert candidate.exploration_mode == mode
+    assert candidate.discipline_ids == ids
+    assert candidate.primary_discipline_id == ids[0]
