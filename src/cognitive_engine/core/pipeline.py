@@ -20,8 +20,10 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cognitive_engine.agents import (
     ExplorerAgent,
@@ -119,6 +121,19 @@ class _PipelineAbort(Exception):
         super().__init__(reason)
         self.reason = reason
         self.awaiting_approval = awaiting_approval
+
+
+def _parse_received_at(value: Any) -> datetime | None:
+    """Parse a feedback ``received_at`` ISO timestamp into an aware datetime (UTC)."""
+    if not isinstance(value, str) or len(value) < 10:
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment
 
 
 class PipelineOutcome(StrictModel):
@@ -316,6 +331,47 @@ class DailyPipeline:
         )
 
     # --------------------------------------------------------------------- run
+    def _feedback_idle_pause_reason(self, target_date: str) -> str | None:
+        """Return a skip reason when no feedback has arrived within the idle window.
+
+        为节约成本：连续 N 天（``feedback.pause_after_idle_days``，按站点时区）没有收到
+        任何反馈（在线问卷或 CLI 完整反馈记录）时，跳过当天的新文章 run；站点主提交任意
+        反馈后，下一次 run 自动恢复。从未有过反馈时不暂停（保证冷启动能写出第一批文章）。
+        Dry-run 与 resume 不受影响，便于离线调试和断点续跑。
+        """
+        idle_days = self.settings.feedback.pause_after_idle_days
+        if not idle_days:
+            return None
+        try:
+            tz = ZoneInfo(self.settings.runtime.timezone)
+        except ZoneInfoNotFoundError:
+            tz = UTC
+        store = FeedbackStore(self.private_state_dir, self.public_repo_root)
+        latest: datetime | None = None
+        for directory in (store.feedback_dir / "surveys", store.records_dir):
+            if not directory.is_dir():
+                continue
+            for path in directory.glob("*.json"):
+                try:
+                    received = read_json(path).get("received_at")
+                except Exception:  # noqa: BLE001
+                    continue
+                moment = _parse_received_at(received)
+                if moment is None:
+                    continue
+                local = moment.astimezone(tz)
+                if latest is None or local > latest:
+                    latest = local
+        if latest is None:
+            return None
+        try:
+            target = datetime.strptime(target_date, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+        if (target - latest.date()).days >= idle_days:
+            return f"feedback_idle_pause:last={latest.strftime('%Y-%m-%d')}"
+        return None
+
     def run(
         self,
         *,
@@ -326,6 +382,22 @@ class DailyPipeline:
     ) -> PipelineOutcome:
         target_date = target_date or local_date_str(None, self.settings.runtime.timezone)
         article_store = ArticleStore(self.public_data_dir)
+
+        if resume_run_id is None and not dry_run:
+            pause_reason = self._feedback_idle_pause_reason(target_date)
+            if pause_reason:
+                self.budget = self._new_budget()
+                run_id = make_run_id()
+                self.run_store.create_run(
+                    run_id=run_id,
+                    target_date=target_date,
+                    dry_run=dry_run,
+                    live_llm=self.client_factory is None,
+                )
+                self.run_store.transition_run(run_id, RunStatus.SKIPPED, current_stage="publish")
+                self._patch_fields(run_id)
+                logger.warning("pipeline run skipped run_id=%s reason=%s", run_id, pause_reason)
+                return self._outcome_from_state(run_id, skipped_reason=pause_reason)
 
         if resume_run_id is None and not dry_run and target_date in article_store.published_dates():
             self.budget = self._new_budget()

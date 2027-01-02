@@ -172,13 +172,18 @@ def test_site_build_all_pages_survey_and_mobile_reading_invariants(
     assert "数学与自然科学" in recent and "工程、技术与信息" in recent
     assert 'name="viewport"' in index_html
     assert "articles/20261222-second-article/" in index_html
+    # 页脚版权从建站年份起计：© 2026–<生成年份>（JS 运行时同样按 data-year-start 刷新）。
+    assert 'data-site-year data-year-start="2026">2026–' in index_html
 
     art_html = (site_dir / "articles/20261222-second-article/index.html").read_text("utf-8")
     assert "第二篇测试文章：酶别构与能量景观" in art_html
     assert 'id="source-src_' in art_html and "https://doi.org/" in art_html
     assert "基础来源" in art_html and "证据来源" in art_html
     assert "核心概念" in art_html and 'id="concept-' not in art_html  # link target is knowledge
-    assert "作者 first-writer-model" in art_html
+    assert "撰写 first-writer-model" in art_html
+    assert "作者 " not in art_html  # 「作者」已更名为「撰写」
+    # 阅读目标与编写信息：折叠块位于正文之前（页面最前）。
+    assert art_html.index('class="objectives"') < art_html.index('id="article-body"')
     assert "编辑 editor-model" in art_html
     assert "策划 explorer-model、planner-model" in art_html
     assert "/knowledge/#concept-" + make_concept_id("自由能") in art_html

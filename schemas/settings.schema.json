@@ -234,6 +234,19 @@
           "title": "Max Weight Per Question",
           "type": "number"
         },
+        "pause_after_idle_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 7,
+          "title": "Pause After Idle Days"
+        },
         "prior_alpha": {
           "default": 2.0,
           "exclusiveMinimum": 0,

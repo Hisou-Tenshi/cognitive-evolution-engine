@@ -323,6 +323,9 @@ class FeedbackSettings(SettingsModel):
     guessing_ratio_threshold: float = Field(default=0.4, ge=0.0, le=1.0)
     signal_min_samples: int = Field(default=5, ge=1, le=500)
     low_confidence_band_ceiling: float = Field(default=0.2, gt=0.0, lt=1.0)
+    # 成本守卫：连续 N 天（按站点时区）没有任何反馈时，DailyPipeline 跳过当天新文章 run；
+    # 站点主提交任意反馈后下一次 run 自动恢复。设为 null 关闭；从未有过反馈时不暂停（冷启动）。
+    pause_after_idle_days: int | None = Field(default=7, ge=1)
 
     @model_validator(mode="after")
     def _check_feedback(self) -> FeedbackSettings:

@@ -129,6 +129,8 @@ feedback:
   guessing_ratio_threshold: 0.4
   signal_min_samples: 5
   low_confidence_band_ceiling: 0.2
+  # 连续 7 天无任何反馈（问卷/完整反馈记录）时暂停当天新文章；提交反馈后自动恢复。null 关闭。
+  pause_after_idle_days: 7
 
 review:
   max_revision_rounds: 3                  # 最多三次返修；修订后直接通过，不再发起下一轮审稿

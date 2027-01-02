@@ -52,6 +52,7 @@ from cognitive_engine.schemas.feedback import (
     DomainProfile,
     SignalEvent,
 )
+from cognitive_engine.schemas.survey import SurveyAnswers, SurveyRecord
 from cognitive_engine.schemas.workflow import CandidateBatch, PlanAmendment, ReviewIssue
 from cognitive_engine.selection.taxonomy import Taxonomy
 from cognitive_engine.utils.jsonio import atomic_write_json
@@ -452,6 +453,68 @@ def test_non_dry_run_publishes_atomically_and_daily_skip_guard(
     assert out2.skipped_reason == "already_published_for_date"
     assert r2.stage_calls == {}
     assert snapshot_tree(public_repo_dir) == pub_after_publish
+
+
+def test_feedback_idle_pause_skips_new_article_until_feedback_returns(
+    settings: Settings,
+    public_repo_dir: Path,
+    private_state_dir: Path,
+    seeded_public,
+):
+    """连续七天无反馈则暂停新文章（feedback.pause_after_idle_days=7）。
+
+    最近反馈距目标日期 >= 7 天时，非 dry-run 新 run 直接 SKIPPED 且零 LLM 调用；
+    Dry-run 不受影响；提交新反馈后下一次 run 自动恢复。
+    """
+    feedback_surveys = private_state_dir / "feedback" / "surveys"
+
+    def survey_record(article_id: str, received_at: str) -> SurveyRecord:
+        return SurveyRecord(
+            feedback_id="fb_" + hashlib.sha256(received_at.encode()).hexdigest()[:16],
+            article_id=article_id,
+            received_at=received_at,
+            source="cli",
+            weights={"math_natural_sciences": 1.0},
+            survey=SurveyAnswers(
+                familiarity={"math_natural_sciences": 3},
+                knowledge=3,
+                language=3,
+                understanding=3,
+                gain=3,
+                depth=3,
+                curiosity=3,
+                issues=["none"],
+                changes=["none"],
+            ),
+        )
+
+    # 最近一次反馈在 DATE 前第 9 天 -> 触发暂停。
+    atomic_write_json(
+        feedback_surveys / "20261220-baseline-entropy.json",
+        survey_record("20261220-baseline-entropy", "2026-12-15T12:00:00Z"),
+    )
+    paused_router = MockRouter()
+    paused_pipe = make_pipeline(settings, public_repo_dir, private_state_dir, paused_router)
+    paused = paused_pipe.run(target_date=DATE, dry_run=False)
+    assert paused.status == RunStatus.SKIPPED
+    assert paused.skipped_reason == "feedback_idle_pause:last=2026-12-15"
+    assert paused_router.stage_calls == {}
+
+    # Dry-run 调试不受暂停影响，照常跑完全部阶段。
+    dry_router = MockRouter()
+    dry_pipe = make_pipeline(settings, public_repo_dir, private_state_dir, dry_router)
+    dry = dry_pipe.run(target_date=DATE, dry_run=True)
+    assert dry.status == RunStatus.COMPLETED
+
+    # 反馈恢复（昨天收到）-> 下一次正式 run 正常生成并发布。
+    atomic_write_json(
+        feedback_surveys / "20261220-baseline-entropy.json",
+        survey_record("20261220-baseline-entropy", "2026-12-23T20:00:00Z"),
+    )
+    live_pipe = make_pipeline(settings, public_repo_dir, private_state_dir, MockRouter())
+    live = live_pipe.run(target_date=DATE, dry_run=False)
+    assert live.status == RunStatus.COMPLETED
+    assert live.selected_article_id is not None
 
 
 def test_hard_gate_and_llm_two_revision_rounds_then_pass(

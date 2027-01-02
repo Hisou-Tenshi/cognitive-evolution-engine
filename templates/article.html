@@ -48,10 +48,6 @@
     </aside>
 
     <div class="article-main">
-      <div class="article-body" id="article-body">
-        {{ article.body_html|safe }}
-      </div>
-
       <details class="objectives">
         <summary>阅读目标与编写信息</summary>
         {% if article.learning_objectives %}
@@ -61,11 +57,15 @@
         {% endif %}
         <p>{{ article.mode_label }} · {{ article.keywords|join(' / ') }}</p>
         {% if article.credits %}
-        <p>{% if article.credits.author %}<span>作者 {{ article.credits.author }}</span>{% endif %}
+        <p>{% if article.credits.author %}<span>撰写 {{ article.credits.author }}</span>{% endif %}
         {% if article.credits.editors %}<span>编辑 {{ article.credits.editors|join('、') }}</span>{% endif %}
         {% if article.credits.planners %}<span>策划 {{ article.credits.planners|join('、') }}</span>{% endif %}</p>
         {% endif %}
       </details>
+
+      <div class="article-body" id="article-body">
+        {{ article.body_html|safe }}
+      </div>
 
       {% if article.concepts %}
       <section class="article-section" id="concepts" aria-labelledby="concepts-heading">
